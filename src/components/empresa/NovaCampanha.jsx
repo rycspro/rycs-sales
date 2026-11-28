@@ -34,8 +34,8 @@ const OPC_PAISES = PAISES.map((p) => ({ value: p.code, label: p.nome }));
 const NOME_PAIS = Object.fromEntries(PAISES.map((p) => [p.code, p.nome]));
 const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code || "seu país";
 
-const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Validação das atividades", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
-const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Qualificação", "Validação", "Profissionais", "Ações", "Gestão", "Pagamentos", "Revisão"];
+const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Como comprovar o trabalho realizado", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
+const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Qualificação", "Comprovação", "Profissionais", "Ações", "Gestão", "Pagamentos", "Revisão"];
 
 const ICONES_OBJETIVO_UI = {
   encontrar_clientes: Search, qualificar: Filter, agendar_reunioes: CalendarCheck,
@@ -902,7 +902,7 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
 
   return (
     <>
-      <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 4px" }}>Validação das atividades</h2>
+      <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 4px" }}>Como comprovar o trabalho realizado</h2>
       <p className="vx-mut" style={{ marginTop: 0, marginBottom: 20, fontSize: 13 }}>Defina como os resultados da sua campanha serão comprovados.</p>
 
       {/* Card objetivo da campanha */}
@@ -2495,7 +2495,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} ocultarInteligencia />
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(3)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Validação das atividades <ArrowRight size={14} /></button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Comprovação <ArrowRight size={14} /></button>
           </div>
         </>
       )}
