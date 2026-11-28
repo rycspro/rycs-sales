@@ -1593,7 +1593,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                   selected={!campanha.distribuicaoLeads || campanha.distribuicaoLeads === "automatica"}
                   onClick={() => { set("distribuicaoLeads", "automatica"); set("limiteLeadsSimultaneos", 0); set("limiteLeadsDia", 0); set("prazoContatoHoras", 0); set("prazoInatividadeHoras", 0); }}
                   icon={Zap}
-                  title="Distribuição inteligente"
+                  title="Distribuição Automática"
                   subtitle="A RYCS organiza a fila e distribui os contatos conforme a capacidade da equipe."
                 />
                 <CardOption
