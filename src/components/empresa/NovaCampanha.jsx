@@ -34,7 +34,7 @@ const OPC_PAISES = PAISES.map((p) => ({ value: p.code, label: p.nome }));
 const NOME_PAIS = Object.fromEntries(PAISES.map((p) => [p.code, p.nome]));
 const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code || "seu país";
 
-const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Confirmação", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
+const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Confirmação", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
 const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Confirmação", "Profissionais", "Ações", "Gestão", "Pagamentos", "Revisão"];
 
 const ICONES_OBJETIVO_UI = {
@@ -1060,7 +1060,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   useEffect(() => { campanhaRef.current = campanha; }, [campanha]);
   useEffect(() => { passoRef.current = passo; }, [passo]);
   useEffect(() => {
-    if (passo !== 5) return;
+    if (passo !== 6) return;
     api("/erp/pedidos/catalogo").then((r) => {
       if (r && Array.isArray(r.produtos)) setCatalogoProdutos(r.produtos);
     }).catch(() => {});
@@ -2493,29 +2493,39 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             </div>
           )}
 
-          {/* Qualificação de leads (ficha individual) */}
-          <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} ocultarInteligencia />
-
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(2)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(4)}>Confirmação <ArrowRight size={14} /></button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(4)}>Qualificação <ArrowRight size={14} /></button>
           </div>
         </>
       )}
 
-      {/* ═══════════════════════ PASSO 4: VALIDAÇÃO DAS ATIVIDADES ═══════════════════════ */}
+      {/* ═══════════════════════ PASSO 4: QUALIFICAÇÃO DE LEADS ═══════════════════════ */}
       {passo === 4 && campanha && (
+        <>
+          <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Qualificação de leads</h2>
+          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina os critérios que determinam se um lead está qualificado para avançar na campanha.</p>
+          <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} />
+          <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
+            <button className="vx-btn" onClick={() => setPasso(3)}><ArrowLeft size={14} /> Voltar</button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Confirmação <ArrowRight size={14} /></button>
+          </div>
+        </>
+      )}
+
+      {/* ═══════════════════════ PASSO 5: VALIDAÇÃO DAS ATIVIDADES ═══════════════════════ */}
+      {passo === 5 && campanha && (
         <Passo4ValidacaoAtividades
           campanha={campanha}
           set={set}
           objUI={objUI}
-          onVoltar={() => setPasso(3)}
-          onAvancar={() => setPasso(5)}
+          onVoltar={() => setPasso(4)}
+          onAvancar={() => setPasso(6)}
         />
       )}
 
-      {/* ═══════════════════════ PASSO 5: PERFIL PROFISSIONAL ═══════════════════════ */}
-      {passo === 5 && campanha && (
+      {/* ═══════════════════════ PASSO 6: PERFIL PROFISSIONAL ═══════════════════════ */}
+      {passo === 6 && campanha && (
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Sobre os profissionais</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina o perfil, as responsabilidades e a rotina comercial de cada profissional.</p>
@@ -3244,14 +3254,14 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           })()}
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(4)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(6)}>Ações <ArrowRight size={14} /></button>
+            <button className="vx-btn" onClick={() => setPasso(5)}><ArrowLeft size={14} /> Voltar</button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(7)}>Ações <ArrowRight size={14} /></button>
           </div>
         </>
       )}
 
-      {/* ═══════════════════════ PASSO 6: AÇÕES & REMUNERAÇÃO ═══════════════════════ */}
-      {passo === 6 && campanha && (
+      {/* ═══════════════════════ PASSO 7: AÇÕES & REMUNERAÇÃO ═══════════════════════ */}
+      {passo === 7 && campanha && (
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Ações e pagamentos</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>
@@ -3289,15 +3299,15 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           )}
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(5)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(7)}>Gestão e validação <ArrowRight size={14} /></button>
+            <button className="vx-btn" onClick={() => setPasso(6)}><ArrowLeft size={14} /> Voltar</button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(8)}>Gestão e validação <ArrowRight size={14} /></button>
           </div>
         </>
       )}
 
 
-      {/* ═══════════════════════ PASSO 7: GESTÃO E VALIDAÇÃO ═══════════════════════ */}
-      {passo === 7 && campanha && (() => {
+      {/* ═══════════════════════ PASSO 8: GESTÃO E VALIDAÇÃO ═══════════════════════ */}
+      {passo === 8 && campanha && (() => {
         const gestaoModo = campanha.gestaoOperacionalModo || "automatico";
         const produtosSelecionados = campanha.produtosCampanha || [];
         return (
@@ -3446,15 +3456,15 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             </div>
 
             <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-              <button className="vx-btn" onClick={() => setPasso(6)}><ArrowLeft size={14} /> Voltar</button>
-              <button className="vx-btn vx-btn-primary" onClick={() => setPasso(8)}>Pagamentos <ArrowRight size={14} /></button>
+              <button className="vx-btn" onClick={() => setPasso(7)}><ArrowLeft size={14} /> Voltar</button>
+              <button className="vx-btn vx-btn-primary" onClick={() => setPasso(9)}>Pagamentos <ArrowRight size={14} /></button>
             </div>
           </>
         );
       })()}
 
-      {/* ═══════════════════════ PASSO 8: PAGAMENTOS ═══════════════════════ */}
-      {passo === 8 && campanha && (() => {
+      {/* ═══════════════════════ PASSO 9: PAGAMENTOS ═══════════════════════ */}
+      {passo === 9 && campanha && (() => {
         const orcamentoAtual = Number(campanha.orcamento) || 0;
         const precisaAdicionar = orcamentoAtual > disponivel ? orcamentoAtual - disponivel : 0;
         const entradasProj = entradaDaCampanha(campanha, emp);
@@ -3864,14 +3874,14 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(8)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(9)}>Revisar tudo <ArrowRight size={14} /></button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(10)}>Revisar tudo <ArrowRight size={14} /></button>
           </div>
         </>
         );
       })()}
 
-      {/* ═══════════════════════ PASSO 9: REVISÃO ═══════════════════════ */}
-      {passo === 9 && campanha && (
+      {/* ═══════════════════════ PASSO 10: REVISÃO ═══════════════════════ */}
+      {passo === 10 && campanha && (
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Tudo certo?</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>
@@ -4022,7 +4032,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           )}
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(7)}><ArrowLeft size={14} /> Voltar</button>
+            <button className="vx-btn" onClick={() => setPasso(8)}><ArrowLeft size={14} /> Voltar</button>
             <button className="vx-btn vx-btn-primary" disabled={salvando} onClick={criar}>
               {salvando ? "Salvando…" : <>Salvar rascunho <Check size={14} /></>}
             </button>
