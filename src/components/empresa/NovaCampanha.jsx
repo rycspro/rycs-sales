@@ -2494,7 +2494,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           )}
 
           {/* Qualificação de leads (ficha individual) */}
-          <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} />
+          <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} ocultarInteligencia />
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(2)}><ArrowLeft size={14} /> Voltar</button>

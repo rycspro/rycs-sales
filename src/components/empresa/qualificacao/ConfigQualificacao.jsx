@@ -386,7 +386,7 @@ function ListaRequisitos({ categoria, itens, onChange }) {
 }
 
 // ── Componente principal ────────────────────────────────────────────────
-export default function ConfigQualificacao({ campanha, set, rascunhoId }) {
+export default function ConfigQualificacao({ campanha, set, rascunhoId, ocultarInteligencia = false }) {
   const perguntas = lista(campanha.perguntasQualificacao);
   const cfg = useMemo(() => configDerivada(campanha), [campanha.qualificacaoConfig, campanha.perguntasQualificacao, campanha.criteriosQualificacaoLeads]);
   const salvar = (patch) => set("qualificacaoConfig", { ...cfg, ...patch });
@@ -860,13 +860,13 @@ export default function ConfigQualificacao({ campanha, set, rascunhoId }) {
             <ListaRequisitos key={k} categoria={k} itens={lista(cfg[k])} onChange={(itens) => salvar({ [k]: itens })} />
           ))}
 
-          {/* Inteligência de qualificação */}
-          <div style={{ marginTop: 22 }}>
+          {/* Inteligência de qualificação — oculta no assistente de criação */}
+          {!ocultarInteligencia && <div style={{ marginTop: 22 }}>
             <h3 className="qf-h3" style={{ fontSize: 14.5 }}>Inteligência de qualificação</h3>
             <p className="qf-sub">Identifique os clientes com maior aderência ao perfil desejado.</p>
-          </div>
+          </div>}
 
-          <div className="vx-card" style={{ padding: 16, marginTop: 10 }}>
+          {!ocultarInteligencia && <div className="vx-card" style={{ padding: 16, marginTop: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, background: "var(--indigo-50)", color: "var(--indigo)", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Sparkles size={18} /></span>
               <div style={{ flex: 1, minWidth: 180 }}>
@@ -938,10 +938,10 @@ export default function ConfigQualificacao({ campanha, set, rascunhoId }) {
             <button type="button" className="vx-btn vx-btn-sm" style={{ marginTop: 10 }} disabled={!requisitos.length}
               onClick={() => setCriterios([...criterios, criarCriterioFicha({ requisitoId: requisitos[0]?.id || "" })])}><Plus size={14} /> Adicionar critério</button>
             <Erro texto={erroEm("crit")} />
-          </div>
+          </div>}
 
           {/* Percentual mínimo */}
-          <div className="vx-card" style={{ padding: 16, marginTop: 12 }}>
+          {!ocultarInteligencia && <div className="vx-card" style={{ padding: 16, marginTop: 12 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <div style={{ flex: 1 }}>
                 <label htmlFor="qf-perc" className="qf-h3" style={{ display: "block" }}>Percentual mínimo de qualificação</label>
@@ -966,10 +966,10 @@ export default function ConfigQualificacao({ campanha, set, rascunhoId }) {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* Configurações avançadas */}
-          <div className="vx-card" style={{ marginTop: 12, padding: 0, overflow: "hidden" }}>
+          {!ocultarInteligencia && <div className="vx-card" style={{ marginTop: 12, padding: 0, overflow: "hidden" }}>
             <button type="button" className="qf-foco" aria-expanded={avancado} aria-controls="qf-avancado" onClick={() => setAvancado(!avancado)}
               style={{ width: "100%", minHeight: 52, display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", background: "transparent", border: "none", cursor: "pointer", font: "inherit", color: "var(--ink)", textAlign: "left" }}>
               <Settings size={16} aria-hidden="true" style={{ color: "var(--icon-secondary)" }} />
@@ -1076,7 +1076,7 @@ export default function ConfigQualificacao({ campanha, set, rascunhoId }) {
                 )}
               </div>
             )}
-          </div>
+          </div>}
         </>
       )}
     </div>
