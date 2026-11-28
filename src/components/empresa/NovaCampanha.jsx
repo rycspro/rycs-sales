@@ -1133,6 +1133,102 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
         <div className="vx-ws-bar"><div className="vx-ws-bar-fill" style={{ width: `${((passo) / (PASSOS.length - 1)) * 100}%` }} /></div>
       </div>
 
+      {/* Modal Biblioteca — fora dos blocos de passo para funcionar em qualquer etapa */}
+      {modalBiblioteca && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+          onClick={(e) => { if (e.target === e.currentTarget) setModalBiblioteca(false); }}>
+          <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+            <div style={{ padding: "20px 24px 0", flexShrink: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Biblioteca de materiais</h3>
+                <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setModalBiblioteca(false)} style={{ padding: 3 }}><X size={18} /></button>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+                <div style={{ position: "relative", flex: 1 }}>
+                  <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
+                  <input className="vx-input" placeholder="Buscar por nome..." value={bibliotecaBusca} onChange={(e) => setBibliotecaBusca(e.target.value)} style={{ paddingLeft: 32, fontSize: 13, height: 36 }} />
+                </div>
+                <select className="vx-input" value={bibliotecaFiltro} onChange={(e) => setBibliotecaFiltro(e.target.value)} style={{ width: 140, fontSize: 12.5, height: 36 }}>
+                  <option value="">Todos os tipos</option>
+                  <option value="apresentacao">Apresentações</option>
+                  <option value="documento">Documentos</option>
+                  <option value="foto">Fotos</option>
+                  <option value="video">Vídeos</option>
+                  <option value="audio">Áudios</option>
+                  <option value="link">Links</option>
+                </select>
+              </div>
+            </div>
+            <div style={{ flex: 1, overflowY: "auto", padding: "0 24px" }}>
+              {carregandoBiblioteca ? (
+                <div style={{ textAlign: "center", padding: 40, color: "var(--muted)" }}><Loader size={20} style={{ animation: "spin 1s linear infinite" }} /><div style={{ marginTop: 8, fontSize: 13 }}>Carregando materiais...</div></div>
+              ) : (() => {
+                const filtrados = bibliotecaMateriais.filter((m) => {
+                  if (bibliotecaFiltro && m.categoria !== bibliotecaFiltro) return false;
+                  if (bibliotecaBusca && !m.nome.toLowerCase().includes(bibliotecaBusca.toLowerCase())) return false;
+                  return true;
+                });
+                return filtrados.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: 40, color: "var(--muted)", fontSize: 13 }}>Nenhum material encontrado na biblioteca.</div>
+                ) : (
+                  <div style={{ display: "grid", gap: 4 }}>
+                    {filtrados.map((mat) => {
+                      const sel = bibliotecaSel.includes(mat.id);
+                      const IconeMat = mat.categoria === "video" ? Video : mat.categoria === "audio" ? Music : mat.categoria === "foto" ? Image : mat.categoria === "apresentacao" ? Presentation : mat.categoria === "link" ? Link2 : FileText;
+                      return (
+                        <button key={mat.id} onClick={() => setBibliotecaSel((prev) => sel ? prev.filter((x) => x !== mat.id) : [...prev, mat.id])}
+                          style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: `1px solid ${sel ? SEL.border : SEL.borderOff}`, borderRadius: 8, background: sel ? SEL.bg : SEL.bgOff, cursor: "pointer", width: "100%", textAlign: "left", transition: "border-color .15s, background .15s" }}>
+                          <div style={{ width: 20, height: 20, borderRadius: 4, border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            {sel && <Check size={12} color="#fff" />}
+                          </div>
+                          <div style={{ width: 32, height: 32, borderRadius: 6, background: "var(--surface-2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            <IconeMat size={16} color={sel ? "var(--brand)" : "var(--muted)"} />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: sel ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mat.nome}</div>
+                            <div className="vx-mut" style={{ fontSize: 11 }}>{mat.categoria}{mat.tamanho ? ` · ${(mat.tamanho / 1024).toFixed(0)} KB` : ""}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+            <div style={{ padding: "14px 24px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
+              <span className="vx-mut" style={{ fontSize: 13 }}>{bibliotecaSel.length} material(is) selecionado(s)</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="vx-btn vx-btn-sm" onClick={() => setModalBiblioteca(false)}>Cancelar</button>
+                <button className="vx-btn vx-btn-sm vx-btn-primary" disabled={!bibliotecaSel.length} style={{ background: "var(--brand)", borderColor: "var(--brand)" }}
+                  onClick={() => {
+                    if (kitBibliotecaCat) {
+                      const kit = campanha.kitComercial || {};
+                      const catMats = (kit[kitBibliotecaCat]?.materiais || []);
+                      const existentes = new Set(catMats.map((m) => m.id));
+                      const novos = bibliotecaSel.filter((id) => !existentes.has(id)).map((id) => {
+                        const mat = bibliotecaMateriais.find((m) => m.id === id);
+                        return mat ? { id: mat.id, nome: mat.nome, categoria: mat.categoria, mimetype: mat.mimetype, tamanho: mat.tamanho, origem: "biblioteca" } : null;
+                      }).filter(Boolean);
+                      set("kitComercial", { ...kit, [kitBibliotecaCat]: { ...(kit[kitBibliotecaCat] || {}), materiais: [...catMats, ...novos] } });
+                      setKitBibliotecaCat(null);
+                    } else {
+                      const existentes = new Set((campanha.materiaisVinculados || []).map((m) => m.id));
+                      const novos = bibliotecaSel.filter((id) => !existentes.has(id)).map((id) => {
+                        const mat = bibliotecaMateriais.find((m) => m.id === id);
+                        return mat ? { id: mat.id, nome: mat.nome, categoria: mat.categoria, mimetype: mat.mimetype, tamanho: mat.tamanho, origem: "biblioteca", obrigatoriedade: "complementar" } : null;
+                      }).filter(Boolean);
+                      set("materiaisVinculados", [...(campanha.materiaisVinculados || []), ...novos]);
+                    }
+                    setModalBiblioteca(false);
+                  }}>
+                  <Check size={13} /> Vincular materiais selecionados
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ═══════════════════════ PASSO 0: TIPO DE CAMPANHA ═══════════════════════ */}
       {passo === 0 && (
         <>
@@ -1808,104 +1904,6 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               </div>
             </div>
           )}
-
-          {/* Modal Biblioteca */}
-          {modalBiblioteca && (
-            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
-              onClick={(e) => { if (e.target === e.currentTarget) setModalBiblioteca(false); }}>
-              <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                <div style={{ padding: "20px 24px 0", flexShrink: 0 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                    <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Biblioteca de materiais</h3>
-                    <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setModalBiblioteca(false)} style={{ padding: 3 }}><X size={18} /></button>
-                  </div>
-                  <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-                    <div style={{ position: "relative", flex: 1 }}>
-                      <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
-                      <input className="vx-input" placeholder="Buscar por nome..." value={bibliotecaBusca} onChange={(e) => setBibliotecaBusca(e.target.value)} style={{ paddingLeft: 32, fontSize: 13, height: 36 }} />
-                    </div>
-                    <select className="vx-input" value={bibliotecaFiltro} onChange={(e) => setBibliotecaFiltro(e.target.value)} style={{ width: 140, fontSize: 12.5, height: 36 }}>
-                      <option value="">Todos os tipos</option>
-                      <option value="apresentacao">Apresentações</option>
-                      <option value="documento">Documentos</option>
-                      <option value="foto">Fotos</option>
-                      <option value="video">Vídeos</option>
-                      <option value="audio">Áudios</option>
-                      <option value="link">Links</option>
-                    </select>
-                  </div>
-                </div>
-                <div style={{ flex: 1, overflowY: "auto", padding: "0 24px" }}>
-                  {carregandoBiblioteca ? (
-                    <div style={{ textAlign: "center", padding: 40, color: "var(--muted)" }}><Loader size={20} style={{ animation: "spin 1s linear infinite" }} /><div style={{ marginTop: 8, fontSize: 13 }}>Carregando materiais...</div></div>
-                  ) : (() => {
-                    const filtrados = bibliotecaMateriais.filter((m) => {
-                      if (bibliotecaFiltro && m.categoria !== bibliotecaFiltro) return false;
-                      if (bibliotecaBusca && !m.nome.toLowerCase().includes(bibliotecaBusca.toLowerCase())) return false;
-                      return true;
-                    });
-                    return filtrados.length === 0 ? (
-                      <div style={{ textAlign: "center", padding: 40, color: "var(--muted)", fontSize: 13 }}>Nenhum material encontrado na biblioteca.</div>
-                    ) : (
-                      <div style={{ display: "grid", gap: 4 }}>
-                        {filtrados.map((mat) => {
-                          const sel = bibliotecaSel.includes(mat.id);
-                          const IconeMat = mat.categoria === "video" ? Video : mat.categoria === "audio" ? Music : mat.categoria === "foto" ? Image : mat.categoria === "apresentacao" ? Presentation : mat.categoria === "link" ? Link2 : FileText;
-                          return (
-                            <button key={mat.id} onClick={() => setBibliotecaSel((prev) => sel ? prev.filter((x) => x !== mat.id) : [...prev, mat.id])}
-                              style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: `1px solid ${sel ? SEL.border : SEL.borderOff}`, borderRadius: 8, background: sel ? SEL.bg : SEL.bgOff, cursor: "pointer", width: "100%", textAlign: "left", transition: "border-color .15s, background .15s" }}>
-                              <div style={{ width: 20, height: 20, borderRadius: 4, border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                                {sel && <Check size={12} color="#fff" />}
-                              </div>
-                              <div style={{ width: 32, height: 32, borderRadius: 6, background: "var(--surface-2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                                <IconeMat size={16} color={sel ? "var(--brand)" : "var(--muted)"} />
-                              </div>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontSize: 13, fontWeight: sel ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mat.nome}</div>
-                                <div className="vx-mut" style={{ fontSize: 11 }}>{mat.categoria}{mat.tamanho ? ` · ${(mat.tamanho / 1024).toFixed(0)} KB` : ""}</div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-                </div>
-                <div style={{ padding: "14px 24px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
-                  <span className="vx-mut" style={{ fontSize: 13 }}>{bibliotecaSel.length} material(is) selecionado(s)</span>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button className="vx-btn vx-btn-sm" onClick={() => setModalBiblioteca(false)}>Cancelar</button>
-                    <button className="vx-btn vx-btn-sm vx-btn-primary" disabled={!bibliotecaSel.length} style={{ background: "var(--brand)", borderColor: "var(--brand)" }}
-                      onClick={() => {
-                        if (kitBibliotecaCat) {
-                          const kit = campanha.kitComercial || {};
-                          const catMats = (kit[kitBibliotecaCat]?.materiais || []);
-                          const existentes = new Set(catMats.map((m) => m.id));
-                          const novos = bibliotecaSel.filter((id) => !existentes.has(id)).map((id) => {
-                            const mat = bibliotecaMateriais.find((m) => m.id === id);
-                            return mat ? { id: mat.id, nome: mat.nome, categoria: mat.categoria, mimetype: mat.mimetype, tamanho: mat.tamanho, origem: "biblioteca" } : null;
-                          }).filter(Boolean);
-                          set("kitComercial", { ...kit, [kitBibliotecaCat]: { ...(kit[kitBibliotecaCat] || {}), materiais: [...catMats, ...novos] } });
-                          setKitBibliotecaCat(null);
-                        } else {
-                          const existentes = new Set((campanha.materiaisVinculados || []).map((m) => m.id));
-                          const novos = bibliotecaSel.filter((id) => !existentes.has(id)).map((id) => {
-                            const mat = bibliotecaMateriais.find((m) => m.id === id);
-                            return mat ? { id: mat.id, nome: mat.nome, categoria: mat.categoria, mimetype: mat.mimetype, tamanho: mat.tamanho, origem: "biblioteca", obrigatoriedade: "complementar" } : null;
-                          }).filter(Boolean);
-                          set("materiaisVinculados", [...(campanha.materiaisVinculados || []), ...novos]);
-                        }
-                        setModalBiblioteca(false);
-                      }}>
-                      <Check size={13} /> Vincular materiais selecionados
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-
 
           {/* Perguntas de qualificação */}
           <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Qualificação de leads</h2>
