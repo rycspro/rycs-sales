@@ -18,6 +18,8 @@ import { normalizarConfig } from "../../shared/qualificacaoFicha.js";
 import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
 import { randomBytes, createHash } from "crypto";
 import { enviarConfirmacao, verificarLimiteReenvio } from "../services/confirmacaoService.js";
+import { listarComprovacoes, solicitarConfirmacaoWhatsapp, inicializarComprovacoes, processarResposta as processarRespostaComprovacao, adicionarPessoaLead, pessoasDoLead } from "../services/comprovacaoService.js";
+import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO } from "../../shared/comprovacaoAtividades.js";
 
 const router = Router();
 
@@ -272,7 +274,8 @@ router.post("/campaigns", (req, res) => {
       "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
       "selecaoLeadsFiltros", "distribuicaoVerba",
       "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
-      "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig"];
+      "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
+      "validacaoAtividades"];
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
     for (const k of v2Plain) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k]); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
@@ -330,7 +333,8 @@ router.patch("/campaigns/:id", (req, res) => {
     "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
     "selecaoLeadsFiltros", "distribuicaoVerba",
     "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
-    "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig"];
+    "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
+    "validacaoAtividades"];
   const sets = [];
   const vals = [];
   for (const [k, v] of Object.entries(req.body)) {
@@ -649,6 +653,7 @@ function parseCampaign(row) {
     otimizacaoVerba: JSON.parse(row.otimizacaoVerba || "{}"),
     recomendacoesIA: JSON.parse(row.recomendacoesIA || "{}"),
     qualificacaoConfig: (() => { try { const v = JSON.parse(row.qualificacaoConfig || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
+    validacaoAtividades: (() => { try { const v = JSON.parse(row.validacaoAtividades || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
     temComissao: !!row.temComissao,
     remuneracaoCumulativa: !!row.remuneracaoCumulativa,
     incluirNovosAutomaticamente: !!row.incluirNovosAutomaticamente,
@@ -1951,6 +1956,97 @@ router.patch("/campaigns/:id/configuracao-confirmacao", (req, res) => {
   const config = { canais: canais || {}, mensagemPersonalizada: (mensagemPersonalizada || "").slice(0, 1000), prazoHoras: Number(prazoHoras) || 48 };
   db.prepare("UPDATE campaigns SET configConfirmacao = ?, atualizadoEm = ? WHERE id = ?").run(JSON.stringify(config), Date.now(), camp.id);
   res.json({ ok: true });
+});
+
+// ── Comprovação de atividades ────────────────────────────────────────────────
+
+function autorizadoCampanha(req, camp) {
+  const { role, entityId } = req.user;
+  if (role === "empresa") return camp.companyId === entityId;
+  if (role === "vendedor") return !!db.prepare("SELECT 1 FROM campaign_applications WHERE campaignId = ? AND sellerId = ? AND status = 'aprovado'").get(camp.id, entityId);
+  return false;
+}
+
+router.get("/campaigns/:id/leads/:leadId/comprovacoes", (req, res) => {
+  const { role, entityId } = req.user;
+  const camp = db.prepare("SELECT id, companyId, titulo, objetivoUI, validacaoAtividades FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!camp) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (!autorizadoCampanha(req, camp)) return res.status(403).json({ error: "Sem permissão" });
+
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(req.params.leadId);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+
+  const comprovacoes = listarComprovacoes(lead.id, camp.id);
+  const pessoas = pessoasDoLead(lead.id);
+  const objetivoUI = camp.objetivoUI || "personalizar";
+  let validacaoAtividades = {};
+  try { validacaoAtividades = JSON.parse(camp.validacaoAtividades || "{}") || {}; } catch {}
+
+  res.json({ comprovacoes, pessoas, objetivoUI, validacaoAtividades, campanhaNome: camp.titulo });
+});
+
+router.post("/campaigns/:id/leads/:leadId/solicitar-comprovacao", async (req, res) => {
+  const { role, entityId } = req.user;
+  const camp = db.prepare("SELECT id, companyId, titulo FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!camp) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (!autorizadoCampanha(req, camp)) return res.status(403).json({ error: "Sem permissão" });
+
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(req.params.leadId);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+
+  const { atividadeId, metodoId, pessoaContato, camposExtras } = req.body;
+  if (!atividadeId || !metodoId) return res.status(400).json({ error: "atividadeId e metodoId obrigatórios" });
+
+  const sellerId = role === "vendedor" ? entityId : (lead.sellerId || "");
+  let nomeProfissional = "";
+  if (sellerId) {
+    const seller = db.prepare("SELECT nome FROM sellers WHERE id = ?").get(sellerId);
+    nomeProfissional = seller?.nome || "";
+  }
+
+  const result = await solicitarConfirmacaoWhatsapp({
+    leadId: lead.id, campaignId: camp.id, sellerId,
+    atividadeId, metodoId, pessoaContato: pessoaContato || { nome: lead.nome, telefone: lead.telefone, whatsapp: lead.telefone },
+    nomeEmpresa: camp.titulo, nomeProfissional, camposExtras: camposExtras || {},
+  });
+
+  res.json(result);
+});
+
+router.post("/campaigns/:id/leads/:leadId/pessoas", (req, res) => {
+  const camp = db.prepare("SELECT id, companyId FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!camp) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (!autorizadoCampanha(req, camp)) return res.status(403).json({ error: "Sem permissão" });
+
+  const lead = db.prepare("SELECT id FROM leads WHERE id = ?").get(req.params.leadId);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+
+  const { nome, cargo, telefone, email, principal } = req.body;
+  if (!nome?.trim()) return res.status(400).json({ error: "Nome obrigatório" });
+
+  const pessoa = adicionarPessoaLead({ leadId: lead.id, nome: nome.trim(), cargo, telefone, email, principal: !!principal });
+  res.json(pessoa);
+});
+
+// Token público — sem autenticação — para página de resposta do cliente
+router.get("/comprovar/:token", (req, res) => {
+  const hash = createHash("sha256").update(req.params.token).digest("hex");
+  const comprov = db.prepare("SELECT id, atividadeId, status, expiraEm, pessoaContato FROM comprovacao_atividades WHERE tokenHash = ?").get(hash);
+  if (!comprov) return res.status(404).json({ error: "Link inválido ou expirado" });
+  const agoraMs = Date.now();
+  if (comprov.expiraEm && agoraMs > comprov.expiraEm) {
+    db.prepare("UPDATE comprovacao_atividades SET status = 'expirada', atualizadoEm = ? WHERE id = ?").run(agoraMs, comprov.id);
+    return res.json({ status: "expirada", atividadeId: comprov.atividadeId });
+  }
+  const def = DEFINICAO_ATIVIDADES[comprov.atividadeId] || {};
+  res.json({ atividadeNome: def.nome || comprov.atividadeId, status: comprov.status, pergunta: def.perguntaCliente || "Você confirma esta atividade?" });
+});
+
+router.post("/comprovar/:token", (req, res) => {
+  const hash = createHash("sha256").update(req.params.token).digest("hex");
+  const { confirmada } = req.body;
+  const r = processarRespostaComprovacao({ tokenHash: hash, confirmada: !!confirmada });
+  res.json(r);
 });
 
 // ── Cobertura financeira ─────────────────────────────────────────────────

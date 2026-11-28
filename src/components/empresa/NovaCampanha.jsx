@@ -627,6 +627,347 @@ function IndicadorSalvamento({ estado, onRetry }) {
   );
 }
 
+// ─── Passo 4: Validação das atividades ───────────────────────────────────────
+
+const ATIVIDADES_POR_OBJETIVO = {
+  encontrar_clientes: ["cadastro_lead", "autenticidade_lead"],
+  qualificar: ["contato_efetivo", "lead_qualificado"],
+  agendar_reunioes: ["contato_efetivo", "lead_qualificado", "reuniao_agendada"],
+  realizar_vendas: ["contato_efetivo", "negociacao", "venda_realizada"],
+  visitas_comerciais: ["visita_presencial", "atendimento"],
+  reativar_clientes: ["contato_efetivo", "reativacao_cliente"],
+  personalizar: ["atividades_personalizadas"],
+};
+
+const DEFINICAO_ATIVIDADES = {
+  cadastro_lead: {
+    icon: UserPlus,
+    nome: "Cadastro de lead",
+    descricaoBreve: "Dados cadastrais e autenticidade do lead",
+    metodos: [
+      { id: "validacao_dados", label: "Validação dos dados cadastrais" },
+      { id: "verificacao_duplicidade", label: "Verificação de duplicidade" },
+      { id: "evidencias_complementares", label: "Evidências complementares" },
+    ],
+    recomendados: ["validacao_dados", "verificacao_duplicidade"],
+  },
+  autenticidade_lead: {
+    icon: ShieldCheck,
+    nome: "Autenticidade do lead",
+    descricaoBreve: "Confirmação de que o lead é real e qualificável",
+    metodos: [
+      { id: "validacao_dados", label: "Validação dos dados cadastrais" },
+      { id: "verificacao_duplicidade", label: "Verificação de duplicidade" },
+      { id: "evidencias_complementares", label: "Evidências complementares" },
+    ],
+    recomendados: ["validacao_dados"],
+  },
+  contato_efetivo: {
+    icon: MessageCircle,
+    nome: "Contato efetivo",
+    descricaoBreve: "Comprovação de que houve contato real com o cliente",
+    metodos: [
+      { id: "historico_conversa", label: "Histórico de conversas ou ligações" },
+      { id: "confirmacao_cliente", label: "Confirmação pelo cliente" },
+      { id: "analise_ia", label: "Análise de evidências pela IA" },
+    ],
+    recomendados: ["historico_conversa", "confirmacao_cliente"],
+  },
+  lead_qualificado: {
+    icon: Filter,
+    nome: "Lead qualificado",
+    descricaoBreve: "Validação da qualificação do potencial cliente",
+    metodos: [
+      { id: "ficha_qualificacao", label: "Ficha individual de qualificação" },
+      { id: "analise_ia_qual", label: "Análise das respostas, documentos e evidências pela IA" },
+      { id: "revisao_empresa", label: "Revisão pela empresa" },
+    ],
+    recomendados: ["ficha_qualificacao", "analise_ia_qual"],
+  },
+  reuniao_agendada: {
+    icon: CalendarCheck,
+    nome: "Reunião agendada",
+    descricaoBreve: "Confirmação do agendamento da reunião",
+    metodos: [
+      { id: "registro_calendario", label: "Registro no calendário da RYCS" },
+      { id: "confirmacao_cliente_ag", label: "Confirmação do agendamento pelo cliente" },
+    ],
+    recomendados: ["registro_calendario", "confirmacao_cliente_ag"],
+  },
+  reuniao_realizada: {
+    icon: Users,
+    nome: "Reunião realizada",
+    descricaoBreve: "Comprovação de que a reunião aconteceu",
+    metodos: [
+      { id: "registro_participacao", label: "Registro de participação" },
+      { id: "confirmacao_cliente_re", label: "Confirmação pelo cliente" },
+      { id: "evidencias_reuniao", label: "Evidências da reunião" },
+    ],
+    recomendados: ["registro_participacao", "confirmacao_cliente_re"],
+  },
+  negociacao: {
+    icon: TrendingUp,
+    nome: "Negociação",
+    descricaoBreve: "Evidências do processo de negociação",
+    metodos: [
+      { id: "historico_conversa", label: "Histórico de conversas ou ligações" },
+      { id: "confirmacao_cliente", label: "Confirmação pelo cliente" },
+      { id: "analise_ia", label: "Análise de evidências pela IA" },
+    ],
+    recomendados: ["historico_conversa"],
+  },
+  venda_realizada: {
+    icon: HandCoins,
+    nome: "Venda realizada",
+    descricaoBreve: "Comprovação da conclusão da venda",
+    metodos: [
+      { id: "confirmacao_empresa_v", label: "Confirmação pela empresa" },
+      { id: "confirmacao_comprador", label: "Confirmação pelo comprador" },
+      { id: "integracao_comercial", label: "Integração comercial ou financeira, quando disponível" },
+      { id: "documentacao_venda", label: "Documentação comprobatória" },
+    ],
+    recomendados: ["confirmacao_empresa_v", "confirmacao_comprador"],
+  },
+  visita_presencial: {
+    icon: MapPin,
+    nome: "Visita presencial",
+    descricaoBreve: "Comprovação da presença física no local",
+    metodos: [
+      { id: "registro_localizacao", label: "Registro de localização" },
+      { id: "confirmacao_cliente_vi", label: "Confirmação pelo cliente" },
+      { id: "fotos_visita", label: "Fotos e evidências da visita" },
+    ],
+    recomendados: ["registro_localizacao", "confirmacao_cliente_vi"],
+  },
+  atendimento: {
+    icon: ClipboardCheck,
+    nome: "Atendimento",
+    descricaoBreve: "Registro e validação do atendimento realizado",
+    metodos: [
+      { id: "confirmacao_cliente_at", label: "Confirmação pelo cliente" },
+      { id: "fotos_visita", label: "Fotos e evidências da visita" },
+      { id: "evidencias_complementares", label: "Evidências complementares" },
+    ],
+    recomendados: ["confirmacao_cliente_at"],
+  },
+  reativacao_cliente: {
+    icon: RotateCcw,
+    nome: "Reativação de cliente",
+    descricaoBreve: "Evidências do resultado da reativação",
+    metodos: [
+      { id: "historico_comunicacao", label: "Histórico da comunicação" },
+      { id: "confirmacao_cliente_rc", label: "Confirmação pelo cliente" },
+      { id: "evidencia_resultado", label: "Evidência do resultado comercial esperado" },
+    ],
+    recomendados: ["historico_comunicacao", "confirmacao_cliente_rc"],
+  },
+  atividades_personalizadas: {
+    icon: Settings,
+    nome: "Atividades personalizadas",
+    descricaoBreve: "Comprovação conforme a operação definida",
+    metodos: [
+      { id: "confirmacao_cliente_pe", label: "Confirmação pelo cliente" },
+      { id: "documentos_pe", label: "Documentos" },
+      { id: "imagens_pe", label: "Imagens" },
+      { id: "registros_comerciais_pe", label: "Registros comerciais" },
+      { id: "revisao_empresa_pe", label: "Revisão pela empresa" },
+    ],
+    recomendados: ["confirmacao_cliente_pe", "revisao_empresa_pe"],
+  },
+};
+
+const METODOS_COM_CONFIRMACAO_WHATSAPP = new Set([
+  "confirmacao_cliente", "confirmacao_cliente_ag", "confirmacao_cliente_re",
+  "confirmacao_cliente_vi", "confirmacao_cliente_at", "confirmacao_cliente_rc",
+  "confirmacao_comprador", "confirmacao_cliente_pe",
+]);
+
+function msgPreviewWhatsapp(atividade) {
+  const nomes = {
+    contato_efetivo: "contato realizado",
+    reuniao_agendada: "reunião agendada",
+    reuniao_realizada: "reunião realizada",
+    visita_presencial: "visita presencial",
+    venda_realizada: "venda realizada",
+    reativacao_cliente: "reativação de cliente",
+    atendimento: "atendimento presencial",
+    atividades_personalizadas: "atividade realizada",
+  };
+  const assunto = nomes[atividade] || "atividade";
+  return `Olá, [Nome do cliente]!\n[Nome do profissional] informou que realizou um(a) ${assunto} com você representando a empresa [Nome da empresa].\nPara confirmar, acesse o link abaixo:\n[link exclusivo]\nA confirmação é rápida e não exige cadastro.`;
+}
+
+function CardAtividade({ atividadeId, metodosSelecionados, onToggleMetodo }) {
+  const [expandido, setExpandido] = useState(false);
+  const [previewWpp, setPreviewWpp] = useState(false);
+  const def = DEFINICAO_ATIVIDADES[atividadeId];
+  if (!def) return null;
+  const { icon: Icon, nome, descricaoBreve, metodos } = def;
+  const qtd = metodosSelecionados.length;
+  const temConfirmacaoWpp = metodosSelecionados.some((m) => METODOS_COM_CONFIRMACAO_WHATSAPP.has(m));
+
+  return (
+    <div style={{ border: "1.5px solid var(--border)", borderRadius: 12, overflow: "hidden", background: "var(--surface)" }}>
+      <button
+        type="button"
+        onClick={() => setExpandido((v) => !v)}
+        style={{
+          width: "100%", display: "flex", alignItems: "center", gap: 12,
+          padding: "13px 16px", background: "none", border: "none", cursor: "pointer",
+          textAlign: "left",
+        }}
+      >
+        <div style={{ width: 36, height: 36, borderRadius: 8, background: "var(--brand-50, #EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Icon size={18} color="var(--brand)" />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>{nome}</div>
+          <div className="vx-mut" style={{ fontSize: 12, lineHeight: 1.4 }}>{descricaoBreve}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          {qtd > 0 && (
+            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--brand)", background: "var(--brand-50, #EFF6FF)", borderRadius: 20, padding: "2px 8px" }}>
+              {qtd} método{qtd !== 1 ? "s" : ""}
+            </span>
+          )}
+          {expandido ? <ChevronUp size={16} color="var(--muted)" /> : <ChevronDown size={16} color="var(--muted)" />}
+        </div>
+      </button>
+
+      {expandido && (
+        <div style={{ borderTop: "1px solid var(--border)", padding: "14px 16px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: temConfirmacaoWpp ? 12 : 0 }}>
+            {metodos.map(({ id, label }) => {
+              const sel = metodosSelecionados.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onToggleMetodo(atividadeId, id)}
+                  style={{
+                    padding: "6px 12px", borderRadius: 8, fontSize: 12.5, fontWeight: sel ? 700 : 400,
+                    border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`,
+                    background: sel ? "var(--brand)" : "var(--surface)",
+                    color: sel ? "#fff" : "var(--ink)",
+                    cursor: "pointer", transition: "all .15s",
+                  }}
+                >
+                  {sel && <Check size={11} style={{ marginRight: 5, verticalAlign: "middle" }} />}
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {temConfirmacaoWpp && (
+            <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "var(--surface-2, #F9FAFB)", border: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <MessageCircle size={15} color="#25D366" />
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>Confirmações pelo WhatsApp</span>
+              </div>
+              <p className="vx-mut" style={{ fontSize: 12, margin: "0 0 6px", lineHeight: 1.5 }}>
+                Os profissionais poderão solicitar confirmações diretamente pela ficha de cada cliente, utilizando o número oficial da RYCS.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPreviewWpp((v) => !v)}
+                style={{ background: "none", border: "none", cursor: "pointer", fontSize: 12, color: "var(--brand)", fontWeight: 600, padding: 0, display: "flex", alignItems: "center", gap: 4 }}
+              >
+                {previewWpp ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                Visualizar mensagem de confirmação
+              </button>
+              {previewWpp && (
+                <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: "#E7F9EE", border: "1px solid #A7F3C0", fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-line", color: "#166534", fontFamily: "monospace" }}>
+                  {msgPreviewWhatsapp(atividadeId)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }) {
+  const objetivoId = campanha?.objetivoUI || "";
+  const atividadesDoObjetivo = ATIVIDADES_POR_OBJETIVO[objetivoId] || ATIVIDADES_POR_OBJETIVO.personalizar;
+
+  const validacaoAtividades = campanha?.validacaoAtividades || {};
+
+  const metodosDaAtividade = (atividadeId) => {
+    if (validacaoAtividades[atividadeId]) return validacaoAtividades[atividadeId];
+    return DEFINICAO_ATIVIDADES[atividadeId]?.recomendados || [];
+  };
+
+  const toggleMetodo = (atividadeId, metodoId) => {
+    const atuais = metodosDaAtividade(atividadeId);
+    const novos = atuais.includes(metodoId)
+      ? atuais.filter((m) => m !== metodoId)
+      : [...atuais, metodoId];
+    set("validacaoAtividades", { ...validacaoAtividades, [atividadeId]: novos });
+  };
+
+  const temConfirmacaoClienteAlguma = atividadesDoObjetivo.some((atId) =>
+    metodosDaAtividade(atId).some((m) => METODOS_COM_CONFIRMACAO_WHATSAPP.has(m))
+  );
+
+  const IconeObjetivo = objUI ? ({ encontrar_clientes: Search, qualificar: Filter, agendar_reunioes: CalendarCheck, realizar_vendas: HandCoins, visitas_comerciais: Footprints, reativar_clientes: RotateCcw, personalizar: Settings })[objetivoId] || Target : Target;
+
+  return (
+    <>
+      <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 4px" }}>Validação das atividades</h2>
+      <p className="vx-mut" style={{ marginTop: 0, marginBottom: 20, fontSize: 13 }}>Defina como os resultados da sua campanha serão comprovados.</p>
+
+      {/* Card objetivo da campanha */}
+      {objUI && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 12, border: "1.5px solid var(--border)", background: "var(--surface)", marginBottom: 20 }}>
+          <div style={{ width: 36, height: 36, borderRadius: 8, background: "var(--brand-50, #EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <IconeObjetivo size={18} color="var(--brand)" />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.07em", color: "var(--muted)", textTransform: "uppercase", marginBottom: 2 }}>Objetivo da campanha</div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>{objUI.nome}</div>
+            <div className="vx-mut" style={{ fontSize: 12 }}>Métodos de comprovação recomendados conforme esse objetivo.</div>
+          </div>
+        </div>
+      )}
+
+      {/* Métodos de comprovação */}
+      <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Métodos de comprovação</div>
+      <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Configure como cada atividade será validada.</p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {atividadesDoObjetivo.map((atId) => (
+          <CardAtividade
+            key={atId}
+            atividadeId={atId}
+            metodosSelecionados={metodosDaAtividade(atId)}
+            onToggleMetodo={toggleMetodo}
+          />
+        ))}
+      </div>
+
+      {/* Card WhatsApp global (quando há confirmações pelo cliente em qualquer atividade) */}
+      {temConfirmacaoClienteAlguma && (
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: "1px solid #A7F3C0", background: "#F0FDF4", display: "flex", alignItems: "flex-start", gap: 10 }}>
+          <MessageCircle size={16} color="#25D366" style={{ flexShrink: 0, marginTop: 1 }} />
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#166534", marginBottom: 2 }}>Confirmações pelo WhatsApp</div>
+            <div style={{ fontSize: 12, lineHeight: 1.5, color: "#166534", opacity: 0.85 }}>
+              Os profissionais poderão solicitar confirmações diretamente pela ficha de cada cliente, utilizando o número oficial da RYCS.
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 9, marginTop: 20 }}>
+        <button className="vx-btn" onClick={onVoltar}><ArrowLeft size={14} /> Voltar</button>
+        <button className="vx-btn vx-btn-primary" onClick={onAvancar}>Profissionais <ArrowRight size={14} /></button>
+      </div>
+    </>
+  );
+}
+
 export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarComIA = false, rascunho = null, aoSair }) {
   const { locale } = useI18n();
   const nome = nomeAssistente(locale);
@@ -2162,124 +2503,15 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
         </>
       )}
 
-      {/* ═══════════════════════ PASSO 4: CONFIRMAÇÃO DE CONTATO ═══════════════════════ */}
+      {/* ═══════════════════════ PASSO 4: VALIDAÇÃO DAS ATIVIDADES ═══════════════════════ */}
       {passo === 4 && campanha && (
-        <>
-          <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Confirmação de contato</h2>
-          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina como a RYCS deverá comprovar que o profissional realmente conversou com seu cliente.</p>
-
-          {/* Confirmação de contato */}
-          {(() => {
-            const canaisAtivos = (campanha.confirmacaoContato || {}).canais || [];
-            const habilitada = !!(campanha.confirmacaoContato || {}).habilitada;
-            const isRycs = !habilitada;
-            const toggleCanal = (id) => {
-              if (id === "rycs") {
-                set("confirmacaoContato", { ...(campanha.confirmacaoContato || configConfirmacaoPadrao()), habilitada: false, canais: [] });
-                return;
-              }
-              const novos = canaisAtivos.includes(id) ? canaisAtivos.filter((x) => x !== id) : [...canaisAtivos.filter((x) => x !== "rycs"), id];
-              set("confirmacaoContato", { ...(campanha.confirmacaoContato || configConfirmacaoPadrao()), habilitada: novos.length > 0, canais: novos });
-            };
-            const CARDS_CONFIRMACAO = [
-              {
-                id: "whatsapp",
-                Icon: MessageCircle,
-                iconColor: "#25D366",
-                titulo: "Confirmação por WhatsApp",
-                descricao: "Após o atendimento, o cliente recebe uma mensagem identificando sua empresa e o profissional responsável, com um link exclusivo para confirmar a conversa.",
-                criterios: ["Número vinculado ao contato.", "Confirmação expressa do cliente.", "Validade e uso único do link."],
-                rodape: "A atividade permanece pendente até receber uma confirmação válida e cumprir as demais regras de comprovação.",
-                disabled: false,
-              },
-              {
-                id: "email",
-                Icon: Mail,
-                iconColor: "var(--brand)",
-                titulo: "Confirmação por e-mail",
-                descricao: "O cliente recebe um e-mail identificando a empresa, o profissional e o assunto comercial abordado, podendo reconhecer ou negar o atendimento.",
-                criterios: ["E-mail vinculado ao contato.", "Resposta registrada pelo cliente.", "Validade e uso único do link."],
-                rodape: "Se o cliente não reconhecer o atendimento, a atividade não será aprovada automaticamente.",
-                disabled: false,
-              },
-              {
-                id: "sms",
-                Icon: Phone,
-                iconColor: "var(--muted)",
-                titulo: "Confirmação por SMS",
-                descricao: "O cliente recebe uma mensagem de texto com um link seguro para confirmar o atendimento, sem precisar instalar aplicativos.",
-                criterios: ["Telefone vinculado ao contato.", "Confirmação expressa do cliente.", "Validade e uso único do link."],
-                rodape: "A confirmação será registrada no histórico da atividade.",
-                disabled: true,
-                badge: "Indisponível no momento",
-              },
-              {
-                id: "rycs",
-                Icon: ShieldCheck,
-                iconColor: "var(--brand)",
-                titulo: "Verificação pela RYCS",
-                descricao: "Não exige uma ação adicional do cliente. A comprovação acontece por meio dos registros e evidências da atividade realizada pelo profissional.",
-                criterios: ["Histórico de conversas ou ligações.", "Evidências obrigatórias da atividade.", "Inconsistências e duplicidades."],
-                rodape: "Atividades com evidências insuficientes ou suspeitas serão encaminhadas para revisão.",
-                disabled: false,
-              },
-            ];
-            const isSelected = (id) => id === "rycs" ? isRycs : canaisAtivos.includes(id);
-            return (<>
-              <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Confirmação de contato</h2>
-              <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina como a RYCS deverá comprovar que o profissional realmente conversou com seu cliente.</p>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 0 }}>
-                {CARDS_CONFIRMACAO.map(({ id, Icon, iconColor, titulo, descricao, criterios, rodape, disabled, badge }) => {
-                  const sel = isSelected(id);
-                  return (
-                    <button key={id} type="button" disabled={disabled} onClick={() => !disabled && toggleCanal(id)} style={{
-                      position: "relative", textAlign: "left", padding: "16px", cursor: disabled ? "not-allowed" : "pointer",
-                      border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`,
-                      background: sel ? "var(--brand-50, #EFF6FF)" : "var(--surface)",
-                      borderRadius: 12, opacity: disabled ? 0.6 : 1,
-                      transition: "border-color .15s, background .15s",
-                      display: "flex", flexDirection: "column", gap: 0,
-                    }}>
-                      {sel && (
-                        <div style={{ position: "absolute", top: 12, right: 12, width: 20, height: 20, borderRadius: "50%", background: "var(--brand)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                          <Check size={12} color="#fff" />
-                        </div>
-                      )}
-                      <Icon size={24} color={disabled ? "var(--muted)" : iconColor} style={{ marginBottom: 10 }} />
-                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink, #171717)", marginBottom: badge ? 4 : 8 }}>{titulo}</div>
-                      {badge && <div style={{ fontSize: 11, fontWeight: 600, color: "var(--amber, #F59E0B)", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.04em" }}>{badge}</div>}
-                      <div className="vx-mut" style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 12 }}>{descricao}</div>
-                      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10, marginTop: "auto" }}>
-                        <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.07em", color: "var(--muted)", textTransform: "uppercase", marginBottom: 6 }}>O que será verificado</div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          {criterios.map((c) => (
-                            <div key={c} style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 12, color: "var(--text-2)" }}>
-                              <Check size={12} color="var(--brand)" style={{ marginTop: 1, flexShrink: 0 }} />
-                              <span>{c}</span>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="vx-mut" style={{ fontSize: 11, lineHeight: 1.4, marginTop: 8 }}>{rodape}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              <div style={{ marginTop: 12, padding: "12px 14px", background: "var(--brand-50, #EFF6FF)", borderRadius: 10, border: "1px solid var(--brand-100, #BFDBFE)", display: "flex", alignItems: "flex-start", gap: 10 }}>
-                <ShieldCheck size={16} color="var(--brand)" style={{ flexShrink: 0, marginTop: 1 }} />
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: "var(--brand)", marginBottom: 2 }}>Proteção contra fraudes</div>
-                  <div className="vx-mut" style={{ fontSize: 12, lineHeight: 1.5 }}>Nenhuma confirmação isolada garante a liberação do pagamento. A RYCS cruza as evidências com as regras da campanha antes de aprovar a atividade.</div>
-                </div>
-              </div>
-            </>);
-          })()}
-
-          <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(3)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Profissionais <ArrowRight size={14} /></button>
-          </div>
-        </>
+        <Passo4ValidacaoAtividades
+          campanha={campanha}
+          set={set}
+          objUI={objUI}
+          onVoltar={() => setPasso(3)}
+          onAvancar={() => setPasso(5)}
+        />
       )}
 
       {/* ═══════════════════════ PASSO 5: PERFIL PROFISSIONAL ═══════════════════════ */}

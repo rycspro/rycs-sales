@@ -1,10 +1,12 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   ArrowLeft, Target, BookOpen, Zap, Users, BarChart2, Award,
   CheckCircle, XCircle, TrendingUp, Calendar,
   DollarSign, Shield, ChevronDown, ChevronUp, ClipboardCheck,
   ShieldCheck, AlertCircle, ArrowRight, MessageCircle, Phone, Mail, Clock,
-  GraduationCap, Lock, FileText, Video, Sparkles, Check
+  GraduationCap, Lock, FileText, Video, Sparkles, Check,
+  MapPin, HandCoins, Filter, CalendarCheck, RotateCcw, Settings, UserPlus,
+  Upload, X, Plus, Info
 } from "lucide-react";
 import { money } from "../../lib/utils.js";
 import { ACOES, TAXA } from "../../lib/constants.js";
@@ -17,6 +19,7 @@ import Chat from "../Chat.jsx";
 import FichaQualificacaoLead, { StatusFichaChip } from "./FichaQualificacaoLead.jsx";
 import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
+import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO, STATUS_COMPROVACAO, METODOS_WHATSAPP } from "../../../shared/comprovacaoAtividades.js";
 
 // Campos JSON da campanha podem chegar já como lista/objeto ou como texto.
 const lerCampoJson = (v, padrao) => {
@@ -459,6 +462,296 @@ function QualificacaoLeadCard({ lead, campanha, onQualificado }) {
   );
 }
 
+// ── Comprovação de atividades ────────────────────────────────────────────────
+
+const ICONES_ATIVIDADE = {
+  cadastro_lead: UserPlus, autenticidade_lead: ShieldCheck,
+  contato_efetivo: MessageCircle, lead_qualificado: Filter,
+  reuniao_agendada: CalendarCheck, reuniao_realizada: Users,
+  negociacao: TrendingUp, venda_realizada: HandCoins,
+  visita_presencial: MapPin, atendimento: ClipboardCheck,
+  reativacao_cliente: RotateCcw, atividades_personalizadas: Settings,
+};
+
+const COR_STATUS = {
+  nao_solicitada: "var(--muted)",
+  aguardando_envio: "#F59E0B",
+  enviada: "#3B82F6",
+  aguardando_resposta: "#6366F1",
+  confirmada: "#16A34A",
+  nao_reconhecida: "#EF4444",
+  expirada: "#F59E0B",
+  falha_envio: "#DC2626",
+  em_analise: "#8B5CF6",
+};
+
+const NOME_STATUS = {
+  nao_solicitada: "Não solicitada",
+  aguardando_envio: "Aguardando envio",
+  enviada: "Enviada",
+  aguardando_resposta: "Aguardando resposta",
+  confirmada: "Confirmada",
+  nao_reconhecida: "Não reconhecida",
+  expirada: "Expirada",
+  falha_envio: "Falha no envio",
+  em_analise: "Em análise",
+};
+
+function ModalSolicitarConfirmacao({ campanha, lead, atividadeId, metodoId, pessoas, onEnviado, onFechar, aviso }) {
+  const [pessoaSel, setPessoaSel] = useState(null);
+  const [addPessoa, setAddPessoa] = useState(false);
+  const [novaPessoa, setNovaPessoa] = useState({ nome: "", cargo: "", telefone: "" });
+  const [salvandoPessoa, setSalvandoPessoa] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+
+  const def = DEFINICAO_ATIVIDADES[atividadeId] || {};
+  const contatos = pessoas.length > 0 ? pessoas : [{ id: "lead", nome: lead.nome, cargo: lead.cargo || "", telefone: lead.telefone || "", principal: 1 }];
+  const sel = pessoaSel || contatos[0];
+
+  const previaMensagem = `Olá, ${sel?.nome || ""}! Tudo bem?\nO profissional [nome], que está atuando comercialmente em nome da ${campanha.titulo}, informou que realizou um atendimento com você.\n\n${def.perguntaCliente || "Você confirma esta atividade?"}`;
+
+  async function cadastrarPessoa() {
+    if (!novaPessoa.nome.trim()) { aviso("Informe o nome."); return; }
+    setSalvandoPessoa(true);
+    const r = await api(`/campaigns/${campanha.id}/leads/${lead.id}/pessoas`, novaPessoa);
+    setSalvandoPessoa(false);
+    if (r?.id) {
+      pessoas.push(r);
+      setPessoaSel(r);
+      setAddPessoa(false);
+      setNovaPessoa({ nome: "", cargo: "", telefone: "" });
+    } else {
+      aviso(r?.error || "Não foi possível salvar.");
+    }
+  }
+
+  async function enviar() {
+    if (!sel?.telefone) { aviso("Selecione um contato com telefone."); return; }
+    setEnviando(true);
+    const r = await api(`/campaigns/${campanha.id}/leads/${lead.id}/solicitar-comprovacao`, {
+      atividadeId, metodoId, pessoaContato: sel,
+    });
+    setEnviando(false);
+    if (r?.enviado) {
+      aviso("Solicitação enviada!");
+      onEnviado({ atividadeId, metodoId, status: "aguardando_resposta", pessoaContato: sel });
+    } else {
+      aviso(r?.motivo === "limite_reenvio" ? "Limite de reenvios atingido." : r?.motivo === "numero_invalido" ? "Número de WhatsApp inválido." : "Falha ao enviar.");
+    }
+  }
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div className="vx-card" style={{ width: "100%", maxWidth: 480, maxHeight: "90vh", overflowY: "auto", padding: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>Solicitar confirmação pelo WhatsApp</div>
+          <button onClick={onFechar} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}><X size={18} color="var(--muted)" /></button>
+        </div>
+
+        <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--brand-50, #EFF6FF)", marginBottom: 16, display: "flex", gap: 10, alignItems: "center" }}>
+          <MessageCircle size={16} color="var(--brand)" />
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--brand)" }}>{def.nome || atividadeId}</div>
+            <div className="vx-mut" style={{ fontSize: 11.5 }}>{def.descricaoBreve}</div>
+          </div>
+        </div>
+
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>Destinatário</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+          {contatos.map((p) => (
+            <button key={p.id || p.nome} type="button" onClick={() => setPessoaSel(p)} style={{
+              display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 8, textAlign: "left",
+              border: `1.5px solid ${(pessoaSel?.id || contatos[0]?.id) === (p.id) ? "var(--brand)" : "var(--border)"}`,
+              background: (pessoaSel?.id || contatos[0]?.id) === (p.id) ? "var(--brand-50, #EFF6FF)" : "var(--surface)",
+              cursor: "pointer", width: "100%",
+            }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{p.nome}</div>
+                {p.cargo && <div className="vx-mut" style={{ fontSize: 11.5 }}>{p.cargo}</div>}
+                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{p.telefone || "Sem telefone"}</div>
+              </div>
+              {(pessoaSel?.id || contatos[0]?.id) === p.id && <Check size={14} color="var(--brand)" />}
+            </button>
+          ))}
+        </div>
+
+        {addPessoa ? (
+          <div style={{ padding: "12px", borderRadius: 8, border: "1px solid var(--border)", marginBottom: 10 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>Novo responsável</div>
+            <input className="vx-input" placeholder="Nome *" value={novaPessoa.nome} onChange={(e) => setNovaPessoa((p) => ({ ...p, nome: e.target.value }))} style={{ marginBottom: 6 }} />
+            <input className="vx-input" placeholder="Cargo" value={novaPessoa.cargo} onChange={(e) => setNovaPessoa((p) => ({ ...p, cargo: e.target.value }))} style={{ marginBottom: 6 }} />
+            <input className="vx-input" placeholder="WhatsApp *" value={novaPessoa.telefone} onChange={(e) => setNovaPessoa((p) => ({ ...p, telefone: e.target.value }))} style={{ marginBottom: 10 }} />
+            <div style={{ display: "flex", gap: 6 }}>
+              <button className="vx-btn vx-btn-primary vx-btn-sm" onClick={cadastrarPessoa} disabled={salvandoPessoa}>{salvandoPessoa ? "Salvando..." : "Salvar"}</button>
+              <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setAddPessoa(false)}>Cancelar</button>
+            </div>
+          </div>
+        ) : (
+          <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ marginBottom: 14, gap: 6 }} onClick={() => setAddPessoa(true)}>
+            <Plus size={13} /> Cadastrar outro responsável
+          </button>
+        )}
+
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 6 }}>Prévia da mensagem</div>
+        <div style={{ padding: "10px 12px", borderRadius: 8, background: "#E7F9EE", border: "1px solid #A7F3C0", fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-line", color: "#166534", marginBottom: 16 }}>
+          {previaMensagem}
+        </div>
+
+        <button className="vx-btn vx-btn-primary" style={{ width: "100%", justifyContent: "center", gap: 8 }} onClick={enviar} disabled={enviando || !sel?.telefone}>
+          <MessageCircle size={14} /> {enviando ? "Enviando..." : "Enviar solicitação"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CardAtividadeComprovacao({ atividadeId, metodos, comprovacoes, onSolicitarWpp, valorRemuneracao }) {
+  const [expandido, setExpandido] = useState(false);
+  const def = DEFINICAO_ATIVIDADES[atividadeId];
+  if (!def) return null;
+  const Icon = ICONES_ATIVIDADE[atividadeId] || ClipboardCheck;
+
+  const getComprovacao = (metodoId) => comprovacoes.find((c) => c.atividadeId === atividadeId && c.metodoId === metodoId);
+  const total = metodos.length;
+  const confirmados = metodos.filter((m) => getComprovacao(m)?.status === "confirmada").length;
+  const temPendente = metodos.some((m) => {
+    const st = getComprovacao(m)?.status || "nao_solicitada";
+    return st !== "confirmada";
+  });
+
+  const statusGeral = confirmados === total && total > 0 ? "confirmada"
+    : metodos.some((m) => getComprovacao(m)?.status === "aguardando_resposta") ? "aguardando_resposta"
+    : metodos.some((m) => getComprovacao(m)?.status === "nao_reconhecida") ? "nao_reconhecida"
+    : "nao_solicitada";
+
+  return (
+    <div style={{ border: "1.5px solid var(--border)", borderRadius: 12, overflow: "hidden", background: "var(--surface)", marginBottom: 8 }}>
+      <button type="button" onClick={() => setExpandido((v) => !v)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
+        <div style={{ width: 36, height: 36, borderRadius: 8, background: statusGeral === "confirmada" ? "#DCFCE7" : "var(--brand-50, #EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Icon size={18} color={statusGeral === "confirmada" ? "#16A34A" : "var(--brand)"} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>{def.nome}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {valorRemuneracao > 0 && <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--brand)" }}>R$ {valorRemuneracao.toFixed(2)}</span>}
+            <span style={{ fontSize: 11.5, color: COR_STATUS[statusGeral] || "var(--muted)", fontWeight: 600 }}>{NOME_STATUS[statusGeral] || statusGeral}</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <span style={{ fontSize: 11, color: confirmados === total && total > 0 ? "#16A34A" : "var(--muted)", fontWeight: 600 }}>{confirmados}/{total}</span>
+          {expandido ? <ChevronUp size={16} color="var(--muted)" /> : <ChevronDown size={16} color="var(--muted)" />}
+        </div>
+      </button>
+
+      {expandido && (
+        <div style={{ borderTop: "1px solid var(--border)", padding: "12px 16px" }}>
+          {metodos.map((metodoId) => {
+            const metDef = def.metodos.find((m) => m.id === metodoId);
+            if (!metDef) return null;
+            const comprov = getComprovacao(metodoId);
+            const status = comprov?.status || "nao_solicitada";
+            const cor = COR_STATUS[status] || "var(--muted)";
+            const podeEnviarWpp = metDef.exigeWhatsapp && !["confirmada", "nao_reconhecida", "aguardando_resposta"].includes(status);
+            const podeReenviar = metDef.exigeWhatsapp && ["expirada", "falha_envio", "nao_reconhecida"].includes(status);
+            return (
+              <div key={metodoId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-light, var(--border))" }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, color: "var(--ink)" }}>{metDef.label}</div>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: cor }}>{NOME_STATUS[status] || status}</div>
+                </div>
+                {(podeEnviarWpp || podeReenviar) && (
+                  <button className="vx-btn vx-btn-sm" style={{ gap: 5, flexShrink: 0, marginLeft: 10 }} onClick={() => onSolicitarWpp(atividadeId, metodoId)}>
+                    <MessageCircle size={12} />
+                    {podeReenviar ? "Reenviar" : "Solicitar confirmação"}
+                  </button>
+                )}
+                {metDef.automatico && status === "nao_solicitada" && (
+                  <span className="vx-mut" style={{ fontSize: 11, flexShrink: 0, marginLeft: 8 }}>Automático</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ComprovacaoAtividades({ campanha, lead, eu, aviso }) {
+  const [dados, setDados] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [modal, setModal] = useState(null); // { atividadeId, metodoId }
+
+  const carregarComprovacoes = useCallback(async () => {
+    if (!lead?.id || !campanha?.id) return;
+    setLoading(true);
+    const r = await api(`/campaigns/${campanha.id}/leads/${lead.id}/comprovacoes`, null, "GET");
+    setLoading(false);
+    if (r && !r.error) setDados(r);
+  }, [lead?.id, campanha?.id]);
+
+  useEffect(() => { carregarComprovacoes(); }, [carregarComprovacoes]);
+
+  if (!dados && !loading) return null;
+  if (loading) return <div className="vx-mut" style={{ fontSize: 12.5, padding: "10px 0" }}>Carregando comprovações...</div>;
+  if (!dados) return null;
+
+  const { comprovacoes = [], pessoas = [], objetivoUI = "personalizar", validacaoAtividades = {} } = dados;
+  const atividadesDoObjetivo = ATIVIDADES_POR_OBJETIVO[objetivoUI] || ATIVIDADES_POR_OBJETIVO.personalizar;
+
+  const metodosDaAtividade = (atId) => {
+    if (validacaoAtividades[atId]) return validacaoAtividades[atId];
+    return DEFINICAO_ATIVIDADES[atId]?.recomendados || [];
+  };
+
+  const handleEnviado = ({ atividadeId, metodoId, status, pessoaContato }) => {
+    setDados((prev) => {
+      const existing = (prev.comprovacoes || []).find((c) => c.atividadeId === atividadeId && c.metodoId === metodoId);
+      const updated = existing
+        ? prev.comprovacoes.map((c) => c.atividadeId === atividadeId && c.metodoId === metodoId ? { ...c, status, pessoaContato } : c)
+        : [...prev.comprovacoes, { atividadeId, metodoId, status, pessoaContato, leadId: lead.id, campaignId: campanha.id }];
+      return { ...prev, comprovacoes: updated };
+    });
+    setModal(null);
+  };
+
+  return (
+    <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Comprovação das atividades</div>
+      <p className="vx-mut" style={{ fontSize: 12, marginTop: 0, marginBottom: 12 }}>Requisitos de comprovação definidos pela empresa para esta campanha.</p>
+
+      {atividadesDoObjetivo.map((atId) => {
+        const metodos = metodosDaAtividade(atId);
+        if (!metodos.length) return null;
+        const valor = campanha.tarefas?.[atId] || 0;
+        return (
+          <CardAtividadeComprovacao
+            key={atId}
+            atividadeId={atId}
+            metodos={metodos}
+            comprovacoes={comprovacoes}
+            valorRemuneracao={valor}
+            onSolicitarWpp={(atividadeId, metodoId) => setModal({ atividadeId, metodoId })}
+          />
+        );
+      })}
+
+      {modal && (
+        <ModalSolicitarConfirmacao
+          campanha={{ id: campanha.id, titulo: campanha.titulo || campanha.objetivo || "campanha" }}
+          lead={lead}
+          atividadeId={modal.atividadeId}
+          metodoId={modal.metodoId}
+          pessoas={pessoas}
+          onEnviado={handleEnviado}
+          onFechar={() => setModal(null)}
+          aviso={aviso}
+        />
+      )}
+    </div>
+  );
+}
+
 // ── Fase 02: Recomendação de próxima atividade ─────────────────────────
 function ProximaAtividadeCard({ lead, campanha, onAcao }) {
   const [rec, setRec] = useState(null);
@@ -759,36 +1052,8 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                 </div>
               </div>
 
+              <ComprovacaoAtividades campanha={campanha} lead={leadSelecionado} eu={eu} aviso={aviso} />
               <ConfirmacaoStatusCard lead={leadSelecionado} />
-              {campanha.confirmacaoContato && lerCampoJson(campanha.confirmacaoContato, {}).habilitada && (<>
-                {(!leadSelecionado.confirmacaoStatus || leadSelecionado.confirmacaoStatus === "nao_enviada") && (
-                  <button className="vx-btn vx-btn-sm" style={{ marginBottom: 10, gap: 6 }} onClick={async () => {
-                    const cfg = lerCampoJson(campanha.confirmacaoContato, {});
-                    const canal = (cfg.canais || [])[0] || "whatsapp";
-                    const r = await api(`/campaigns/${campanha.id}/enviar-confirmacao`, { leadId: leadSelecionado.id, canal });
-                    if (r?.enviado) {
-                      setLeadSelecionado((prev) => ({ ...prev, confirmacaoStatus: "aguardando" }));
-                      setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, confirmacaoStatus: "aguardando" } : l));
-                      aviso("Confirmação enviada!");
-                    } else {
-                      aviso(r?.error || "Não foi possível enviar.");
-                    }
-                  }}>
-                    <MessageCircle size={14} /> Enviar confirmação de contato
-                  </button>
-                )}
-                {leadSelecionado.confirmacaoStatus === "aguardando" && (
-                  <button className="vx-btn vx-btn-sm vx-btn-ghost" style={{ marginBottom: 10, gap: 6 }} onClick={async () => {
-                    const cfg = lerCampoJson(campanha.confirmacaoContato, {});
-                    const canal = (cfg.canais || [])[0] || "whatsapp";
-                    const r = await api(`/campaigns/${campanha.id}/enviar-confirmacao`, { leadId: leadSelecionado.id, canal });
-                    if (r?.enviado) aviso("Confirmação reenviada!");
-                    else aviso(r?.error || "Não foi possível reenviar.");
-                  }}>
-                    <MessageCircle size={14} /> Reenviar confirmação
-                  </button>
-                )}
-              </>)}
               <ProximaAtividadeCard lead={leadSelecionado} campanha={campanha} onAcao={(tipo) => { setTipoAcao(tipo); setAba("operacao"); }} />
                 </>}
                 legado={<QualificacaoLeadCard

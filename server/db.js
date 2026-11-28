@@ -3829,5 +3829,53 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_company_identity_co ON company_identity (companyId);
 `);
 
+// ── Comprovação de atividades comerciais ────────────────────────────────────
+// Rastreia o status de comprovação de cada método por atividade/lead/campanha.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS comprovacao_atividades (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    campaignId TEXT NOT NULL,
+    sellerId TEXT NOT NULL,
+    atividadeId TEXT NOT NULL,
+    metodoId TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'nao_solicitada',
+    token TEXT,
+    tokenHash TEXT,
+    expiraEm INTEGER,
+    pessoaContato TEXT DEFAULT '{}',
+    wamid TEXT DEFAULT '',
+    enviosCount INTEGER DEFAULT 0,
+    ultimoEnvioEm INTEGER,
+    respondidaEm INTEGER,
+    dadosExtras TEXT DEFAULT '{}',
+    criadoEm INTEGER NOT NULL,
+    atualizadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_comprov_lead ON comprovacao_atividades(leadId, campaignId);
+  CREATE INDEX IF NOT EXISTS idx_comprov_token ON comprovacao_atividades(tokenHash);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_comprov_uniq ON comprovacao_atividades(leadId, campaignId, atividadeId, metodoId);
+`);
+
+// Pessoas de contato vinculadas ao lead (além do próprio lead).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS lead_pessoas (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    nome TEXT NOT NULL DEFAULT '',
+    cargo TEXT DEFAULT '',
+    telefone TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    principal INTEGER DEFAULT 0,
+    criadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_lead_pessoas_lead ON lead_pessoas(leadId);
+`);
+
+// campaigns: coluna validacaoAtividades (config de métodos por atividade)
+adicionarColuna("campaigns", "validacaoAtividades", "TEXT DEFAULT '{}'");
+// leads: coluna pessoas (array JSON de contatos adicionais)
+adicionarColuna("leads", "pessoas", "TEXT DEFAULT '[]'");
+
 export default db;
 export { uid, agora };
