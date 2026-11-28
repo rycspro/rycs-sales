@@ -3877,5 +3877,18 @@ adicionarColuna("campaigns", "validacaoAtividades", "TEXT DEFAULT '{}'");
 // leads: coluna pessoas (array JSON de contatos adicionais)
 adicionarColuna("leads", "pessoas", "TEXT DEFAULT '[]'");
 
+// Ficha completa do lead — campos adicionais para o ambiente de relacionamento comercial
+adicionarColuna("leads", "cnpj", "TEXT DEFAULT ''");
+adicionarColuna("leads", "razaoSocial", "TEXT DEFAULT ''");
+adicionarColuna("leads", "cidade", "TEXT DEFAULT ''");
+adicionarColuna("leads", "estado", "TEXT DEFAULT ''");
+adicionarColuna("leads", "site", "TEXT DEFAULT ''");
+adicionarColuna("leads", "redesSociais", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "endereco", "TEXT DEFAULT ''");
+adicionarColuna("leads", "infosComerciais", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "tipoPessoa", "TEXT DEFAULT 'empresa'");
+adicionarColuna("leads", "etapaComercial", "TEXT DEFAULT ''");
+adicionarColuna("leads", "dataRetorno", "INTEGER");
+
 export default db;
 export { uid, agora };

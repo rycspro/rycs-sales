@@ -203,7 +203,8 @@ router.patch("/leads/:id", (req, res) => {
     return res.status(403).json({ error: "Sem permissão" });
   if (isVendedor && !exigirOportunidadesLiberadas(req, res, lead.sellerId)) return;
 
-  const permitidos = ["nome", "empresa", "cargo", "telefone", "email", "valorEstimado", "proximaAcao", "proximaAcaoEm", "responsavelEtapaId"];
+  const permitidos = ["nome", "empresa", "cargo", "telefone", "email", "valorEstimado", "proximaAcao", "proximaAcaoEm", "responsavelEtapaId",
+    "cnpj", "razaoSocial", "cidade", "estado", "whatsapp", "site", "redesSociais", "endereco", "infosComerciais", "tipoPessoa", "etapaComercial", "dataRetorno"];
   const sets = [], vals = [];
   for (const [k, v] of Object.entries(req.body)) {
     if (permitidos.includes(k)) { sets.push(`${k} = ?`); vals.push(v); }

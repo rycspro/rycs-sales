@@ -12,6 +12,7 @@ import { money } from "../../lib/utils.js";
 import { ACOES, TAXA } from "../../lib/constants.js";
 import { api, apiPatch } from "../../lib/api.js";
 import CertificacaoCampanha from "./CertificacaoCampanha.jsx";
+import FichaLeadCompleta from "./FichaLeadCompleta.jsx";
 import Tarefas from "./Tarefas.jsx";
 import MeusEnvios from "./MeusEnvios.jsx";
 import Curso from "./Curso.jsx";
@@ -1020,51 +1021,20 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
 
           {leadSelecionado ? (
             <div>
-              <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ marginBottom: 12, marginLeft: -8 }} onClick={() => setLeadSelecionado(null)}>
-                <ArrowLeft size={14} /> Voltar aos leads
-              </button>
-
-              <FichaQualificacaoLead
+              <FichaLeadCompleta
                 lead={leadSelecionado}
                 campanha={campanha}
                 eu={eu}
                 empresa={empresa}
+                db={db}
                 aviso={aviso}
                 recarregar={recarregar}
-                onAtualizado={(patch) => {
+                onVoltar={() => setLeadSelecionado(null)}
+                onLeadAtualizado={(patch) => {
                   const limpo = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
                   setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, ...limpo } : l));
+                  setLeadSelecionado((prev) => ({ ...prev, ...limpo }));
                 }}
-                dados={<>
-              <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>{leadSelecionado.nome || "Lead sem nome"}</div>
-                {leadSelecionado.empresa && <div className="vx-mut" style={{ fontSize: 12 }}>{leadSelecionado.empresa}</div>}
-                {leadSelecionado.telefone && <div style={{ fontSize: 12.5, marginTop: 4 }}>{leadSelecionado.telefone}</div>}
-                {leadSelecionado.email && <div style={{ fontSize: 12.5 }}>{leadSelecionado.email}</div>}
-                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                  {leadSelecionado.etapa && <span className="vx-chip">{leadSelecionado.etapa}</span>}
-                  {leadSelecionado.origemLead && <span className="vx-chip">{leadSelecionado.origemLead}</span>}
-                  {leadSelecionado.qualificacaoScore > 0 && (
-                    <span className="vx-chip" style={{ background: "var(--brand-50)", color: "var(--brand)" }}>
-                      Score: {leadSelecionado.qualificacaoScore}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <ComprovacaoAtividades campanha={campanha} lead={leadSelecionado} eu={eu} aviso={aviso} />
-              <ConfirmacaoStatusCard lead={leadSelecionado} />
-              <ProximaAtividadeCard lead={leadSelecionado} campanha={campanha} onAcao={(tipo) => { setTipoAcao(tipo); setAba("operacao"); }} />
-                </>}
-                legado={<QualificacaoLeadCard
-                lead={leadSelecionado}
-                campanha={campanha}
-                onQualificado={(r) => {
-                  setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) } : l));
-                  setLeadSelecionado((prev) => ({ ...prev, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) }));
-                  aviso("Qualificação salva!");
-                }}
-              />}
               />
             </div>
           ) : (
