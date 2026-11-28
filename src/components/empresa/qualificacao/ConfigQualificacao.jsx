@@ -575,8 +575,8 @@ export default function ConfigQualificacao({ campanha, set, rascunhoId, ocultarI
   return (
     <div className="qf">
       <style>{CSS}</style>
-      <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 4px" }}>Qualificação de leads</h2>
-      <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 12px", lineHeight: 1.45 }}>Defina quais informações e comprovações o profissional deverá coletar de cada potencial cliente.</p>
+      {!ocultarInteligencia && <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 4px" }}>Qualificação de leads</h2>}
+      {!ocultarInteligencia && <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 12px", lineHeight: 1.45 }}>Defina quais informações e comprovações o profissional deverá coletar de cada potencial cliente.</p>}
 
       {/* Como funciona */}
       <div role="note" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px", borderRadius: 10, background: "var(--brand-50)", border: "1px solid var(--brand-100)" }}>
