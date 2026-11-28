@@ -5,7 +5,7 @@ import { exigirOportunidadesLiberadas } from "../services/acessoProfissional.js"
 import { notificar } from "./notifications.js";
 import { registrarEventoCampanha } from "../services/campaignEvents.js";
 import { vincularLeadAutomaticamente } from "../services/campaignAutoEntry.js";
-import { calcularScore, classificarPrioridade } from "../../shared/qualificacaoLeads.js";
+import { calcularScore, classificarPrioridade, calcularPreenchimentoFicha, verificarObrigatorios } from "../../shared/qualificacaoLeads.js";
 
 const router = Router();
 
@@ -530,6 +530,132 @@ router.post("/leads/:id/handoff", (req, res) => {
   notificar(targetCloser, "lead", "Novo lead para fechamento", `O lead "${lead.nome || "sem nome"}" foi transferido para você.`);
 
   res.json({ ok: true, closerId: targetCloser, etapa: "negociacao" });
+});
+
+// ── Ficha de qualificação revitalizada ────────────────────────────────────
+
+// Salva rascunho da ficha
+router.patch("/leads/:id/ficha", (req, res) => {
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(req.params.id);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+  if (!podeVer(lead, req.user)) return res.status(403).json({ error: "Sem permissão" });
+
+  const { ficha } = req.body;
+  if (!ficha || typeof ficha !== "object") return res.status(400).json({ error: "ficha obrigatória" });
+
+  const fichaJson = JSON.stringify(ficha);
+  const novoStatus = lead.fichaStatus === "nao_iniciada" ? "em_preenchimento" : lead.fichaStatus;
+
+  db.prepare("UPDATE leads SET fichaQualificacao = ?, fichaStatus = ? WHERE id = ?")
+    .run(fichaJson, novoStatus, lead.id);
+
+  res.json({ ok: true, status: novoStatus });
+});
+
+// Envia ficha para análise da IA
+router.post("/leads/:id/ficha/enviar", async (req, res) => {
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(req.params.id);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+  if (!podeVer(lead, req.user)) return res.status(403).json({ error: "Sem permissão" });
+
+  const { ficha } = req.body;
+  const fichaAtual = ficha || (() => { try { return JSON.parse(lead.fichaQualificacao || "{}"); } catch { return {}; } })();
+
+  let config = {};
+  if (lead.campaignId) {
+    const camp = db.prepare("SELECT configQualificacaoLeads, produto, icp FROM campaigns WHERE id = ?").get(lead.campaignId);
+    try { config = JSON.parse(camp?.configQualificacaoLeads || "{}"); } catch { config = {}; }
+  }
+
+  const obrigatoriosFaltando = verificarObrigatorios(fichaAtual, config);
+  const { percentual } = calcularPreenchimentoFicha(fichaAtual, config);
+  const percentualMinimo = Number(config.percentualMinimo) || 70;
+
+  // Análise com IA se tiver API key
+  let resumoIA = "";
+  let criteriosAnalisados = [];
+  let proximaAcao = "";
+  let aderencia = percentual;
+
+  if (process.env.ANTHROPIC_API_KEY && config.ativa) {
+    try {
+      const { default: Anthropic } = await import("@anthropic-ai/sdk");
+      const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 25000 });
+
+      const prompt = `Analise a ficha de qualificação de lead abaixo e retorne JSON com:
+- aderencia: número 0-100 indicando o grau de aderência ao perfil ideal
+- resumo: texto curto (2-3 frases) sobre o potencial do lead
+- criteriosAnalisados: array de {nome, aderencia} com análise por critério configurado
+- proximaAcao: texto curto com recomendação de próxima ação
+
+Configuração da campanha: ${JSON.stringify({ produto: config.produto, percentualMinimo, criteriosIA: config.criteriosIA })}
+Ficha preenchida: ${JSON.stringify(fichaAtual)}
+Obrigatórios faltando: ${JSON.stringify(obrigatoriosFaltando)}
+Percentual de preenchimento: ${percentual}%`;
+
+      const msg = await client.messages.create({
+        model: "claude-haiku-4-5",
+        max_tokens: 600,
+        messages: [{ role: "user", content: prompt }],
+      });
+
+      const txt = msg.content[0]?.text || "";
+      const match = txt.match(/\{[\s\S]*\}/);
+      if (match) {
+        const parsed = JSON.parse(match[0]);
+        aderencia = Number(parsed.aderencia) || percentual;
+        resumoIA = parsed.resumo || "";
+        criteriosAnalisados = parsed.criteriosAnalisados || [];
+        proximaAcao = parsed.proximaAcao || "";
+      }
+    } catch { /* usa fallback */ }
+  }
+
+  const statusQualificacao = obrigatoriosFaltando.length > 0
+    ? "nao_qualificado"
+    : aderencia >= percentualMinimo
+    ? "qualificado"
+    : "nao_qualificado";
+
+  const fichaFinal = {
+    ...fichaAtual,
+    statusQualificacao,
+    aderencia,
+    resumoIA,
+    criteriosAnalisados,
+    proximaAcao,
+    obrigatoriosFaltando,
+    analisadoEm: agora(),
+  };
+
+  db.prepare("UPDATE leads SET fichaQualificacao = ?, fichaStatus = ?, fichaAderencia = ? WHERE id = ?")
+    .run(JSON.stringify(fichaFinal), statusQualificacao, aderencia, lead.id);
+
+  db.prepare("INSERT INTO lead_events (id, leadId, tipo, dados, criadoEm) VALUES (?, ?, 'ficha_analisada', ?, ?)")
+    .run(uid(), lead.id, JSON.stringify({ aderencia, status: statusQualificacao }), agora());
+
+  res.json({ status: statusQualificacao, aderencia, resumoIA, criteriosAnalisados, proximaAcao, obrigatoriosFaltando, analisadoEm: fichaFinal.analisadoEm });
+});
+
+// Lista fichas da campanha (visão empresa)
+router.get("/campaigns/:campaignId/fichas", (req, res) => {
+  const { campaignId } = req.params;
+  const { status } = req.query;
+
+  if (req.user.role === "empresa") {
+    const camp = db.prepare("SELECT companyId FROM campaigns WHERE id = ?").get(campaignId);
+    if (!camp || camp.companyId !== req.user.entityId) return res.status(403).json({ error: "Sem permissão" });
+  } else if (req.user.role !== "admin") {
+    return res.status(403).json({ error: "Sem permissão" });
+  }
+
+  let sql = "SELECT id, nome, whatsapp, etapa, fichaStatus, fichaAderencia, fichaQualificacao, qualificacaoEm FROM leads WHERE campaignId = ?";
+  const params = [campaignId];
+  if (status) { sql += " AND fichaStatus = ?"; params.push(status); }
+  sql += " ORDER BY fichaAderencia DESC, criadoEm DESC";
+
+  const leads = db.prepare(sql).all(...params);
+  res.json(leads);
 });
 
 export default router;

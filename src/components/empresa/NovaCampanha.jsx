@@ -25,7 +25,8 @@ import {
 import { FUNCOES, ORDEM_FUNCOES } from "../../../shared/funcoes.js";
 import { perguntaMetaQuantitativa, calcularPlanejamentoReverso } from "../../../shared/planejamentoReverso.js";
 import { calcularFunilProjecao, entradaDaCampanha } from "../../../shared/funilProjecao.js";
-import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore, criarPergunta, criarCriterio, perguntasVisiveis } from "../../../shared/qualificacaoLeads.js";
+import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore, criarPergunta, criarCriterio, perguntasVisiveis, criarConfigQualificacao } from "../../../shared/qualificacaoLeads.js";
+import QualificacaoLeadsConfig from "./QualificacaoLeadsConfig.jsx";
 import { CANAIS_CONFIRMACAO, configConfirmacaoPadrao } from "../../../shared/confirmacaoContato.js";
 import { investimentoRecomendado, capacidadeOperacional } from "../../../shared/otimizacaoVerba.js";
 
@@ -1753,67 +1754,14 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             </div>
           )}
 
-          {/* Perguntas de qualificação */}
+          {/* Qualificação de leads */}
           <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Qualificação de leads</h2>
-          <div className="vx-card" style={{ padding: 18, marginTop: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div>
-  
-                <div className="vx-mut" style={{ fontSize: 11.5 }}>Perguntas que o profissional faz ao contato para qualificá-lo.</div>
-              </div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button className="vx-btn vx-btn-sm" style={{ minHeight: 36, fontSize: 12 }} onClick={() => {
-                  const novas = [...(campanha.perguntasQualificacao || []), criarPergunta({ ordem: (campanha.perguntasQualificacao || []).length + 1 })];
-                  set("perguntasQualificacao", novas);
-                }}><Plus size={13} /> Pergunta</button>
-                {rascunhoId && <button className="vx-btn vx-btn-sm" style={{ minHeight: 36, fontSize: 12, background: "var(--brand-50)", color: "var(--brand)", border: "1px solid var(--brand-100)" }} onClick={async () => {
-                  const r = await api(`/campaigns/${rascunhoId}/gerar-qualificacao`, {});
-                  if (r && !r.error) {
-                    set("perguntasQualificacao", r.perguntas);
-                    set("criteriosQualificacaoLeads", r.criterios);
-                  }
-                }}><Sparkles size={13} /> Sugerir com IA</button>}
-              </div>
-            </div>
-            {(campanha.perguntasQualificacao || []).length > 0 && (
-              <div style={{ display: "grid", gap: 8 }}>
-                {(campanha.perguntasQualificacao || []).map((p, idx) => (
-                  <div key={p.id} style={{ padding: "12px 14px", background: "var(--surface)", borderRadius: 8, border: "1px solid var(--border)" }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                      <span className="vx-mut" style={{ fontSize: 11, minWidth: 20, paddingTop: 8 }}>{idx + 1}.</span>
-                      <div style={{ flex: 1 }}>
-                        <input className="vx-input" style={{ marginBottom: 6, fontSize: 13 }} value={p.texto} placeholder="Texto da pergunta"
-                          onChange={(e) => { const novas = [...(campanha.perguntasQualificacao || [])]; novas[idx] = { ...p, texto: e.target.value }; set("perguntasQualificacao", novas); }} />
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                          <select className="vx-input" style={{ flex: 1, minWidth: 120, fontSize: 12 }} value={p.tipo}
-                            onChange={(e) => { const novas = [...(campanha.perguntasQualificacao || [])]; novas[idx] = { ...p, tipo: e.target.value }; set("perguntasQualificacao", novas); }}>
-                            {TIPOS_RESPOSTA.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-                          </select>
-                          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: "pointer" }}>
-                            <input type="checkbox" checked={!!p.obrigatoria}
-                              onChange={(e) => { const novas = [...(campanha.perguntasQualificacao || [])]; novas[idx] = { ...p, obrigatoria: e.target.checked }; set("perguntasQualificacao", novas); }} /> Obrigatória
-                          </label>
-                        </div>
-                        {(p.tipo === "escolha_unica" || p.tipo === "multipla_escolha") && (
-                          <input className="vx-input" style={{ marginTop: 6, fontSize: 12 }} value={(p.opcoes || []).join(", ")} placeholder="Opções separadas por vírgula"
-                            onChange={(e) => { const novas = [...(campanha.perguntasQualificacao || [])]; novas[idx] = { ...p, opcoes: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) }; set("perguntasQualificacao", novas); }} />
-                        )}
-                      </div>
-                      <button style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--danger, #dc2626)" }}
-                        onClick={() => { const novas = (campanha.perguntasQualificacao || []).filter((_, i) => i !== idx); set("perguntasQualificacao", novas); }}>
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {!(campanha.perguntasQualificacao || []).length && (
-              <div className="vx-mut" style={{ fontSize: 12, textAlign: "center", padding: "16px 0" }}>
-                Nenhuma pergunta configurada. Clique em "Sugerir com IA" para gerar automaticamente ou adicione manualmente.
-              </div>
-            )}
-          </div>
+          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Defina quais informações e comprovações o profissional deverá coletar de cada potencial cliente.</p>
+          <QualificacaoLeadsConfig
+            config={campanha.configQualificacaoLeads || criarConfigQualificacao()}
+            onChange={(v) => set("configQualificacaoLeads", v)}
+            rascunhoId={rascunhoId}
+          />
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(2)}><ArrowLeft size={14} /> Voltar</button>

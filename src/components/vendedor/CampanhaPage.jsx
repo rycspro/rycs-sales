@@ -14,6 +14,7 @@ import MeusEnvios from "./MeusEnvios.jsx";
 import Curso from "./Curso.jsx";
 import Chat from "../Chat.jsx";
 import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/qualificacaoLeads.js";
+import FichaQualificacaoLead from "./FichaQualificacaoLead.jsx";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 
 const ABAS = [
@@ -705,15 +706,31 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                 )}
               </>)}
               <ProximaAtividadeCard lead={leadSelecionado} campanha={campanha} onAcao={(tipo) => { setTipoAcao(tipo); setAba("operacao"); }} />
-              <QualificacaoLeadCard
-                lead={leadSelecionado}
-                campanha={campanha}
-                onQualificado={(r) => {
-                  setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) } : l));
-                  setLeadSelecionado((prev) => ({ ...prev, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) }));
-                  aviso("Qualificação salva!");
-                }}
-              />
+              {(() => {
+                let configQual = {};
+                try { configQual = typeof campanha.configQualificacaoLeads === "string" ? JSON.parse(campanha.configQualificacaoLeads) : (campanha.configQualificacaoLeads || {}); } catch {}
+                return configQual?.ativa ? (
+                  <FichaQualificacaoLead
+                    lead={leadSelecionado}
+                    campanha={campanha}
+                    onAtualizado={(leadAtualizado) => {
+                      setLeadsLocal((prev) => prev.map((l) => l.id === leadAtualizado.id ? leadAtualizado : l));
+                      setLeadSelecionado(leadAtualizado);
+                    }}
+                    aviso={aviso}
+                  />
+                ) : (
+                  <QualificacaoLeadCard
+                    lead={leadSelecionado}
+                    campanha={campanha}
+                    onQualificado={(r) => {
+                      setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) } : l));
+                      setLeadSelecionado((prev) => ({ ...prev, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) }));
+                      aviso("Qualificação salva!");
+                    }}
+                  />
+                );
+              })()}
             </div>
           ) : (
             <div>

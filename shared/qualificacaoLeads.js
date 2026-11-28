@@ -1,8 +1,7 @@
 // Motor de qualificação de leads para campanhas.
 //
-// Gera perguntas de qualificação específicas para cada campanha, com base no
-// objetivo, segmento, público e produto. Suporta múltiplos tipos de resposta,
-// perguntas condicionais, critérios de pontuação e classificação.
+// Suporta múltiplas categorias: perguntas, documentos, fotos, áudio/vídeo,
+// dados complementares e links. Cada lead tem uma ficha individual.
 //
 // Compartilhado entre frontend e backend — backend é autoridade final.
 
@@ -168,4 +167,209 @@ export function criarCriterio(dados = {}) {
     obrigatoria: dados.obrigatoria ?? false,
     eliminatoria: dados.eliminatoria ?? false,
   };
+}
+
+// Categorias de coleta de informações
+export const CATEGORIAS_QUALIFICACAO = [
+  { id: "perguntas", nome: "Perguntas e respostas", desc: "Questionário de qualificação." },
+  { id: "documentos", nome: "Documentos", desc: "Comprovantes, contratos e arquivos." },
+  { id: "fotos", nome: "Fotos e imagens", desc: "Registros visuais e evidências." },
+  { id: "audios", nome: "Áudios e vídeos", desc: "Registros e demonstrações." },
+  { id: "dados", nome: "Dados complementares", desc: "Informações específicas do cliente." },
+  { id: "links", nome: "Links e referências", desc: "Sites, redes sociais e outros links." },
+];
+
+// Tipos de formato para dados complementares
+export const TIPOS_DADO = [
+  { id: "texto", nome: "Texto" },
+  { id: "numero", nome: "Número" },
+  { id: "valor", nome: "Valor monetário" },
+  { id: "cnpj_cpf", nome: "CNPJ / CPF" },
+  { id: "email", nome: "E-mail" },
+  { id: "telefone", nome: "Telefone" },
+  { id: "data", nome: "Data" },
+  { id: "sim_nao", nome: "Sim ou Não" },
+  { id: "selecao", nome: "Seleção única" },
+];
+
+// Menu suspenso adicionado ao TIPOS_RESPOSTA
+export const TIPOS_RESPOSTA_COMPLETO = [
+  { id: "sim_nao", nome: "Sim ou Não" },
+  { id: "texto_curto", nome: "Texto curto" },
+  { id: "texto_longo", nome: "Texto longo" },
+  { id: "escolha_unica", nome: "Escolha única" },
+  { id: "multipla_escolha", nome: "Múltipla escolha" },
+  { id: "numero", nome: "Número" },
+  { id: "valor_monetario", nome: "Valor monetário" },
+  { id: "data", nome: "Data" },
+  { id: "escala", nome: "Escala de avaliação" },
+  { id: "menu_suspenso", nome: "Menu suspenso" },
+];
+
+// Cria um documento solicitado
+export function criarDocumento(dados = {}) {
+  return {
+    id: dados.id || `doc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    nome: dados.nome || "",
+    descricao: dados.descricao || "",
+    formatosAceitos: dados.formatosAceitos || ["pdf", "jpg", "png"],
+    quantidadeMinima: n(dados.quantidadeMinima) || 1,
+    obrigatorio: dados.obrigatorio ?? true,
+    criterioValidacao: dados.criterioValidacao || "",
+  };
+}
+
+// Cria uma evidência visual solicitada
+export function criarFoto(dados = {}) {
+  return {
+    id: dados.id || `foto-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    nome: dados.nome || "",
+    instrucoes: dados.instrucoes || "",
+    quantidadeMinima: n(dados.quantidadeMinima) || 1,
+    obrigatorio: dados.obrigatorio ?? true,
+    criterioValidacao: dados.criterioValidacao || "",
+  };
+}
+
+// Cria um registro de áudio/vídeo solicitado
+export function criarAudio(dados = {}) {
+  return {
+    id: dados.id || `audio-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    nome: dados.nome || "",
+    instrucoes: dados.instrucoes || "",
+    formato: dados.formato || "ambos",
+    quantidadeMinima: n(dados.quantidadeMinima) || 1,
+    obrigatorio: dados.obrigatorio ?? false,
+  };
+}
+
+// Cria um campo de dado complementar
+export function criarDado(dados = {}) {
+  return {
+    id: dados.id || `dado-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    nome: dados.nome || "",
+    descricao: dados.descricao || "",
+    formato: dados.formato || "texto",
+    opcoes: dados.opcoes || [],
+    obrigatorio: dados.obrigatorio ?? false,
+  };
+}
+
+// Cria um requisito de link
+export function criarLink(dados = {}) {
+  return {
+    id: dados.id || `link-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    nome: dados.nome || "",
+    descricao: dados.descricao || "",
+    obrigatorio: dados.obrigatorio ?? false,
+  };
+}
+
+// Cria uma configuração completa de qualificação de leads
+export function criarConfigQualificacao(dados = {}) {
+  return {
+    ativa: dados.ativa ?? false,
+    categorias: dados.categorias || [],
+    perguntas: dados.perguntas || [],
+    documentos: dados.documentos || [],
+    fotos: dados.fotos || [],
+    audios: dados.audios || [],
+    dados: dados.dados || [],
+    links: dados.links || [],
+    criteriosIA: dados.criteriosIA || [],
+    percentualMinimo: n(dados.percentualMinimo) || 70,
+    configAvancada: dados.configAvancada || {},
+  };
+}
+
+// Calcula o status de preenchimento de uma ficha
+export function calcularPreenchimentoFicha(ficha = {}, config = {}) {
+  if (!config.ativa) return { percentual: 0, totalRequisitos: 0, preenchidos: 0 };
+
+  let totalRequisitos = 0;
+  let preenchidos = 0;
+
+  const perguntas = config.perguntas || [];
+  const respostas = ficha.respostas || [];
+  for (const p of perguntas) {
+    totalRequisitos++;
+    const r = respostas.find((x) => x.perguntaId === p.id);
+    if (r && r.valor != null && String(r.valor).trim() !== "") preenchidos++;
+  }
+
+  const documentos = config.documentos || [];
+  const docsFicha = ficha.documentos || {};
+  for (const d of documentos) {
+    totalRequisitos++;
+    const arqs = docsFicha[d.id] || [];
+    if (arqs.length >= (d.quantidadeMinima || 1)) preenchidos++;
+  }
+
+  const fotos = config.fotos || [];
+  const fotosFicha = ficha.fotos || {};
+  for (const f of fotos) {
+    totalRequisitos++;
+    const arqs = fotosFicha[f.id] || [];
+    if (arqs.length >= (f.quantidadeMinima || 1)) preenchidos++;
+  }
+
+  const audios = config.audios || [];
+  const audiosFicha = ficha.audios || {};
+  for (const a of audios) {
+    totalRequisitos++;
+    const arqs = audiosFicha[a.id] || [];
+    if (arqs.length >= (a.quantidadeMinima || 1)) preenchidos++;
+  }
+
+  const dados = config.dados || [];
+  const dadosFicha = ficha.dados || {};
+  for (const d of dados) {
+    totalRequisitos++;
+    if (dadosFicha[d.id] != null && String(dadosFicha[d.id]).trim() !== "") preenchidos++;
+  }
+
+  const links = config.links || [];
+  const linksFicha = ficha.links || {};
+  for (const l of links) {
+    totalRequisitos++;
+    if (linksFicha[l.id] && String(linksFicha[l.id]).trim() !== "") preenchidos++;
+  }
+
+  const percentual = totalRequisitos > 0 ? Math.round((preenchidos / totalRequisitos) * 100) : 0;
+  return { percentual, totalRequisitos, preenchidos };
+}
+
+// Verifica se todos os obrigatórios estão presentes
+export function verificarObrigatorios(ficha = {}, config = {}) {
+  const faltando = [];
+
+  for (const p of (config.perguntas || [])) {
+    if (!p.obrigatoria) continue;
+    const r = (ficha.respostas || []).find((x) => x.perguntaId === p.id);
+    if (!r || r.valor == null || String(r.valor).trim() === "") faltando.push({ tipo: "pergunta", nome: p.texto });
+  }
+  for (const d of (config.documentos || [])) {
+    if (!d.obrigatorio) continue;
+    if (((ficha.documentos || {})[d.id] || []).length < (d.quantidadeMinima || 1)) faltando.push({ tipo: "documento", nome: d.nome });
+  }
+  for (const f of (config.fotos || [])) {
+    if (!f.obrigatorio) continue;
+    if (((ficha.fotos || {})[f.id] || []).length < (f.quantidadeMinima || 1)) faltando.push({ tipo: "foto", nome: f.nome });
+  }
+  for (const a of (config.audios || [])) {
+    if (!a.obrigatorio) continue;
+    if (((ficha.audios || {})[a.id] || []).length < (a.quantidadeMinima || 1)) faltando.push({ tipo: "audio", nome: a.nome });
+  }
+  for (const d of (config.dados || [])) {
+    if (!d.obrigatorio) continue;
+    const v = (ficha.dados || {})[d.id];
+    if (v == null || String(v).trim() === "") faltando.push({ tipo: "dado", nome: d.nome });
+  }
+  for (const l of (config.links || [])) {
+    if (!l.obrigatorio) continue;
+    const v = (ficha.links || {})[l.id];
+    if (!v || String(v).trim() === "") faltando.push({ tipo: "link", nome: l.nome });
+  }
+
+  return faltando;
 }

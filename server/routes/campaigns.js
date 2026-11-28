@@ -2931,4 +2931,64 @@ router.get("/campaigns/:id/financeiro-detalhado", (req, res) => {
   res.json({ orcamento, totalBruto: Math.round(totalBruto * 100) / 100, totalLiquido: Math.round(totalLiquido * 100) / 100, porAtividade, porProfissional, porFuncao, movimentacoes });
 });
 
+// ── Gerar critérios de qualificação com IA ─────────────────────────────
+router.post("/campaigns/:id/gerar-criterios-qualificacao", async (req, res) => {
+  const { role, entityId } = req.user;
+  if (role !== "empresa") return res.status(403).json({ error: "Apenas empresa" });
+  const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ? AND companyId = ?").get(req.params.id, entityId);
+  if (!campaign) return res.status(404).json({ error: "Campanha não encontrada" });
+
+  const { configAtual } = req.body;
+  let configObj = {};
+  try { configObj = typeof configAtual === "string" ? JSON.parse(configAtual) : (configAtual || {}); } catch { configObj = {}; }
+
+  const perguntas = configObj.perguntas || [];
+  const documentos = configObj.documentos || [];
+  const fotos = configObj.fotos || [];
+  const audios = configObj.audios || [];
+  const dados = configObj.dados || [];
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    const criterios = [
+      { nome: "Interesse demonstrado", descricao: "O lead demonstrou interesse genuíno no produto/serviço", peso: 3 },
+      { nome: "Perfil ideal de cliente", descricao: "O lead corresponde ao perfil ideal de cliente (ICP)", peso: 3 },
+      { nome: "Capacidade de decisão", descricao: "O contato tem poder ou influência na decisão de compra", peso: 2 },
+      { nome: "Orçamento disponível", descricao: "O lead tem verba disponível para a solução", peso: 2 },
+      { nome: "Urgência identificada", descricao: "Há urgência ou prazo definido para resolver o problema", peso: 1 },
+    ];
+    return res.json({ criterios, fonte: "fallback" });
+  }
+
+  try {
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 25000 });
+
+    const contexto = JSON.stringify({
+      produto: campaign.produto, objetivo: campaign.objetivo, icp: campaign.icp,
+      perguntas: perguntas.map(p => p.texto), documentos: documentos.map(d => d.nome),
+      fotos: fotos.map(f => f.nome), dados: dados.map(d => d.nome),
+    });
+
+    const msg = await client.messages.create({
+      model: "claude-haiku-4-5",
+      max_tokens: 600,
+      messages: [{ role: "user", content: `Com base na configuração desta campanha, gere critérios de qualificação de leads em JSON: {"criterios": [{"nome": "...", "descricao": "...", "peso": 1-3}]}. Máximo 6 critérios objetivos e mensuráveis.\n\nContexto: ${contexto}` }],
+    });
+
+    const txt = msg.content[0]?.text || "";
+    const match = txt.match(/\{[\s\S]*\}/);
+    if (!match) throw new Error("Sem JSON");
+    const { criterios } = JSON.parse(match[0]);
+    return res.json({ criterios: criterios || [], fonte: "ia" });
+  } catch {
+    const criterios = [
+      { nome: "Interesse demonstrado", descricao: "O lead demonstrou interesse no produto/serviço", peso: 3 },
+      { nome: "Perfil ideal de cliente", descricao: "O lead corresponde ao ICP da campanha", peso: 3 },
+      { nome: "Capacidade de decisão", descricao: "O contato tem poder de decisão ou influência", peso: 2 },
+      { nome: "Orçamento disponível", descricao: "O lead tem verba disponível para a solução", peso: 2 },
+    ];
+    return res.json({ criterios, fonte: "fallback" });
+  }
+});
+
 export default router;

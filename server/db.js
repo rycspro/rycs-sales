@@ -3801,5 +3801,17 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_company_identity_co ON company_identity (companyId);
 `);
 
+// ── Qualificação de leads revitalizada ───────────────────────────────────
+// configQualificacaoLeads: configuração completa da ficha (categorias, perguntas,
+// documentos, fotos, áudios, dados, links, critérios IA, percentual mínimo).
+adicionarColuna("campaigns", "configQualificacaoLeads", "TEXT DEFAULT '{}'");
+
+// fichaQualificacao: conteúdo preenchido pelo profissional para o lead.
+// fichaStatus: nao_iniciada | em_preenchimento | pendente_analise | qualificado | nao_qualificado
+// fichaAderencia: 0-100 resultado da análise de aderência
+adicionarColuna("leads", "fichaQualificacao", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "fichaStatus", "TEXT DEFAULT 'nao_iniciada'");
+adicionarColuna("leads", "fichaAderencia", "INTEGER DEFAULT 0");
+
 export default db;
 export { uid, agora };
