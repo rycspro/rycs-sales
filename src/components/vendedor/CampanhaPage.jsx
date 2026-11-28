@@ -3,7 +3,8 @@ import {
   ArrowLeft, Target, BookOpen, Zap, Users, BarChart2, Award,
   CheckCircle, XCircle, TrendingUp, Calendar,
   DollarSign, Shield, ChevronDown, ChevronUp, ClipboardCheck,
-  ShieldCheck, AlertCircle, ArrowRight, MessageCircle, Phone, Mail, Clock
+  ShieldCheck, AlertCircle, ArrowRight, MessageCircle, Phone, Mail, Clock,
+  GraduationCap, Lock, FileText, Video, Sparkles, Check
 } from "lucide-react";
 import { money } from "../../lib/utils.js";
 import { ACOES, TAXA } from "../../lib/constants.js";
@@ -122,43 +123,125 @@ function AcaoCard({ tipo, valor, acoes, onRegistrar }) {
   );
 }
 
-function TreinamentoModulos({ campanha, onIrCertificacao, quizAprovado }) {
+function PrepararBlock({ campanha, eu, onConcluirModulo }) {
   const [aberto, setAberto] = useState({});
-  const modulos = campanha.treinamento || [];
-  const temQuiz = campanha.quiz?.length > 0;
+  const mod = campanha.modalidadeTreinamento || (campanha.exigeCertificacao ? "obrigatorio" : "sem");
+  const obrigatorio = mod === "obrigatorio";
+
+  // Coleta todos os módulos disponíveis
+  const modulos = [];
+  const conts = campanha.conteudosTreinamento || [];
+  if (conts.includes("kit") || (!conts.length && campanha.treinamento?.length)) {
+    (campanha.treinamento || []).forEach((m, i) => modulos.push({ id: m.id || `m${i}`, tipo: "proprio", label: m.titulo || `Módulo ${i + 1}`, Icon: FileText, conteudo: m.conteudo }));
+  }
+  if (conts.includes("academy") && (campanha.academySelecionados || []).length) {
+    campanha.academySelecionados.forEach((t) => modulos.push({ id: t.id, tipo: "academy", label: t.titulo || t.nome || "Treinamento", Icon: GraduationCap }));
+  }
+  if (conts.includes("ia") && campanha.treinamento?.length && !conts.includes("proprio")) {
+    campanha.treinamento.forEach((m, i) => modulos.push({ id: m.id || `ia${i}`, tipo: "ia", label: m.titulo || `Módulo ${i + 1}`, Icon: Sparkles, conteudo: m.conteudo }));
+  }
+  const temQuiz = campanha.validacaoTreinamento === "teste" && (campanha.perguntas || campanha.quiz || []).length > 0;
+  if (temQuiz) modulos.push({ id: "quiz", tipo: "quiz", label: "Teste de conhecimento", Icon: ClipboardCheck });
+
+  // Fallback legado
+  if (!modulos.length && campanha.treinamento?.length) {
+    campanha.treinamento.forEach((m, i) => modulos.push({ id: m.id || `leg${i}`, tipo: "proprio", label: m.titulo || `Módulo ${i + 1}`, Icon: FileText, conteudo: m.conteudo }));
+  }
+
+  const progresso = campanha.progressoTreinamento || {};
+  const concluidos = modulos.filter((m) => progresso[m.id]).length;
+  const pct = modulos.length ? Math.round((concluidos / modulos.length) * 100) : 0;
+  const tudo = pct === 100;
+  const proximoPendente = modulos.find((m) => !progresso[m.id]);
+
+  if (mod === "sem" && !campanha.treinamento?.length) {
+    return (
+      <div className="vx-card" style={{ padding: 20, textAlign: "center" }}>
+        <BookOpen size={22} color="var(--muted)" />
+        <p className="vx-mut" style={{ marginTop: 8 }}>Nenhum treinamento configurado para esta campanha.</p>
+      </div>
+    );
+  }
 
   return (
     <div>
-      {modulos.length === 0 && (
-        <div className="vx-card" style={{ padding: 20, textAlign: "center" }}>
-          <BookOpen size={22} color="var(--muted)" />
-          <p className="vx-mut" style={{ marginTop: 8 }}>Nenhum módulo de treinamento configurado.</p>
+      {/* Header: Prepare-se para começar */}
+      <div className="vx-card" style={{ padding: 18, marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+          <div style={{ width: 40, height: 40, borderRadius: 10, background: tudo ? "#dcfce7" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <GraduationCap size={20} color={tudo ? "#16a34a" : "var(--brand)"} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 1 }}>Prepare-se para começar</div>
+            <div className="vx-mut" style={{ fontSize: 12.5 }}>Conclua seu treinamento para liberar as atividades.</div>
+          </div>
+          <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, color: tudo ? "#16a34a" : "var(--brand)" }}>{pct}%</div>
+            <div className="vx-mut" style={{ fontSize: 11 }}>{concluidos}/{modulos.length}</div>
+          </div>
+        </div>
+        <div style={{ height: 8, borderRadius: 4, background: "var(--border)", overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${pct}%`, background: tudo ? "#16a34a" : "var(--brand)", borderRadius: 4, transition: "width .4s" }} />
+        </div>
+      </div>
+
+      {/* Lista de módulos */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
+        {modulos.map((m) => {
+          const feito = !!progresso[m.id];
+          const { Icon } = m;
+          return (
+            <div key={m.id}
+              className="vx-card"
+              style={{ padding: 0, overflow: "hidden", border: feito ? "1px solid #bbf7d0" : undefined }}>
+              <button
+                style={{ width: "100%", padding: "12px 14px", display: "flex", alignItems: "center", gap: 12, background: feito ? "#f0fdf4" : "transparent", border: "none", cursor: m.conteudo ? "pointer" : "default", textAlign: "left" }}
+                onClick={() => m.conteudo && setAberto((p) => ({ ...p, [m.id]: !p[m.id] }))}
+              >
+                <div style={{ width: 32, height: 32, borderRadius: 8, background: feito ? "#dcfce7" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <Icon size={15} color={feito ? "#16a34a" : "var(--brand)"} />
+                </div>
+                <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600 }}>{m.label}</span>
+                {feito
+                  ? <CheckCircle size={18} color="#16a34a" />
+                  : m.conteudo ? (aberto[m.id] ? <ChevronUp size={14} /> : <ChevronDown size={14} />) : null}
+              </button>
+              {aberto[m.id] && m.conteudo && (
+                <div style={{ padding: "0 14px 14px", fontSize: 13, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{m.conteudo}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Certificação / quiz */}
+      {temQuiz && !campanha.quizAprovado && (
+        <div style={{ marginBottom: 12 }}>
+          <CertificacaoCampanha campanha={campanha} eu={eu} onAprovado={() => {}} />
         </div>
       )}
-      {modulos.map((m, i) => (
-        <div key={m.id || i} className="vx-card" style={{ padding: 0, overflow: "hidden", marginBottom: 10 }}>
-          <button
-            style={{ width: "100%", padding: "12px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", background: "none", border: "none", cursor: "pointer" }}
-            onClick={() => setAberto((p) => ({ ...p, [i]: !p[i] }))}
-          >
-            <span style={{ fontWeight: 600, fontSize: 13.5, textAlign: "left" }}>
-              <span style={{ color: "var(--brand)", marginRight: 8 }}>{String(i + 1).padStart(2, "0")}</span>
-              {m.titulo}
-            </span>
-            {aberto[i] ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-          {aberto[i] && (
-            <div style={{ padding: "0 14px 14px", fontSize: 13, lineHeight: 1.7, color: "var(--ink)", whiteSpace: "pre-wrap" }}>{m.conteudo}</div>
-          )}
+      {temQuiz && campanha.quizAprovado && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#16a34a", fontWeight: 600, fontSize: 13, marginBottom: 12 }}>
+          <CheckCircle size={15} /> Teste de conhecimento concluído
         </div>
-      ))}
-      {modulos.length > 0 && temQuiz && (
-        <div style={{ textAlign: "center", marginTop: 8 }}>
-          {quizAprovado
-            ? <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, color: "#16a34a", fontWeight: 600, fontSize: 13 }}>
-                <CheckCircle size={15} /> Certificado — pronto para operar
-              </div>
-            : <button className="vx-btn" onClick={onIrCertificacao}>Fazer a certificação</button>}
+      )}
+
+      {/* Botão continuar */}
+      {!tudo && proximoPendente && (
+        <button className="vx-btn vx-btn-primary" style={{ width: "100%", background: "var(--brand)", borderColor: "var(--brand)", justifyContent: "center", gap: 8 }}>
+          <BookOpen size={15} /> Continuar treinamento
+        </button>
+      )}
+
+      {/* Aviso bloqueio */}
+      {obrigatorio && !tudo && (
+        <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 12.5, color: "var(--muted)", justifyContent: "center" }}>
+          <Lock size={13} /> Atividades aguardando liberação
+        </div>
+      )}
+      {tudo && obrigatorio && (
+        <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 12.5, color: "#16a34a", fontWeight: 600, justifyContent: "center" }}>
+          <CheckCircle size={13} /> Treinamento concluído — atividades liberadas
         </div>
       )}
     </div>
@@ -573,28 +656,8 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
       {/* TREINAMENTO */}
       {aba === "treinamento" && (
         <div className="vx-fade">
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Treinamento da campanha</div>
-            <p className="vx-mut" style={{ fontSize: 12.5, margin: 0 }}>
-              Conheça o produto, público, abordagem e regras desta operação antes de começar.
-            </p>
-          </div>
-          <TreinamentoModulos
-            campanha={campanha}
-            onIrCertificacao={() => document.getElementById("certificacao-campanha")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-            quizAprovado={campanha.quizAprovado}
-          />
-          {campanha.quiz?.length > 0 && (
-            <div id="certificacao-campanha" style={{ marginTop: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 10 }}>Certificação</div>
-              <CertificacaoCampanha
-                campanha={campanha}
-                eu={eu}
-                onAprovado={() => recarregar && recarregar()}
-              />
-            </div>
-          )}
-          {/* Curso da empresa também disponível */}
+          <PrepararBlock campanha={campanha} eu={eu} />
+          {/* Academy da empresa */}
           <div style={{ marginTop: 20 }}>
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 10 }}>Academy da empresa</div>
             <Curso empresa={empresa} eu={eu} up={up} aviso={aviso} />

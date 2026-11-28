@@ -669,6 +669,14 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   const [timeColaboradores, setTimeColaboradores] = useState([]);
   const [carregandoTime, setCarregandoTime] = useState(false);
   const [timeFuncoes, setTimeFuncoes] = useState({});
+  const [modalAcademyTreinamento, setModalAcademyTreinamento] = useState(false);
+  const [academyTreinamentos, setAcademyTreinamentos] = useState([]);
+  const [carregandoAcademy, setCarregandoAcademy] = useState(false);
+  const [academyBusca, setAcademyBusca] = useState("");
+  const [academySel, setAcademySel] = useState([]);
+  const [modalPerguntas, setModalPerguntas] = useState(false);
+  const [perguntasRascunho, setPerguntasRascunho] = useState([]);
+  const [gerandoQuizIA, setGerandoQuizIA] = useState(false);
   const [kitCatAberta, setKitCatAberta] = useState(null);
   const [kitBibliotecaCat, setKitBibliotecaCat] = useState(null);
   const [kitUploadCat, setKitUploadCat] = useState(null);
@@ -1490,21 +1498,411 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                   }}
                 />
                 {kitUploadEnviando && <p className="vx-mut" style={{ fontSize: 12, margin: "8px 0 0" }}><Loader size={12} style={{ animation: "spin 1s linear infinite", verticalAlign: "middle" }} /> Enviando arquivos…</p>}
-                <div className="vx-card" style={{ padding: 14, marginTop: 8 }}>
-                  <label style={{ display: "flex", gap: 12, alignItems: "flex-start", cursor: "pointer" }}>
-                    <input type="checkbox" style={{ marginTop: 3, flexShrink: 0 }} checked={campanha.exigeCertificacao || false} onChange={(e) => set("exigeCertificacao", e.target.checked)} />
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 3 }}>
-                        <GraduationCap size={15} color="var(--muted)" />
-                        <span style={{ fontSize: 13, fontWeight: 600 }}>Treinamento obrigatório</span>
+
+              </>
+            );
+          })()}
+          {/* ── Treinamento e capacitação ── */}
+          {(() => {
+            const mod = campanha.modalidadeTreinamento || "sem";
+            const conts = campanha.conteudosTreinamento || [];
+            const val = campanha.validacaoTreinamento || "conclusao";
+            const matKit = campanha.kitComercial || {};
+            const todosMatKit = Object.values(matKit).flatMap((cat) => cat.materiais || []);
+            const matKitSel = campanha.matsKitTreinamento || [];
+            const toggleCont = (id) => {
+              const novo = conts.includes(id) ? conts.filter((c) => c !== id) : [...conts, id];
+              set("conteudosTreinamento", novo);
+            };
+            const MODS = [
+              { id: "sem", Icon: Zap, label: "Sem treinamento", desc: "O profissional poderá iniciar as atividades após sua aprovação." },
+              { id: "recomendado", Icon: BookOpen, label: "Treinamento recomendado", desc: "Disponibilize conteúdos para capacitação, sem bloquear as atividades." },
+              { id: "obrigatorio", Icon: GraduationCap, label: "Treinamento obrigatório", desc: "O profissional deverá concluir o treinamento antes de começar a trabalhar." },
+            ];
+            const CONTS = [
+              { id: "kit", Icon: Briefcase, label: "Materiais da campanha", desc: "Utilize os conteúdos do kit comercial." },
+              { id: "academy", Icon: GraduationCap, label: "Treinamentos da Academy", desc: "Selecione treinamentos já cadastrados." },
+              { id: "proprio", Icon: Video, label: "Treinamento próprio", desc: "Adicione vídeos, documentos e orientações." },
+              { id: "ia", Icon: Sparkles, label: "Treinamento com IA", desc: "Crie uma capacitação personalizada." },
+            ];
+            const VALS = [
+              { id: "conclusao", label: "Conclusão dos conteúdos", desc: "O profissional deverá concluir os materiais disponibilizados." },
+              { id: "teste", label: "Teste de conhecimento", desc: "O profissional deverá responder a um questionário." },
+              { id: "avaliacao", label: "Avaliação pela empresa", desc: "A empresa deverá validar a preparação do profissional." },
+            ];
+            return (
+              <>
+                <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Treinamento e capacitação</h2>
+                <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Defina como os profissionais serão preparados para atuar na sua campanha.</p>
+                <div className="vx-card" style={{ padding: 18 }}>
+                  {/* Modalidade */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {MODS.map(({ id, Icon, label, desc }) => {
+                      const sel = mod === id;
+                      return (
+                        <button key={id} type="button"
+                          onClick={() => { set("modalidadeTreinamento", id); if (id === "sem") { set("conteudosTreinamento", []); set("validacaoTreinamento", "conclusao"); } }}
+                          style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", borderRadius: 10, border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50,#EFF6FF)" : "var(--surface)", cursor: "pointer", textAlign: "left", transition: "border-color .15s,background .15s" }}>
+                          <div style={{ width: 36, height: 36, borderRadius: 9, background: sel ? "var(--brand)" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            <Icon size={18} color={sel ? "#fff" : "var(--brand)"} />
+                          </div>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: 14, fontWeight: 700, color: sel ? "var(--brand)" : "var(--text)", marginBottom: 2 }}>{label}</div>
+                            <div className="vx-mut" style={{ fontSize: 12.5, lineHeight: 1.4 }}>{desc}</div>
+                          </div>
+                          <div style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            {sel && <Check size={12} color="#fff" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Configuração — só quando tem treinamento */}
+                  {mod !== "sem" && (
+                    <>
+                      <div style={{ height: 1, background: "var(--border)", margin: "18px 0" }} />
+                      <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Como será o treinamento?</div>
+                      <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 12px", lineHeight: 1.5 }}>Selecione os conteúdos que deseja disponibilizar.</p>
+
+                      {/* Grid 2×2 conteúdos */}
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                        {CONTS.map(({ id, Icon, label, desc }) => {
+                          const sel = conts.includes(id);
+                          return (
+                            <button key={id} type="button" onClick={() => toggleCont(id)}
+                              style={{ display: "flex", flexDirection: "column", padding: 14, borderRadius: 10, border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50,#EFF6FF)" : "var(--surface)", cursor: "pointer", textAlign: "left", transition: "border-color .15s,background .15s" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+                                <div style={{ width: 32, height: 32, borderRadius: 8, background: sel ? "var(--brand)" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                  <Icon size={15} color={sel ? "#fff" : "var(--brand)"} />
+                                </div>
+                                <div style={{ width: 18, height: 18, borderRadius: "50%", border: `2px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                  {sel && <Check size={10} color="#fff" />}
+                                </div>
+                              </div>
+                              <div style={{ fontSize: 13, fontWeight: 700, color: sel ? "var(--brand)" : "var(--text)", marginBottom: 3 }}>{label}</div>
+                              <div className="vx-mut" style={{ fontSize: 11.5, lineHeight: 1.4 }}>{desc}</div>
+                            </button>
+                          );
+                        })}
                       </div>
-                      <div className="vx-mut" style={{ fontSize: 11.5, lineHeight: 1.5 }}>Exige que o profissional conclua os treinamentos antes de iniciar as atividades remuneradas da campanha.</div>
-                    </div>
-                  </label>
+
+                      {/* Materiais do kit */}
+                      {conts.includes("kit") && (
+                        <div style={{ marginTop: 14, padding: 14, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+                            <Briefcase size={16} color="var(--brand)" />
+                            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Kit comercial vinculado</span>
+                          </div>
+                          {todosMatKit.length === 0 ? (
+                            <p className="vx-mut" style={{ fontSize: 12.5, margin: 0 }}>Nenhum material no kit comercial ainda. Adicione materiais na seção acima.</p>
+                          ) : (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                              {todosMatKit.map((m) => {
+                                const sel = matKitSel.includes(m.id);
+                                return (
+                                  <label key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", padding: "6px 8px", borderRadius: 7, background: sel ? "var(--brand-50,#EFF6FF)" : "transparent" }}>
+                                    <input type="checkbox" checked={sel} style={{ accentColor: "var(--brand)", flexShrink: 0 }}
+                                      onChange={() => { const novo = sel ? matKitSel.filter((x) => x !== m.id) : [...matKitSel, m.id]; set("matsKitTreinamento", novo); }} />
+                                    <FileText size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
+                                    <span style={{ fontSize: 13, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.nome}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Academy */}
+                      {conts.includes("academy") && (
+                        <div style={{ marginTop: 14, padding: 14, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+                            <GraduationCap size={16} color="var(--brand)" />
+                            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Treinamentos da Academy</span>
+                          </div>
+                          {(campanha.academySelecionados || []).length > 0 && (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 10 }}>
+                              {(campanha.academySelecionados || []).map((t) => (
+                                <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", background: "var(--brand-50,#EFF6FF)", border: "1px solid var(--brand-100,#DBEAFE)", borderRadius: 7 }}>
+                                  <BookOpen size={13} color="var(--brand)" />
+                                  <span style={{ fontSize: 13, flex: 1 }}>{t.titulo || t.nome || "Treinamento"}</span>
+                                  <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ padding: 2 }} onClick={() => set("academySelecionados", (campanha.academySelecionados || []).filter((x) => x.id !== t.id))}><X size={13} /></button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <button type="button" className="vx-btn vx-btn-sm" style={{ gap: 6 }}
+                            onClick={async () => {
+                              setModalAcademyTreinamento(true);
+                              setAcademySel((campanha.academySelecionados || []).map((t) => t.id));
+                              setAcademyBusca("");
+                              if (academyTreinamentos.length === 0) {
+                                setCarregandoAcademy(true);
+                                const r = await api("/academy/cursos");
+                                if (r?.cursos) setAcademyTreinamentos(r.cursos);
+                                setCarregandoAcademy(false);
+                              }
+                            }}>
+                            <GraduationCap size={13} /> Selecionar treinamentos
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Treinamento próprio */}
+                      {conts.includes("proprio") && (
+                        <div style={{ marginTop: 14, padding: 14, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+                            <Video size={16} color="var(--brand)" />
+                            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Treinamento próprio</span>
+                          </div>
+                          {(campanha.treinamento || []).length > 0 && (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+                              {(campanha.treinamento || []).map((m, idx) => (
+                                <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--surface-raised,var(--surface))", border: "1px solid var(--border)", borderRadius: 7 }}>
+                                  <FileText size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
+                                  <input className="vx-input" placeholder="Título do módulo" value={m.titulo}
+                                    onChange={(e) => atualizarTreinamento(idx, "titulo", e.target.value)}
+                                    style={{ flex: 1, fontSize: 12.5, height: 28, padding: "0 8px" }} />
+                                  <input className="vx-input" placeholder="Conteúdo ou URL" value={m.conteudo}
+                                    onChange={(e) => atualizarTreinamento(idx, "conteudo", e.target.value)}
+                                    style={{ flex: 2, fontSize: 12.5, height: 28, padding: "0 8px" }} />
+                                  <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ padding: 2 }} onClick={() => removerTreinamento(idx)}><Trash2 size={13} /></button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div style={{ border: "1.5px dashed var(--border)", borderRadius: 10, padding: "20px 14px", textAlign: "center", cursor: "pointer", background: "var(--surface)" }}
+                            onClick={() => adicionarTreinamento()}>
+                            <Upload size={20} color="var(--muted)" style={{ marginBottom: 6 }} />
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>Adicionar módulo de treinamento</div>
+                            <div className="vx-mut" style={{ fontSize: 11.5, marginTop: 2 }}>Vídeos, documentos, links e orientações escritas</div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Treinamento com IA */}
+                      {conts.includes("ia") && (
+                        <div style={{ marginTop: 14, padding: 14, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+                            <div style={{ width: 36, height: 36, borderRadius: 9, background: "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                              <Sparkles size={18} color="var(--brand)" />
+                            </div>
+                            <div>
+                              <div style={{ fontSize: 13.5, fontWeight: 700 }}>Gerar treinamento personalizado</div>
+                              <div className="vx-mut" style={{ fontSize: 12, lineHeight: 1.4 }}>A IA usará as informações da empresa e os materiais da campanha para criar os módulos.</div>
+                            </div>
+                          </div>
+                          <button type="button" className="vx-btn vx-btn-sm" style={{ gap: 6, background: "var(--brand)", borderColor: "var(--brand)", color: "#fff" }}
+                            onClick={() => setModalTreinamentoIA(true)}>
+                            <Sparkles size={13} /> Gerar treinamento com IA
+                          </button>
+                          {(campanha.treinamento || []).length > 0 && (
+                            <div className="vx-mut" style={{ fontSize: 12, marginTop: 6 }}>{(campanha.treinamento || []).length} módulo(s) gerado(s) — edite em "Treinamento próprio"</div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Validação — só quando tem conteúdo */}
+                      {conts.length > 0 && (
+                        <>
+                          <div style={{ height: 1, background: "var(--border)", margin: "18px 0" }} />
+                          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Como validar o aprendizado?</div>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                            {VALS.map(({ id, label, desc }) => {
+                              const sel = val === id;
+                              return (
+                                <button key={id} type="button" onClick={() => set("validacaoTreinamento", id)}
+                                  style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 14px", borderRadius: 10, border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50,#EFF6FF)" : "var(--surface)", cursor: "pointer", textAlign: "left", transition: "border-color .15s,background .15s" }}>
+                                  <div style={{ flex: 1 }}>
+                                    <div style={{ fontSize: 13.5, fontWeight: 700, color: sel ? "var(--brand)" : "var(--text)", marginBottom: 2 }}>{label}</div>
+                                    <div className="vx-mut" style={{ fontSize: 12.5 }}>{desc}</div>
+                                  </div>
+                                  <div style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                                    {sel && <Check size={12} color="#fff" />}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Config teste de conhecimento */}
+                          {val === "teste" && (
+                            <div style={{ marginTop: 14, padding: 14, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+                                <ClipboardCheck size={15} color="var(--brand)" />
+                                <span style={{ fontSize: 13.5, fontWeight: 700 }}>Configurar teste</span>
+                              </div>
+                              <label style={{ fontSize: 12.5, color: "var(--muted)", display: "block", marginBottom: 8 }}>Nota mínima para aprovação</label>
+                              <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 14 }}>
+                                {["60","70","80","90","100"].map((n) => {
+                                  const sel = (campanha.notaMinima || "70") === n;
+                                  return (
+                                    <button key={n} type="button" onClick={() => set("notaMinima", n)}
+                                      style={{ padding: "6px 14px", borderRadius: 8, border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "var(--surface)", color: sel ? "#fff" : "var(--text)", fontSize: 13.5, fontWeight: 700, cursor: "pointer" }}>
+                                      {n}%
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {(campanha.perguntas || []).length > 0 && (
+                                <div style={{ marginBottom: 12 }}>
+                                  <div className="vx-eyebrow" style={{ marginBottom: 6 }}>{(campanha.perguntas || []).length} PERGUNTA(S)</div>
+                                  {(campanha.perguntas || []).slice(0, 3).map((p, i) => (
+                                    <div key={i} style={{ fontSize: 12.5, padding: "3px 0", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i + 1}. {p.pergunta}</div>
+                                  ))}
+                                  {(campanha.perguntas || []).length > 3 && <div className="vx-mut" style={{ fontSize: 11.5 }}>+{(campanha.perguntas || []).length - 3} mais...</div>}
+                                </div>
+                              )}
+                              <div style={{ display: "flex", gap: 8 }}>
+                                <button type="button" className="vx-btn vx-btn-sm" style={{ gap: 6 }}
+                                  onClick={() => { setPerguntasRascunho((campanha.perguntas || []).map((p) => ({ ...p }))); setModalPerguntas(true); }}>
+                                  <Plus size={13} /> Criar perguntas
+                                </button>
+                                <button type="button" className="vx-btn vx-btn-sm" style={{ gap: 6 }}
+                                  onClick={async () => {
+                                    if (gerandoQuizIA) return;
+                                    setGerandoQuizIA(true);
+                                    const r = await api("/campaigns/quiz-ia", {
+                                      campanha: { titulo: campanha.titulo, objetivo: campanha.objetivo, treinamento: campanha.treinamento || [], matsKit: campanha.matsKitTreinamento || [] },
+                                    });
+                                    setGerandoQuizIA(false);
+                                    if (r?.perguntas) { setPerguntasRascunho(r.perguntas); setModalPerguntas(true); }
+                                  }}>
+                                  {gerandoQuizIA ? <><Loader size={13} style={{ animation: "spin 1s linear infinite" }} /> Gerando…</> : <><Sparkles size={13} /> Gerar teste com IA</>}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {val === "avaliacao" && (
+                            <div style={{ marginTop: 10, padding: 12, background: "var(--amber-50,#FFFBEB)", border: "1px solid var(--amber-200,#FDE68A)", borderRadius: 8, fontSize: 12.5, color: "var(--amber-700,#92400E)" }}>
+                              A aprovação do treinamento estará disponível no gerenciamento dos profissionais desta campanha.
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {/* Aviso bloqueio — treinamento obrigatório */}
+                      {mod === "obrigatorio" && conts.length > 0 && (
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 14, padding: 12, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8 }}>
+                          <Lock size={14} color="var(--muted)" style={{ marginTop: 1, flexShrink: 0 }} />
+                          <span className="vx-mut" style={{ fontSize: 12.5, lineHeight: 1.5 }}>As atividades da campanha serão liberadas após a conclusão e aprovação do treinamento configurado.</span>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </>
             );
           })()}
+
+          {/* Modal Academy — treinamento */}
+          {modalAcademyTreinamento && (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+              onClick={(e) => { if (e.target === e.currentTarget) setModalAcademyTreinamento(false); }}>
+              <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 540, maxHeight: "85vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                <div style={{ padding: "20px 24px 0", flexShrink: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Treinamentos da Academy</h3>
+                    <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setModalAcademyTreinamento(false)} style={{ padding: 3 }}><X size={18} /></button>
+                  </div>
+                  <input className="vx-input" placeholder="Buscar treinamento..." value={academyBusca} onChange={(e) => setAcademyBusca(e.target.value)} style={{ marginBottom: 12, fontSize: 13 }} />
+                </div>
+                <div style={{ flex: 1, overflowY: "auto", padding: "0 24px" }}>
+                  {carregandoAcademy ? (
+                    <div style={{ textAlign: "center", padding: 40 }}><Loader size={20} style={{ animation: "spin 1s linear infinite" }} /></div>
+                  ) : academyTreinamentos.length === 0 ? (
+                    <div style={{ textAlign: "center", padding: 40, color: "var(--muted)", fontSize: 13 }}>Nenhum treinamento cadastrado na Academy.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {academyTreinamentos.filter((t) => !academyBusca || (t.titulo || t.nome || "").toLowerCase().includes(academyBusca.toLowerCase())).map((t) => {
+                        const sel = academySel.includes(t.id);
+                        return (
+                          <div key={t.id}
+                            onClick={() => setAcademySel((prev) => sel ? prev.filter((x) => x !== t.id) : [...prev, t.id])}
+                            style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`, borderRadius: 10, background: sel ? "var(--brand-50,#EFF6FF)" : "var(--surface)", cursor: "pointer" }}>
+                            <BookOpen size={16} color={sel ? "var(--brand)" : "var(--muted)"} style={{ flexShrink: 0 }} />
+                            <div style={{ flex: 1 }}>
+                              <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t.titulo || t.nome || "Treinamento"}</div>
+                              {t.descricao && <div className="vx-mut" style={{ fontSize: 11.5, marginTop: 2 }}>{t.descricao}</div>}
+                              {t.duracao && <div className="vx-mut" style={{ fontSize: 11 }}>{t.duracao} min</div>}
+                            </div>
+                            <div style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                              {sel && <Check size={12} color="#fff" />}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                <div style={{ padding: "14px 24px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
+                  <span className="vx-mut" style={{ fontSize: 13 }}>{academySel.length} selecionado(s)</span>
+                  <button className="vx-btn vx-btn-sm" style={{ background: "var(--brand)", borderColor: "var(--brand)", color: "#fff", gap: 6 }}
+                    onClick={() => { const sel = academyTreinamentos.filter((t) => academySel.includes(t.id)); set("academySelecionados", sel); setModalAcademyTreinamento(false); }}>
+                    <Check size={13} /> Confirmar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal Perguntas — teste de conhecimento */}
+          {modalPerguntas && (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+              onClick={(e) => { if (e.target === e.currentTarget) setModalPerguntas(false); }}>
+              <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 600, maxHeight: "90vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                <div style={{ padding: "20px 24px 0", flexShrink: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Perguntas do teste</h3>
+                    <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setModalPerguntas(false)} style={{ padding: 3 }}><X size={18} /></button>
+                  </div>
+                  <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 12px", lineHeight: 1.5 }}>Crie perguntas de múltipla escolha. O rádio marca a resposta certa.</p>
+                </div>
+                <div style={{ flex: 1, overflowY: "auto", padding: "0 24px" }}>
+                  {perguntasRascunho.map((p, i) => (
+                    <div key={i} style={{ marginBottom: 16, padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--brand)", letterSpacing: ".05em" }}>PERGUNTA {i + 1}</span>
+                        <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ padding: 2 }} onClick={() => setPerguntasRascunho((prev) => prev.filter((_, idx) => idx !== i))}><X size={13} /></button>
+                      </div>
+                      <input className="vx-input" placeholder="Digite a pergunta..." value={p.pergunta || ""} style={{ marginBottom: 8, fontSize: 13 }}
+                        onChange={(e) => setPerguntasRascunho((prev) => prev.map((x, idx) => idx === i ? { ...x, pergunta: e.target.value } : x))} />
+                      {(p.opcoes || []).map((op, j) => (
+                        <div key={j} style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 5 }}>
+                          <input type="radio" name={`certa-${i}`} checked={p.correta === j}
+                            onChange={() => setPerguntasRascunho((prev) => prev.map((x, idx) => idx === i ? { ...x, correta: j } : x))}
+                            style={{ accentColor: "var(--brand)", flexShrink: 0 }} />
+                          <input className="vx-input" placeholder={`Opção ${j + 1}`} value={op} style={{ flex: 1, fontSize: 12.5, height: 28 }}
+                            onChange={(e) => setPerguntasRascunho((prev) => prev.map((x, idx) => idx === i ? { ...x, opcoes: x.opcoes.map((o, k) => k === j ? e.target.value : o) } : x))} />
+                          {j >= 2 && <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ padding: 2 }} onClick={() => setPerguntasRascunho((prev) => prev.map((x, idx) => idx === i ? { ...x, opcoes: x.opcoes.filter((_, k) => k !== j) } : x))}><X size={12} /></button>}
+                        </div>
+                      ))}
+                      {(p.opcoes || []).length < 5 && (
+                        <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ fontSize: 11.5, marginTop: 2 }}
+                          onClick={() => setPerguntasRascunho((prev) => prev.map((x, idx) => idx === i ? { ...x, opcoes: [...(x.opcoes || []), ""] } : x))}>
+                          + Adicionar opção
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button type="button" className="vx-btn vx-btn-sm" style={{ gap: 6, marginBottom: 10 }}
+                    onClick={() => setPerguntasRascunho((prev) => [...prev, { pergunta: "", opcoes: ["", "", ""], correta: 0 }])}>
+                    <Plus size={13} /> Nova pergunta
+                  </button>
+                </div>
+                <div style={{ padding: "14px 24px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
+                  <span className="vx-mut" style={{ fontSize: 13 }}>{perguntasRascunho.length} pergunta(s)</span>
+                  <button className="vx-btn vx-btn-sm" style={{ background: "var(--brand)", borderColor: "var(--brand)", color: "#fff", gap: 6 }}
+                    onClick={() => { set("perguntas", perguntasRascunho); setModalPerguntas(false); }}>
+                    <Check size={13} /> Salvar teste
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(1)}><ArrowLeft size={14} /> Voltar</button>
             <button className="vx-btn vx-btn-primary" onClick={() => setPasso(3)}>Continuar <ArrowRight size={14} /></button>
