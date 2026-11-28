@@ -14,6 +14,7 @@ import Tarefas from "./Tarefas.jsx";
 import MeusEnvios from "./MeusEnvios.jsx";
 import Curso from "./Curso.jsx";
 import Chat from "../Chat.jsx";
+import FichaQualificacaoLead, { StatusFichaChip } from "./FichaQualificacaoLead.jsx";
 import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 
@@ -527,6 +528,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
   const quizAprovado = campanha.quizAprovado || !campanha.exigeCertificacao || !(campanha.quiz?.length);
   const tarefas = campanha.tarefas || {};
   const tiposAtivos = Object.entries(tarefas).filter(([, v]) => v > 0);
+  const fichaAtiva = !!lerCampoJson(campanha.qualificacaoConfig, {}).ativa;
 
   function abrirOperacao(tipo) {
     setTipoAcao(tipo);
@@ -729,6 +731,18 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                 <ArrowLeft size={14} /> Voltar aos leads
               </button>
 
+              <FichaQualificacaoLead
+                lead={leadSelecionado}
+                campanha={campanha}
+                eu={eu}
+                empresa={empresa}
+                aviso={aviso}
+                recarregar={recarregar}
+                onAtualizado={(patch) => {
+                  const limpo = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+                  setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, ...limpo } : l));
+                }}
+                dados={<>
               <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
                 <div style={{ fontWeight: 700, fontSize: 16 }}>{leadSelecionado.nome || "Lead sem nome"}</div>
                 {leadSelecionado.empresa && <div className="vx-mut" style={{ fontSize: 12 }}>{leadSelecionado.empresa}</div>}
@@ -776,7 +790,8 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                 )}
               </>)}
               <ProximaAtividadeCard lead={leadSelecionado} campanha={campanha} onAcao={(tipo) => { setTipoAcao(tipo); setAba("operacao"); }} />
-              <QualificacaoLeadCard
+                </>}
+                legado={<QualificacaoLeadCard
                 lead={leadSelecionado}
                 campanha={campanha}
                 onQualificado={(r) => {
@@ -784,6 +799,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                   setLeadSelecionado((prev) => ({ ...prev, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) }));
                   aviso("Qualificação salva!");
                 }}
+              />}
               />
             </div>
           ) : (
@@ -804,8 +820,9 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                             <div style={{ fontWeight: 600, fontSize: 13.5 }}>{lead.nome || "Lead"}</div>
                             {lead.empresa && <div className="vx-mut" style={{ fontSize: 11.5 }}>{lead.empresa}</div>}
                           </div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            {lead.qualificacaoScore > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                            {fichaAtiva && <StatusFichaChip compacto status={lead.qualificacaoStatus || "nao_iniciado"} aderencia={lead.qualificacaoAderencia ?? null} />}
+                            {!fichaAtiva && lead.qualificacaoScore > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 700, color: cls?.cor || "var(--ink)", background: "var(--surface-2)", padding: "2px 8px", borderRadius: 10 }}>
                                 {lead.qualificacaoScore}
                               </span>
