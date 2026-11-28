@@ -17,6 +17,14 @@ import Chat from "../Chat.jsx";
 import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 
+// Campos JSON da campanha podem chegar já como lista/objeto ou como texto.
+const lerCampoJson = (v, padrao) => {
+  let val = v;
+  for (let i = 0; i < 2 && typeof val === "string"; i++) { try { val = JSON.parse(val || "null"); } catch { return padrao; } }
+  if (Array.isArray(padrao)) return Array.isArray(val) ? val : padrao;
+  return val && typeof val === "object" && !Array.isArray(val) ? val : padrao;
+};
+
 const ABAS = [
   { id: "visao", label: "Visão Geral", Icon: Target },
   { id: "treinamento", label: "Treinamento", Icon: BookOpen },
@@ -341,8 +349,8 @@ function MeusResultadosCard({ campanha, eu, db }) {
 
 // ── Fase 02: Qualificação do lead pelo profissional ────────────────────
 function QualificacaoLeadCard({ lead, campanha, onQualificado }) {
-  const perguntas = JSON.parse(campanha?.perguntasQualificacao || "[]");
-  const criterios = JSON.parse(campanha?.criteriosQualificacaoLeads || "[]");
+  const perguntas = lerCampoJson(campanha?.perguntasQualificacao, []);
+  const criterios = lerCampoJson(campanha?.criteriosQualificacaoLeads, []);
   const [respostas, setRespostas] = useState(() => {
     try { return JSON.parse(lead?.qualificacaoParcial || lead?.qualificacaoRespostas || "[]"); } catch { return []; }
   });
@@ -738,10 +746,10 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
               </div>
 
               <ConfirmacaoStatusCard lead={leadSelecionado} />
-              {campanha.confirmacaoContato && JSON.parse(campanha.confirmacaoContato || "{}").habilitada && (<>
+              {campanha.confirmacaoContato && lerCampoJson(campanha.confirmacaoContato, {}).habilitada && (<>
                 {(!leadSelecionado.confirmacaoStatus || leadSelecionado.confirmacaoStatus === "nao_enviada") && (
                   <button className="vx-btn vx-btn-sm" style={{ marginBottom: 10, gap: 6 }} onClick={async () => {
-                    const cfg = JSON.parse(campanha.confirmacaoContato || "{}");
+                    const cfg = lerCampoJson(campanha.confirmacaoContato, {});
                     const canal = (cfg.canais || [])[0] || "whatsapp";
                     const r = await api(`/campaigns/${campanha.id}/enviar-confirmacao`, { leadId: leadSelecionado.id, canal });
                     if (r?.enviado) {
@@ -757,7 +765,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                 )}
                 {leadSelecionado.confirmacaoStatus === "aguardando" && (
                   <button className="vx-btn vx-btn-sm vx-btn-ghost" style={{ marginBottom: 10, gap: 6 }} onClick={async () => {
-                    const cfg = JSON.parse(campanha.confirmacaoContato || "{}");
+                    const cfg = lerCampoJson(campanha.confirmacaoContato, {});
                     const canal = (cfg.canais || [])[0] || "whatsapp";
                     const r = await api(`/campaigns/${campanha.id}/enviar-confirmacao`, { leadId: leadSelecionado.id, canal });
                     if (r?.enviado) aviso("Confirmação reenviada!");

@@ -143,7 +143,37 @@ function parseCampaign(row) {
     etapasPipeline: json(row.etapasPipeline, []),
     aceitaLeadProprio: !!row.aceitaLeadProprio,
     exigeCertificacao: !!row.exigeCertificacao,
+    ...camposJsonCampanha(row),
   };
+}
+
+// Campos JSON da campanha (V2) que o editor de campanha usa como lista/objeto.
+// Antes iam como texto cru no /state e o editor quebrava ao retomar um
+// rascunho ("x.map is not a function"); rascunhos salvos nesse estado ficaram
+// com o JSON gravado duas vezes, por isso a segunda leitura abaixo.
+const CAMPOS_JSON_CAMPANHA = {
+  fluxoDirecionamento: [], camposPersonalizados: {}, modelosCampos: [],
+  paisesRestritos: [], regioesRestritas: [], cidadesRestritas: [], mercadoPaises: [], mercadoRegioes: [],
+  canais: [], idiomasExigidos: [], requisitosObrigatorios: [], requisitosDesejaveis: [],
+  comissaoConfig: {}, acoesAtivas: [], icpEstruturado: {}, qualificacaoCriterios: [], reuniaoConfig: {},
+  selecaoLeadsFiltros: {}, distribuicaoVerba: {}, planejamentoReverso: {},
+  perguntasQualificacao: [], criteriosQualificacaoLeads: [],
+  confirmacaoContato: {}, remuneracaoPorOrigem: {}, otimizacaoVerba: {}, recomendacoesIA: {},
+};
+
+const jsonCampo = (v, padrao) => {
+  let val = json(v, padrao);
+  if (typeof val === "string") val = json(val, padrao);
+  if (Array.isArray(padrao)) return Array.isArray(val) ? val : padrao;
+  return val && typeof val === "object" && !Array.isArray(val) ? val : padrao;
+};
+
+function camposJsonCampanha(row) {
+  const out = {};
+  for (const [k, padrao] of Object.entries(CAMPOS_JSON_CAMPANHA)) {
+    if (k in row) out[k] = jsonCampo(row[k], padrao);
+  }
+  return out;
 }
 
 function buildSellersWithRelations(sellers) {
