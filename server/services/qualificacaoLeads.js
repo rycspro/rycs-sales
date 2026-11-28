@@ -229,7 +229,8 @@ export function revisarManualmente(lead, user, { status, justificativa, validaco
   }
   const ficha = lerFicha(lead);
   const anterior = ficha.analise || {};
-  const revisao = { por: user.entityId, papel: user.role, em: agora(), statusAnterior: lead.qualificacaoStatus, status: status || lead.qualificacaoStatus, justificativa: String(justificativa || "").slice(0, 1000) };
+  const porNome = user.role === "empresa" ? db.prepare("SELECT nome FROM companies WHERE id = ?").get(user.entityId)?.nome || "Empresa" : "Administrador";
+  const revisao = { por: user.entityId, porNome, papel: user.role, em: agora(), statusAnterior: lead.qualificacaoStatus, status: status || lead.qualificacaoStatus, justificativa: String(justificativa || "").slice(0, 1000) };
   ficha.historicoRevisoes = [...(ficha.historicoRevisoes || []), revisao].slice(-50);
   const registro = { ...anterior, status: revisao.status, revisaoManual: revisao };
   if (revisao.status === "qualificado") ficha.qualificadoPor = ficha.qualificadoPor || ficha.enviadoPor || lead.sellerId;

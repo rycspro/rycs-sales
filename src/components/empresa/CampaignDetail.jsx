@@ -20,6 +20,7 @@ import { lerArquivoLeads, sugerirMapeamento } from "../../lib/importers.js";
 import PipelineKanban from "./PipelineKanban.jsx";
 import ComissoesPanel from "./ComissoesPanel.jsx";
 import CriadorCampos from "./CriadorCampos.jsx";
+import AcompanhamentoQualificacao from "./qualificacao/AcompanhamentoQualificacao.jsx";
 import { CLASSIFICACOES } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 
@@ -363,6 +364,7 @@ function MonitoramentoCampanha({ campanha, tarefas, leads, profissionais, dados 
     </Sec>
 
     <Sec id="qualificacao" titulo="Qualificação de leads">
+      {campanha.qualificacaoConfig?.ativa ? <AcompanhamentoQualificacao campanha={campanha} /> : <>
       <div style={{ display: "flex", gap: 16, marginBottom: 10, fontSize: 12.5 }}>
         <span>Total: <b>{totalLeads}</b></span>
         <span>Qualificados: <b>{leadsComScore.length}</b></span>
@@ -382,6 +384,7 @@ function MonitoramentoCampanha({ campanha, tarefas, leads, profissionais, dados 
       ) : (
         <div className="vx-mut" style={{ fontSize: 12.5 }}>Nenhum lead qualificado ainda.</div>
       )}
+      </>}
     </Sec>
 
     <Sec id="confirmacao" titulo="Confirmação de contato">
@@ -1660,6 +1663,14 @@ function LeadsCampanha({ campanha, profissionais, onRecarregar }) {
             </div>
           )}
         </div>
+      )}
+
+      {campanha.qualificacaoConfig?.ativa && (
+        <section className="vx-card" style={{ padding: 16, marginBottom: 16 }} aria-labelledby={`qualif-leads-${campanha.id}`}>
+          <div className="vx-eyebrow">Qualificação</div>
+          <h3 id={`qualif-leads-${campanha.id}`} style={{ margin: "4px 0 10px", fontSize: 15, fontWeight: 700 }}>Acompanhamento da qualificação</h3>
+          <AcompanhamentoQualificacao campanha={campanha} />
+        </section>
       )}
 
       <div className="vx-grid vx-g2" style={{ marginBottom: 16 }}>
