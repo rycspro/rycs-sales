@@ -413,37 +413,79 @@ function FontesContatosSelector({ campanha, set }) {
         if (id === "listas-leads" || id === "loja-leads") {
           const pastas = d.pastas || [];
           const fonteLabel = id === "listas-leads" ? "Listas de leads" : "Loja de Leads";
+          const todasIds = pastas.flatMap((p) => (p.listas || []).map((l) => l.id));
+          const todasSel = todasIds.length > 0 && todasIds.every((lid) => listasSelecionadas.includes(lid));
+          const toggleTodasPasta = (p) => {
+            const ids = (p.listas || []).map((l) => l.id);
+            const sel = ids.every((lid) => listasSelecionadas.includes(lid));
+            if (sel) {
+              set("listasSelecionadas", listasSelecionadas.filter((lid) => !ids.includes(lid)));
+            } else {
+              set("listasSelecionadas", [...new Set([...listasSelecionadas, ...ids])]);
+              setPastasAbertas((pa) => ({ ...pa, [`${id}-${p.id}`]: true }));
+            }
+          };
+          const toggleTodas = () => {
+            if (todasSel) {
+              set("listasSelecionadas", listasSelecionadas.filter((lid) => !todasIds.includes(lid)));
+            } else {
+              set("listasSelecionadas", [...new Set([...listasSelecionadas, ...todasIds])]);
+              const abertas = {};
+              pastas.forEach((p) => { abertas[`${id}-${p.id}`] = true; });
+              setPastasAbertas((pa) => ({ ...pa, ...abertas }));
+            }
+          };
           return (
             <div key={id} style={{ marginTop: 10, padding: "12px 14px", background: "var(--surface)", borderRadius: 8, border: "1px solid var(--border)" }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 8, color: "var(--brand)" }}>{fonteLabel}</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--brand)" }}>{fonteLabel}</div>
+                {!d.loading && todasIds.length > 0 && (
+                  <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" style={{ fontSize: 11, padding: "2px 8px" }} onClick={toggleTodas}>
+                    {todasSel ? "Desmarcar todas" : "Selecionar todas"}
+                  </button>
+                )}
+              </div>
               {d.loading ? (
                 <div className="vx-mut" style={{ fontSize: 12 }}><Loader size={12} style={{ animation: "spin 1s linear infinite", marginRight: 4 }} />Carregando…</div>
               ) : pastas.length === 0 ? (
                 <div className="vx-mut" style={{ fontSize: 12, padding: 8, textAlign: "center" }}>Nenhuma lista encontrada</div>
               ) : (
                 <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg)" }}>
-                  {pastas.map((p) => (
-                    <div key={p.id}>
-                      <button
-                        type="button"
-                        onClick={() => setPastasAbertas((pa) => ({ ...pa, [`${id}-${p.id}`]: !pa[`${id}-${p.id}`] }))}
-                        style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", padding: "8px 10px", background: "var(--surface-raised, var(--surface))", border: "none", borderBottom: "1px solid var(--border)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
-                      >
-                        {pastasAbertas[`${id}-${p.id}`] ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                        {p.nome || "Pasta"}
-                        <span className="vx-mut" style={{ fontWeight: 400, marginLeft: "auto" }}>{(p.listas || []).length} lista(s)</span>
-                      </button>
-                      {pastasAbertas[`${id}-${p.id}`] && (p.listas || []).map((l) => (
-                        <label key={l.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", cursor: "pointer", borderBottom: "1px solid var(--border)", fontSize: 12, background: "var(--bg)" }}>
-                          <input type="checkbox" checked={listasSelecionadas.includes(l.id)} onChange={() => toggleLista(l.id)} style={{ accentColor: "var(--brand)" }} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 500 }}>{l.nome || "Lista"}</div>
-                            {l.total != null && <div className="vx-mut" style={{ fontSize: 11 }}>{l.total} contatos</div>}
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  ))}
+                  {pastas.map((p) => {
+                    const idsPasta = (p.listas || []).map((l) => l.id);
+                    const todosSel = idsPasta.length > 0 && idsPasta.every((lid) => listasSelecionadas.includes(lid));
+                    const algumSel = idsPasta.some((lid) => listasSelecionadas.includes(lid));
+                    return (
+                      <div key={p.id}>
+                        <div style={{ display: "flex", alignItems: "center", background: "var(--surface-raised, var(--surface))", borderBottom: "1px solid var(--border)" }}>
+                          <label style={{ display: "flex", alignItems: "center", padding: "8px 6px 8px 10px", cursor: "pointer", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                            <input type="checkbox" checked={todosSel}
+                              ref={(el) => { if (el) el.indeterminate = algumSel && !todosSel; }}
+                              onChange={() => toggleTodasPasta(p)}
+                              style={{ accentColor: "var(--brand)", width: 14, height: 14 }} />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setPastasAbertas((pa) => ({ ...pa, [`${id}-${p.id}`]: !pa[`${id}-${p.id}`] }))}
+                            style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, padding: "8px 10px 8px 2px", background: "transparent", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
+                          >
+                            {pastasAbertas[`${id}-${p.id}`] ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                            {p.nome || "Pasta"}
+                            <span className="vx-mut" style={{ fontWeight: 400, marginLeft: "auto" }}>{(p.listas || []).length} lista(s)</span>
+                          </button>
+                        </div>
+                        {pastasAbertas[`${id}-${p.id}`] && (p.listas || []).map((l) => (
+                          <label key={l.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", cursor: "pointer", borderBottom: "1px solid var(--border)", fontSize: 12, background: "var(--bg)" }}>
+                            <input type="checkbox" checked={listasSelecionadas.includes(l.id)} onChange={() => toggleLista(l.id)} style={{ accentColor: "var(--brand)" }} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontWeight: 500 }}>{l.nome || "Lista"}</div>
+                              {l.total != null && <div className="vx-mut" style={{ fontSize: 11 }}>{l.total} contatos</div>}
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
