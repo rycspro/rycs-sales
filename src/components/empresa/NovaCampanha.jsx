@@ -2492,7 +2492,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Qualificação de leads</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina os critérios que determinam se um lead está qualificado para avançar na campanha.</p>
-          <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} />
+          <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} ocultarInteligencia />
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(3)}><ArrowLeft size={14} /> Voltar</button>
             <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Validação das atividades <ArrowRight size={14} /></button>
