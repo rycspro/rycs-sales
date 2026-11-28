@@ -14,6 +14,7 @@ import { calcularPlanejamentoReverso } from "../../shared/planejamentoReverso.js
 import { calcularFunilProjecao, entradaDaCampanha } from "../../shared/funilProjecao.js";
 import { investimentoRecomendado, capacidadeOperacional } from "../../shared/otimizacaoVerba.js";
 import { criarPergunta, criarCriterio } from "../../shared/qualificacaoLeads.js";
+import { normalizarConfig } from "../../shared/qualificacaoFicha.js";
 import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
 import { randomBytes, createHash } from "crypto";
 import { enviarConfirmacao, verificarLimiteReenvio } from "../services/confirmacaoService.js";
@@ -271,11 +272,11 @@ router.post("/campaigns", (req, res) => {
       "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
       "selecaoLeadsFiltros", "distribuicaoVerba",
       "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
-      "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA"];
+      "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig"];
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
     for (const k of v2Plain) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k]); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
-    for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(req.body[k])); } }
+    for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(k === "qualificacaoConfig" ? normalizarConfig(req.body[k]) : req.body[k])); } }
     // Distribuição automática: aplica defaults operacionais seguros.
     if ((req.body.distribuicaoLeads || "automatica") === "automatica") {
       for (const [k, v] of [["limiteLeadsSimultaneos", 5], ["limiteLeadsDia", 10], ["prazoContatoHoras", 4], ["prazoInatividadeHoras", 48]]) {
@@ -292,6 +293,18 @@ router.post("/campaigns", (req, res) => {
 
   res.json({ id });
 });
+
+// Normaliza a configuração da qualificação e versiona os critérios: cada
+// análise guarda a versão usada, e mudar critérios não reescreve o passado.
+function configQualificacaoParaSalvar(campaign, recebido) {
+  let atual = {};
+  try { atual = JSON.parse(campaign?.qualificacaoConfig || "{}") || {}; } catch { atual = {}; }
+  const nova = normalizarConfig(recebido);
+  const ant = normalizarConfig(atual);
+  const assinatura = (c) => JSON.stringify([c.percentualMinimo, c.criterios.map(({ id, requisitoId, condicao, respostaEsperada, positivas, negativas, peso, obrigatorio, eliminatorio }) => [id, requisitoId, condicao, respostaEsperada, positivas, negativas, peso, obrigatorio, eliminatorio])]);
+  nova.versao = assinatura(nova) === assinatura(ant) ? ant.versao : ant.versao + 1;
+  return nova;
+}
 
 router.patch("/campaigns/:id", (req, res) => {
   const { role, entityId } = req.user;
@@ -317,7 +330,7 @@ router.patch("/campaigns/:id", (req, res) => {
     "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
     "selecaoLeadsFiltros", "distribuicaoVerba",
     "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
-    "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA"];
+    "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig"];
   const sets = [];
   const vals = [];
   for (const [k, v] of Object.entries(req.body)) {
@@ -325,6 +338,7 @@ router.patch("/campaigns/:id", (req, res) => {
       sets.push(`${k} = ?`);
       vals.push(["aceitaLeadProprio", "exigeCertificacao", "candidaturasAbertas", "temComissao", "remuneracaoCumulativa"].includes(k) ? (v ? 1 : 0) : v);
     }
+    else if (k === "qualificacaoConfig") { sets.push(`${k} = ?`); vals.push(JSON.stringify(configQualificacaoParaSalvar(campaign, v))); }
     else if (jsonFields.includes(k)) { sets.push(`${k} = ?`); vals.push(JSON.stringify(v)); }
   }
   // Alcance + países aceitos são co-dependentes: normaliza juntos contra o país
@@ -634,6 +648,7 @@ function parseCampaign(row) {
     remuneracaoPorOrigem: JSON.parse(row.remuneracaoPorOrigem || "{}"),
     otimizacaoVerba: JSON.parse(row.otimizacaoVerba || "{}"),
     recomendacoesIA: JSON.parse(row.recomendacoesIA || "{}"),
+    qualificacaoConfig: (() => { try { const v = JSON.parse(row.qualificacaoConfig || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
     temComissao: !!row.temComissao,
     remuneracaoCumulativa: !!row.remuneracaoCumulativa,
     incluirNovosAutomaticamente: !!row.incluirNovosAutomaticamente,
@@ -2218,7 +2233,7 @@ router.get("/campaigns/:id/metas-projecoes", (req, res) => {
   const diasRestantes = Math.max(0, duracaoDias - diasDecorridos);
 
   const totalLeadsTrabalhados = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ? AND status != 'disponivel'").get(cid).n;
-  const totalQualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media')").get(cid).n;
+  const totalQualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media','qualificado')").get(cid).n;
   const totalReunioes = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status IN ('agendada','confirmada','realizada','venda')").get(cid).n;
   const totalReunioesRealizadas = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status IN ('realizada','venda')").get(cid).n;
   const totalVendas = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status = 'venda'").get(cid).n;
@@ -2295,7 +2310,7 @@ router.get("/campaigns/:id/alertas", (req, res) => {
   }
 
   const trabalhados = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ? AND status != 'disponivel'").get(cid).n;
-  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media')").get(cid).n;
+  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media','qualificado')").get(cid).n;
   if (trabalhados >= 20 && qualificados / trabalhados < 0.05) {
     alertas.push({ tipo: "baixa_conversao", severidade: "alta", mensagem: `Apenas ${Math.round((qualificados / trabalhados) * 100)}% dos contatos trabalhados foram qualificados.`, sugestao: "Revise os critérios de qualificação ou o perfil dos contatos." });
   }
@@ -2471,7 +2486,7 @@ router.get("/campaigns/:id/analise-rico", async (req, res) => {
   const totalLeads = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ?").get(cid).n;
   const disponiveis = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ? AND status = 'disponivel'").get(cid).n;
   const trabalhados = totalLeads - disponiveis;
-  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media')").get(cid).n;
+  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media','qualificado')").get(cid).n;
   const reunioes = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status IN ('agendada','confirmada','realizada','venda')").get(cid).n;
   const vendas = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status = 'venda'").get(cid).n;
   const profissionais = db.prepare("SELECT COUNT(*) n FROM campaign_applications WHERE campaignId = ? AND status = 'aprovado'").get(cid).n;

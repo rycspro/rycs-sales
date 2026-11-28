@@ -3603,6 +3603,34 @@ adicionarColuna("campaigns", "configConfirmacao", "TEXT DEFAULT '{}'");
 adicionarColuna("campaigns", "icpEstruturado", "TEXT DEFAULT '{}'");
 adicionarColuna("leads", "qualificacaoParcial", "TEXT DEFAULT '[]'");
 
+// Qualificação de leads (ficha individual por lead). Tudo aditivo: as
+// perguntas continuam em campaigns.perguntasQualificacao.
+adicionarColuna("campaigns", "qualificacaoConfig", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "qualificacaoFicha", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "qualificacaoStatus", "TEXT DEFAULT 'nao_iniciado'");
+adicionarColuna("leads", "qualificacaoAderencia", "INTEGER");
+adicionarColuna("leads", "qualificacaoPreenchimento", "INTEGER DEFAULT 0");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS lead_ficha_arquivos (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    campaignId TEXT,
+    companyId TEXT NOT NULL,
+    requisitoId TEXT NOT NULL,
+    nome TEXT DEFAULT '',
+    mimetype TEXT DEFAULT '',
+    tamanho INTEGER DEFAULT 0,
+    chave TEXT NOT NULL,
+    autorId TEXT DEFAULT '',
+    autorRole TEXT DEFAULT '',
+    validacao TEXT DEFAULT 'pendente',
+    observacao TEXT DEFAULT '',
+    validadoPor TEXT DEFAULT '',
+    criadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_lead_ficha_arquivos_lead ON lead_ficha_arquivos (leadId);
+`);
+
 // Leads: tokens criptográficos de confirmação
 adicionarColuna("leads", "confirmacaoTokenHash", "TEXT");
 adicionarColuna("leads", "confirmacaoExpiraEm", "INTEGER");

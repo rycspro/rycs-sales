@@ -159,6 +159,7 @@ const CAMPOS_JSON_CAMPANHA = {
   selecaoLeadsFiltros: {}, distribuicaoVerba: {}, planejamentoReverso: {},
   perguntasQualificacao: [], criteriosQualificacaoLeads: [],
   confirmacaoContato: {}, remuneracaoPorOrigem: {}, otimizacaoVerba: {}, recomendacoesIA: {},
+  qualificacaoConfig: {},
 };
 
 const jsonCampo = (v, padrao) => {
