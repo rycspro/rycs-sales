@@ -34,8 +34,8 @@ const OPC_PAISES = PAISES.map((p) => ({ value: p.code, label: p.nome }));
 const NOME_PAIS = Object.fromEntries(PAISES.map((p) => [p.code, p.nome]));
 const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code || "seu país";
 
-const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Confirmação", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
-const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Confirmação", "Profissionais", "Ações", "Gestão", "Pagamentos", "Revisão"];
+const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Validação das atividades", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
+const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Qualificação", "Validação", "Profissionais", "Ações", "Gestão", "Pagamentos", "Revisão"];
 
 const ICONES_OBJETIVO_UI = {
   encontrar_clientes: Search, qualificar: Filter, agendar_reunioes: CalendarCheck,
@@ -799,15 +799,17 @@ function msgPreviewWhatsapp(atividade) {
 
 function CardAtividade({ atividadeId, metodosSelecionados, onToggleMetodo }) {
   const [expandido, setExpandido] = useState(false);
-  const [previewWpp, setPreviewWpp] = useState(false);
   const def = DEFINICAO_ATIVIDADES[atividadeId];
   if (!def) return null;
   const { icon: Icon, nome, descricaoBreve, metodos } = def;
   const qtd = metodosSelecionados.length;
-  const temConfirmacaoWpp = metodosSelecionados.some((m) => METODOS_COM_CONFIRMACAO_WHATSAPP.has(m));
 
   return (
-    <div style={{ border: "1.5px solid var(--border)", borderRadius: 12, overflow: "hidden", background: "var(--surface)" }}>
+    <div style={{
+      border: `1.5px solid ${expandido ? "var(--brand)" : "var(--border)"}`,
+      borderRadius: 12, overflow: "hidden", background: "var(--surface)",
+      transition: "border-color .15s",
+    }}>
       <button
         type="button"
         onClick={() => setExpandido((v) => !v)}
@@ -835,8 +837,8 @@ function CardAtividade({ atividadeId, metodosSelecionados, onToggleMetodo }) {
       </button>
 
       {expandido && (
-        <div style={{ borderTop: "1px solid var(--border)", padding: "14px 16px" }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: temConfirmacaoWpp ? 12 : 0 }}>
+        <div style={{ borderTop: "1px solid var(--border)", padding: "12px 14px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7 }}>
             {metodos.map(({ id, label }) => {
               const sel = metodosSelecionados.includes(id);
               return (
@@ -845,43 +847,28 @@ function CardAtividade({ atividadeId, metodosSelecionados, onToggleMetodo }) {
                   type="button"
                   onClick={() => onToggleMetodo(atividadeId, id)}
                   style={{
-                    padding: "6px 12px", borderRadius: 8, fontSize: 12.5, fontWeight: sel ? 700 : 400,
+                    display: "flex", alignItems: "center", gap: 9,
+                    padding: "10px 12px", borderRadius: 9, textAlign: "left",
                     border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`,
-                    background: sel ? "var(--brand)" : "var(--surface)",
+                    background: sel ? "var(--brand)" : "var(--surface-2, #F9FAFB)",
                     color: sel ? "#fff" : "var(--ink)",
                     cursor: "pointer", transition: "all .15s",
+                    fontSize: 12.5, fontWeight: sel ? 600 : 400, lineHeight: 1.3,
                   }}
                 >
-                  {sel && <Check size={11} style={{ marginRight: 5, verticalAlign: "middle" }} />}
-                  {label}
+                  <div style={{
+                    width: 15, height: 15, borderRadius: 4, flexShrink: 0,
+                    border: `1.5px solid ${sel ? "rgba(255,255,255,.7)" : "var(--border)"}`,
+                    background: sel ? "rgba(255,255,255,.25)" : "transparent",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    {sel && <Check size={9} color="#fff" />}
+                  </div>
+                  <span>{label}</span>
                 </button>
               );
             })}
           </div>
-          {temConfirmacaoWpp && (
-            <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "var(--surface-2, #F9FAFB)", border: "1px solid var(--border)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                <MessageCircle size={15} color="#25D366" />
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>Confirmações pelo WhatsApp</span>
-              </div>
-              <p className="vx-mut" style={{ fontSize: 12, margin: "0 0 6px", lineHeight: 1.5 }}>
-                Os profissionais poderão solicitar confirmações diretamente pela ficha de cada cliente, utilizando o número oficial da RYCS.
-              </p>
-              <button
-                type="button"
-                onClick={() => setPreviewWpp((v) => !v)}
-                style={{ background: "none", border: "none", cursor: "pointer", fontSize: 12, color: "var(--brand)", fontWeight: 600, padding: 0, display: "flex", alignItems: "center", gap: 4 }}
-              >
-                {previewWpp ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                Visualizar mensagem de confirmação
-              </button>
-              {previewWpp && (
-                <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: "#E7F9EE", border: "1px solid #A7F3C0", fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-line", color: "#166534", fontFamily: "monospace" }}>
-                  {msgPreviewWhatsapp(atividadeId)}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -2508,7 +2495,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} />
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(3)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Confirmação <ArrowRight size={14} /></button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(5)}>Validação das atividades <ArrowRight size={14} /></button>
           </div>
         </>
       )}
