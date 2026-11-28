@@ -1345,21 +1345,8 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               <>
                 <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Kit comercial da campanha</h2>
                 <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Forneça aos profissionais tudo o que eles precisam para vender.</p>
-                <div className="vx-card" style={{ padding: 14, marginBottom: 12 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 10, background: catPreenchidas === 5 ? "var(--brand-50)" : "var(--surface-2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                      <Briefcase size={18} color={catPreenchidas === 5 ? "var(--brand)" : "var(--muted)"} />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>Seu kit comercial</div>
-                        <div className="vx-mut" style={{ fontSize: 12 }}>{catPreenchidas} de 5 categorias preenchidas · {pct}%</div>
-                      </div>
-                      <div style={{ height: 6, borderRadius: 3, background: "var(--border)", overflow: "hidden" }}>
-                        <div style={{ height: "100%", width: `${pct}%`, background: "var(--brand)", borderRadius: 3, transition: "width .3s" }} />
-                      </div>
-                    </div>
-                  </div>
+                <div style={{ height: 6, borderRadius: 3, background: "var(--border)", overflow: "hidden", marginBottom: 12 }}>
+                  <div style={{ height: "100%", width: `${pct}%`, background: "var(--brand)", borderRadius: 3, transition: "width .3s" }} />
                 </div>
                 {KIT_CATS.map((cat) => {
                   const { Icon } = cat;
