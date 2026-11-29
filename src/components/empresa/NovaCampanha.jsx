@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import CidadeEstadoSelector from "./CidadeEstadoSelector.jsx";
-import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock } from "lucide-react";
+import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock } from "lucide-react";
 import { api, apiPatch, API_URL } from "../../lib/api.js";
 import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
 import ConversaJarvas from "./ConversaJarvas.jsx";
@@ -3249,54 +3249,63 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
       {/* ═══════════════════════ PASSO 7: GESTÃO E VALIDAÇÃO ═══════════════════════ */}
       {passo === 7 && campanha && (() => {
-        const gestaoModo = campanha.gestaoOperacionalModo || "automatico";
         const produtosSelecionados = campanha.produtosCampanha || [];
+        const inicioCampanha = campanha.inicioCampanha || "imediato";
+        const definirEncerramento = !!campanha.definirEncerramento;
         return (
           <>
             <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Gestão e validação</h2>
             <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Configure como a campanha será gerenciada e como os resultados serão aprovados.</p>
 
-            {/* Gestão operacional */}
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Gestão operacional</h2>
-            <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Como a campanha será acompanhada e distribuída.</p>
+            {/* Duração da campanha */}
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Quando sua campanha deve funcionar?</h2>
+            <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina quando os profissionais poderão iniciar as atividades e por quanto tempo a campanha ficará ativa.</p>
             <div className="vx-card" style={{ padding: 22, marginTop: 0 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: gestaoModo === "manual" ? 14 : 0 }}>
-                <div onClick={() => set("gestaoOperacionalModo", "automatico")} style={{ padding: "16px 14px", borderRadius: 12, border: `1.5px solid ${gestaoModo !== "manual" ? "var(--brand)" : "var(--border)"}`, background: gestaoModo !== "manual" ? "var(--brand-50)" : "var(--surface)", cursor: "pointer" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                    <Zap size={16} color={gestaoModo !== "manual" ? "var(--brand)" : "var(--muted)"} />
-                    <div style={{ fontSize: 13.5, fontWeight: 700, color: gestaoModo !== "manual" ? "var(--brand)" : "var(--text)" }}>Automático <span style={{ fontSize: 11, fontWeight: 600 }}>(recomendado)</span></div>
-                    {gestaoModo !== "manual" && <Check size={14} color="var(--brand)" style={{ marginLeft: "auto" }} />}
-                  </div>
-                  <div className="vx-mut" style={{ fontSize: 12 }}>A RYCS gerencia prazos, limites e distribuição dos contatos.</div>
-                </div>
-                <div onClick={() => set("gestaoOperacionalModo", "manual")} style={{ padding: "16px 14px", borderRadius: 12, border: `1.5px solid ${gestaoModo === "manual" ? "var(--brand)" : "var(--border)"}`, background: gestaoModo === "manual" ? "var(--brand-50)" : "var(--surface)", cursor: "pointer" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                    <SlidersHorizontal size={16} color={gestaoModo === "manual" ? "var(--brand)" : "var(--muted)"} />
-                    <div style={{ fontSize: 13.5, fontWeight: 700, color: gestaoModo === "manual" ? "var(--brand)" : "var(--text)" }}>Eu quero controlar</div>
-                    {gestaoModo === "manual" && <Check size={14} color="var(--brand)" style={{ marginLeft: "auto" }} />}
-                  </div>
-                  <div className="vx-mut" style={{ fontSize: 12 }}>Defina prazo, metas e crie seus próprios controles.</div>
-                </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {[
+                  { id: "imediato", Icon: Zap, titulo: "Assim que for publicada", desc: "A campanha ficará disponível imediatamente após a publicação." },
+                  { id: "programado", Icon: CalendarClock, titulo: "Programar início", desc: "Escolha uma data para iniciar sua campanha." },
+                ].map(({ id, Icon, titulo, desc }) => {
+                  const sel = inicioCampanha === id;
+                  return (
+                    <div key={id} onClick={() => set("inicioCampanha", id)} style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "14px 16px", borderRadius: 12, border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50)" : "var(--surface)", cursor: "pointer", transition: "all .15s" }}>
+                      <div style={{ width: 36, height: 36, borderRadius: 8, background: sel ? "var(--brand)" : "var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
+                        <Icon size={17} color={sel ? "#fff" : "var(--muted)"} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: sel ? "var(--brand)" : "var(--ink)", marginBottom: 3 }}>{titulo}</div>
+                        <div className="vx-mut" style={{ fontSize: 12, lineHeight: 1.4 }}>{desc}</div>
+                      </div>
+                      <CheckCircle2 size={18} color={sel ? "var(--brand)" : "var(--border)"} style={{ flexShrink: 0, marginTop: 2 }} />
+                    </div>
+                  );
+                })}
               </div>
-              {gestaoModo === "manual" && (
-                <div style={{ display: "grid", gap: 10, gridTemplateColumns: "1fr 1fr", marginTop: 2 }}>
+              {inicioCampanha === "programado" && (
+                <div style={{ marginTop: 14 }}>
                   <label>
                     <div className="vx-label">Data de início</div>
-                    <input className="vx-input" type="date" value={campanha.dataInicioGestao || ""} onChange={(e) => set("dataInicioGestao", e.target.value)} />
-                  </label>
-                  <label>
-                    <div className="vx-label">Data de encerramento</div>
-                    <input className="vx-input" type="date" value={campanha.dataEncerramentoGestao || ""} onChange={(e) => set("dataEncerramentoGestao", e.target.value)} />
-                  </label>
-                  <label>
-                    <div className="vx-label">Meta diária de contatos</div>
-                    <input className="vx-input" type="number" min="0" placeholder="Ex.: 50" value={campanha.metaDiariaContatos || ""} onChange={(e) => set("metaDiariaContatos", Number(e.target.value) || 0)} />
-                  </label>
-                  <label>
-                    <div className="vx-label">Meta de vendas</div>
-                    <input className="vx-input" type="number" min="0" placeholder="Ex.: 10" value={campanha.metaVendasManual || ""} onChange={(e) => set("metaVendasManual", Number(e.target.value) || 0)} />
+                    <input className="vx-input" type="date" value={campanha.dataInicioCampanha || ""} onChange={(e) => set("dataInicioCampanha", e.target.value)} style={{ maxWidth: 220 }} />
                   </label>
                 </div>
+              )}
+              <hr style={{ margin: "16px 0 14px", border: "none", borderTop: "1px solid var(--border)" }} />
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)" }}>Definir uma data de encerramento</span>
+                <button type="button" onClick={() => set("definirEncerramento", !definirEncerramento)}
+                  style={{ width: 44, height: 24, borderRadius: 12, border: "none", cursor: "pointer", position: "relative", background: definirEncerramento ? "var(--brand)" : "var(--border)", transition: "background .2s", flexShrink: 0 }}>
+                  <span style={{ position: "absolute", top: 3, left: definirEncerramento ? 23 : 3, width: 18, height: 18, borderRadius: 9, background: "#fff", transition: "left .2s", display: "block", boxShadow: "0 1px 3px rgba(0,0,0,.2)" }} />
+                </button>
+              </div>
+              {definirEncerramento ? (
+                <div style={{ marginTop: 12 }}>
+                  <label>
+                    <div className="vx-label">Data de encerramento</div>
+                    <input className="vx-input" type="date" value={campanha.dataEncerramentoCampanha || ""} onChange={(e) => set("dataEncerramentoCampanha", e.target.value)} style={{ maxWidth: 220 }} />
+                  </label>
+                </div>
+              ) : (
+                <p className="vx-mut" style={{ marginTop: 10, marginBottom: 0, fontSize: 12.5, lineHeight: 1.5 }}>A campanha permanecerá ativa até ser pausada, encerrada ou atingir o limite financeiro disponível para novas atividades.</p>
               )}
             </div>
 
