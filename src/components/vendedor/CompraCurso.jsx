@@ -1,3 +1,4 @@
+import MundpayCheckout from "../MundpayCheckout.jsx";
 import { useState } from "react";
 import { Loader, Lock, QrCode, ShieldCheck } from "lucide-react";
 import { api } from "../../lib/api.js";
@@ -44,6 +45,7 @@ export default function CompraCurso({ curso, compraPendente, aviso, aoConfirmar 
         Pagamento único por Pix. Acesso a todas as aulas, sem prazo para terminar. O sumário fica aberto para você conferir antes de comprar.
       </p>
 
+      <MundpayCheckout kind="curso" product={curso.id} aviso={aviso} />
       {precisaCpf && (
         <label style={{ display: "block", marginBottom: 12 }}>
           <span className="vx-label">Seu CPF</span>

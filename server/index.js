@@ -66,6 +66,8 @@ import comunicacaoAvaliacaoRoutes from "./routes/comunicacaoAvaliacao.js";
 import clubeRoutes from "./routes/clube.js";
 import jarvasRoutes, { aquecerVozJarvas } from "./routes/jarvas.js";
 import stripeRoutes, { stripePublico } from "./routes/stripe.js";
+import mundpayRoutes, { mundpayPublico, protegerTrocaGateway } from "./routes/mundpay.js";
+import { iniciarMundpay } from "./services/mundpay.js";
 import metaRoutes, { metaPublico } from "./routes/meta.js";
 import jornadaRoutes, { jornadaPublico } from "./routes/jornada.js";
 import whatsappVerificacaoRoutes from "./routes/whatsappVerificacao.js";
@@ -237,6 +239,8 @@ app.use("/api", erpPublico);
 app.use("/api", metaPublico);
 // Webhook do Stripe (pagamento internacional): também chega sem cookie.
 app.use("/api", stripePublico);
+app.use("/api", mundpayPublico);
+iniciarMundpay();
 // Pré-visualização assinada de materiais: o visualizador do Office busca sem cookie.
 app.use("/api", materiaisPublico);
 // Entrada de leads por webhook: sistemas externos chamam sem cookie (auth = token na URL).
@@ -252,6 +256,7 @@ app.use("/api", parceriaPublico);
 app.use("/api", sequenciasPublico);
 
 // Bloqueia ações de escrita para empresas "livre" com onboarding incompleto.
+app.use("/api", authMiddleware, protegerTrocaGateway, mundpayRoutes);
 app.use("/api", authMiddleware, onboardingGuard);
 
 app.use("/api", authMiddleware, stateRoutes);
