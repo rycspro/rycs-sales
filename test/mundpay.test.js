@@ -11,17 +11,18 @@ const {default:db} = await import('../server/db.js');
 const {default:routes,mundpayPublico,protegerTrocaGateway} = await import('../server/routes/mundpay.js');
 const year = new Date().getUTCFullYear() + 1;
 const dates = { first: `${year}-01-01T12:00:00Z`, second: `${year}-02-01T12:00:00Z`, third: `${year}-03-01T12:00:00Z` };
-let seq=0, fail=false; const requests=[], externals=new Map(), subs=new Map();
+let seq=0, fail=false, failPost=false; const requests=[], externals=new Map(), subs=new Map();
 mp.usarFetch(async (url,options) => {
  const path=new URL(url).pathname.replace('/api/v1/public','');
  const body=options.body?JSON.parse(options.body):null;
  requests.push({path,body,options});
- if(fail) throw new Error('timeout');
+ if(fail || (failPost && options.method==='POST')) throw new Error('timeout');
  let data;
  if(path==='/payment-methods') data=[{type:'credit_card',countries:['GLOBAL']},{type:'pix',countries:['BR']}];
  else if(options.method==='POST' && /\/offers$/.test(path)) data={id:`offer-${++seq}`};
- else if(options.method==='POST' && /\/checkouts$/.test(path)) data={link:`https://pay.mundpay.com/checkout-${seq}`};
- else if(path==='/payment-links') data={offer_id:`offer-${++seq}`,link:`https://pay.mundpay.com/checkout-${seq}`};
+ else if(options.method==='POST' && /\/checkouts$/.test(path)) data={id:`checkout-${seq}`,link:`https://pay.mundpay.com/checkout-${seq}`} ;
+ else if(path==='/payment-links') data={checkout_id:`checkout-${seq+1}`,offer_id:`offer-${++seq}`,link:`https://pay.mundpay.com/checkout-${seq}`};
+ else if(options.method==='PUT' && /\/checkouts\//.test(path)) data={ok:true};
  else if(path.startsWith('/orders/')) data=externals.get(path.slice('/orders/'.length));
  else if(path.startsWith('/subscriptions/')) data=subs.get(path.slice('/subscriptions/'.length));
  return {ok:!!data,status:data?200:404,json:async()=>({data})};
@@ -76,14 +77,14 @@ test('checkout recorrente usa preço do servidor, SKU e produto aprovado; repeti
  const {user,order,result}=await checkout('checkout');
  const offer=requests.find(r=>r.body?.sku===order.id);
  assert.equal(offer.path,'/products/approved-product/offers');assert.equal(offer.body.price,79900);assert.equal(offer.body.payment_type,'recurring');assert.equal(offer.body.recurring_interval,'monthly');
- assert.equal(new URL(result.url).searchParams.get('country'),'US');
+ assert.equal(new URL(result.url).searchParams.get('country'),'USA');
  assert.equal(new URL(result.url).searchParams.get('sck'),order.id);
  const count=requests.length;assert.deepEqual(await mp.criarCheckout(user,input),result);assert.equal(requests.length,count);
  assert.ok([null,'free'].includes(db.prepare('SELECT assinatura FROM companies WHERE id=?').get(user.entityId).assinatura));
 });
 test('timeout mantém pedido indefinido e bloqueia nova tentativa ou outro gateway',async()=>{
- const user=empresa('timeout');fail=true;
- await assert.rejects(mp.criarCheckout(user,input));fail=false;
+ const user=empresa('timeout');failPost=true;
+ await assert.rejects(mp.criarCheckout(user,input));failPost=false;
  assert.equal(mp.pedidoAberto(user).status,'indefinido');
  await assert.rejects(mp.criarCheckout(user,input),/em aberto/);
  let code=0;protegerTrocaGateway({method:'POST',path:'/subscription/stripe',user},{status(n){code=n;return this;},json(){}},()=>assert.fail('não deve abrir Stripe'));
@@ -153,6 +154,36 @@ test('país efetivo da API não pode contornar preço por mercado',async()=>{
  const {order}=await checkout('country-bound',{country:'USA'});const event=paid(order);
  externals.get(event.id).country='MEX';await assert.rejects(mp.processarEvento(event),/País divergente/);
  assert.equal(row(order.id).status,'pendente');mp.salvarConfiguracao(config);
+});
+test('falha ao consultar métodos não reserva pedido nem impede nova tentativa',async()=>{
+ const user=empresa('methods');fail=true;await assert.rejects(mp.criarCheckout(user,input));fail=false;
+ assert.equal(mp.pedidoAberto(user),undefined);assert.ok((await mp.criarCheckout(user,input)).url);
+});
+test('reativação não usa pagamento histórico depois do ciclo atual estornado',async()=>{
+ const {order}=await checkout('reactivation-refund');const first=paid(order);await mp.processarEvento(first);
+ const newer=paid(order,'reactivation-newer',{date:dates.second,next:dates.third});subs.get(newer.subscription.public_id).signup_order.uuid=first.id;
+ externals.get(newer.id).status='refunded';await mp.processarEvento({...newer,event_type:'order.refunded'});
+ await mp.processarEvento({...first,event_type:'subscription.reactivated'});assert.equal(row(order.id).status,'refunded');
+});
+test('trava de assinatura não bloqueia compra de outro tipo ou curso diferente',async()=>{
+ const user=empresa('scope');const r=await mp.criarCheckout(user,input);
+ assert.ok(mp.pedidoAberto(user,{kind:'empresa'}));assert.equal(mp.pedidoAberto(user,{kind:'curso',product:'other'}),undefined);
+ let passed=false;protegerTrocaGateway({method:'POST',path:'/courses/other/comprar',user},{status(){assert.fail('curso bloqueado');}},()=>{passed=true;});assert.ok(passed);
+});
+test('vínculo de subscription.created resolve order.paid sem bloco de assinatura',async()=>{
+ const {order}=await checkout('late-sub-id');const event=paid(order);await mp.processarEvento({...event,event_type:'subscription.created'});
+ const without={...event};delete without.subscription;await mp.processarEvento(without);assert.equal(row(order.id).status,'ativa');
+});
+test('order.paid permanece pendente enquanto consulta da API ainda não confirmou',async()=>{
+ const {order}=await checkout('api-lag');const event=paid(order);externals.get(event.id).status='awaiting_payment';
+ await assert.rejects(mp.processarEvento(event),/ainda não confirmado/);assert.equal(row(order.id).status,'pendente');
+ externals.get(event.id).status='paid';await mp.processarEvento(event);assert.equal(row(order.id).status,'ativa');
+});
+test('paid atualiza timestamp de cobrança previamente pendente e charged_back revoga',async()=>{
+ const {order}=await checkout('pending-paid');const event=paid(order);const remote=externals.get(event.id);remote.status='awaiting_payment';remote.paid_at=null;
+ await mp.processarEvento({...event,event_type:'order.awaiting_payment'});remote.status='paid';remote.paid_at=dates.first;await mp.processarEvento(event);
+ assert.equal(db.prepare('SELECT pagoEm FROM mundpay_payments WHERE id=?').get(event.id).pagoEm,Date.parse(dates.first));
+ remote.status='charged_back';await mp.processarEvento({...event,event_type:'order.chargeback'});assert.equal(row(order.id).status,'chargedback');
 });
 test('fila persiste, deduplica, aplica backoff e reprocessa após indisponibilidade',async()=>{
  const {order}=await checkout('queue');const event=paid(order);mp.receberEvento(event);mp.receberEvento(event);

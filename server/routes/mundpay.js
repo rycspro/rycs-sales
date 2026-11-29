@@ -50,7 +50,7 @@ router.get('/admin/mundpay/financeiro',admin,executar((_req,res) => {
 export function protegerTrocaGateway(req,res,next) {
  if (!req.user) return next();
  if (req.method === 'DELETE' && ['/subscription','/profissional/assinatura'].includes(req.path)) {
-  const order = pedidoAberto(req.user);
+  const order = pedidoAberto(req.user,{kind:req.path==='/subscription'?'empresa':'profissional'});
   if (!order || order.kind === 'curso') return next();
   if (!order.subscriptionId) return res.status(409).json({error:'Pedido Mundpay ainda não conciliado. Confira no painel Mundpay antes de cancelar.'});
   mundpay(`/subscriptions/${encodeURIComponent(order.subscriptionId)}`,{method:'DELETE',body:{mode:'end_of_cycle'}}).then(() => res.json({ok:true,message:'Cancelamento solicitado na Mundpay ao fim do ciclo.'})).catch(() => res.status(502).json({error:'Não foi possível confirmar o cancelamento na Mundpay.'}));
@@ -58,7 +58,7 @@ export function protegerTrocaGateway(req,res,next) {
  }
  if (req.method !== 'POST') return next();
  const caminhos = ['/subscription','/subscription/stripe','/subscription/pix-automatico','/profissional/assinatura'];
- if ((caminhos.includes(req.path) || /^\/courses\/[^/]+\/comprar$/.test(req.path)) && pedidoAberto(req.user)) return res.status(409).json({error:'Existe pedido/assinatura Mundpay em aberto. Concilie ou cancele na Mundpay antes de trocar de gateway.'});
+ if ((caminhos.includes(req.path) || /^\/courses\/[^/]+\/comprar$/.test(req.path)) && pedidoAberto(req.user,{kind:req.path.startsWith('/courses/')?'curso':req.path.startsWith('/profissional/')?'profissional':'empresa',product:req.path.startsWith('/courses/')?req.path.split('/')[2]:null})) return res.status(409).json({error:'Existe pedido/assinatura Mundpay em aberto. Concilie ou cancele na Mundpay antes de trocar de gateway.'});
  next();
 }
 export default router;

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { normalizarPaisMundpay } from '../../shared/mundpayCountries.js';
 
 // O país em branco preserva a geolocalização e os métodos locais do checkout oficial.
 export default function MundpayCheckout({ kind, product, cycle = 'MENSAL', aviso, onContext }) {
  const [config,setConfig] = useState(null), [country,setCountry] = useState(''), [currency,setCurrency] = useState(''), [busy,setBusy] = useState(false);
  useEffect(() => { api('/mundpay/status').then(setConfig); },[]);
- const markets = config?.ativo ? (config.mercados || []).filter(m => m.kind === kind && m.product === product && m.cycle === cycle && (!m.country || m.country === country)) : [];
+ const paisNormalizado = normalizarPaisMundpay(country);
+ const markets = config?.ativo ? (config.mercados || []).filter(m => m.kind === kind && m.product === product && m.cycle === cycle && (!m.country || normalizarPaisMundpay(m.country) === paisNormalizado)) : [];
  const currencies = [...new Set(markets.map(m => m.currency))];
  const selected = currencies.includes(currency) ? currency : currencies[0];
  const market = markets.filter(m => m.currency === selected).sort((a,b) => Number(!!b.country)-Number(!!a.country) || a.priority-b.priority)[0];
@@ -14,7 +16,7 @@ export default function MundpayCheckout({ kind, product, cycle = 'MENSAL', aviso
  if (!config?.ativo || !(config.mercados || []).some(m => m.kind === kind && m.product === product && m.cycle === cycle)) return null;
  const pay = async () => {
   setBusy(true);
-  const r = await api('/mundpay/checkout',{kind,product,cycle,country,currency:selected});
+  const r = await api('/mundpay/checkout',{kind,product,cycle,country:paisNormalizado,currency:selected});
   setBusy(false);
   if (!r?.url || r.error) return aviso?.(r?.error || 'Não foi possível abrir o checkout.');
   window.location.assign(r.url);
