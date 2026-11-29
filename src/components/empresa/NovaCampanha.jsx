@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import CidadeEstadoSelector from "./CidadeEstadoSelector.jsx";
-import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock } from "lucide-react";
+import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock, Package, Wrench, BarChart3 } from "lucide-react";
 import { api, apiPatch, API_URL } from "../../lib/api.js";
 import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
 import ConversaJarvas from "./ConversaJarvas.jsx";
@@ -1017,6 +1017,10 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   const uploadInputRef = useRef(null);
   const kitUploadRef = useRef(null);
   const [catalogoProdutos, setCatalogoProdutos] = useState([]);
+  const [mostrarFormProduto, setMostrarFormProduto] = useState(false);
+  const [novoProduto, setNovoProduto] = useState({ tipoProduto: "produto", nome: "", tipoPreco: "fixo", preco: 0, descricao: "" });
+  const [salvandoProduto, setSalvandoProduto] = useState(false);
+  const [buscaProduto, setBuscaProduto] = useState("");
   const [popoverProjecao, setPopoverProjecao] = useState(null);
   const [modalSaldoAberto, setModalSaldoAberto] = useState(false);
   const [popoverFerr, setPopoverFerr] = useState(false);
@@ -1046,10 +1050,24 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   useEffect(() => { rascunhoIdRef.current = rascunhoId; }, [rascunhoId]);
   useEffect(() => { campanhaRef.current = campanha; }, [campanha]);
   useEffect(() => { passoRef.current = passo; }, [passo]);
+  const mapEntradaProduto = (e) => ({
+    id: e.id,
+    nome: e.titulo || "",
+    preco: Number(e.dados?.precoNumerico || 0) || (() => { const s = String(e.dados?.preco || "").replace(/[R$\s.]/g, "").replace(",", "."); return parseFloat(s) || 0; })(),
+    tipoPreco: e.dados?.tipoPreco || "fixo",
+    tipoProduto: e.dados?.tipoProduto || "produto",
+  });
+
+  const recarregarProdutos = () => {
+    api("/company-info?secao=produtos").then((r) => {
+      if (r?.entradas) setCatalogoProdutos(r.entradas.map(mapEntradaProduto));
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     if (passo !== 6) return;
-    api("/erp/pedidos/catalogo").then((r) => {
-      if (r && Array.isArray(r.produtos)) setCatalogoProdutos(r.produtos);
+    api("/company-info?secao=produtos").then((r) => {
+      if (r?.entradas) setCatalogoProdutos(r.entradas.map(mapEntradaProduto));
     }).catch(() => {});
   }, [passo]);
 
@@ -3309,81 +3327,167 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               )}
             </div>
 
-            {/* Quais produtos ou serviços */}
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Quais produtos ou serviços serão comercializados?</h2>
-            <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Selecione os produtos do seu catálogo para calcular o faturamento estimado.</p>
-            <div className="vx-card" style={{ padding: 22, marginTop: 0 }}>
-              {catalogoProdutos.length === 0 ? (
-                <div style={{ padding: "16px", background: "var(--brand-50)", borderRadius: 10, border: "1px solid var(--brand-100)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--brand)", marginBottom: 2 }}>Nenhum produto cadastrado</div>
-                    <div className="vx-mut" style={{ fontSize: 12 }}>Cadastre seus produtos e serviços em Materiais para selecioná-los aqui.</div>
+            {/* Produtos e serviços */}
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>O que será comercializado?</h2>
+            <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Selecione ou cadastre os produtos e serviços que serão oferecidos nesta campanha.</p>
+            {(() => {
+              const selecionados = campanha.produtosCampanha || [];
+              const isSel = (p) => selecionados.some((s) => s.id ? s.id === p.id : s.nome === p.nome);
+              const toggleProd = (p) => {
+                if (isSel(p)) set("produtosCampanha", selecionados.filter((s) => s.id ? s.id !== p.id : s.nome !== p.nome));
+                else set("produtosCampanha", [...selecionados, p]);
+              };
+              const abrirForm = () => { setMostrarFormProduto(true); setNovoProduto({ tipoProduto: "produto", nome: "", tipoPreco: "fixo", preco: 0, descricao: "" }); };
+              const fecharForm = () => { setMostrarFormProduto(false); setBuscaProduto(""); };
+              const cadastrarESel = async () => {
+                if (!novoProduto.nome.trim()) return;
+                setSalvandoProduto(true);
+                try {
+                  const r = await api("/company-info", {
+                    secao: "produtos", tipo: "produto",
+                    titulo: novoProduto.nome.trim(),
+                    descricao: novoProduto.descricao.trim(),
+                    dados: { tipoProduto: novoProduto.tipoProduto, tipoPreco: novoProduto.tipoPreco, preco: novoProduto.preco > 0 ? money(novoProduto.preco) : "", precoNumerico: novoProduto.preco },
+                  });
+                  if (r?.id) {
+                    const item = { id: r.id, nome: r.titulo, preco: novoProduto.preco, tipoPreco: novoProduto.tipoPreco, tipoProduto: novoProduto.tipoProduto };
+                    setCatalogoProdutos((prev) => [...prev, item]);
+                    set("produtosCampanha", [...selecionados, item]);
+                    fecharForm();
+                  }
+                } finally { setSalvandoProduto(false); }
+              };
+              const filtrados = buscaProduto.trim()
+                ? catalogoProdutos.filter((p) => p.nome.toLowerCase().includes(buscaProduto.toLowerCase()))
+                : catalogoProdutos;
+              const IconTipo = (tp) => tp === "servico" ? Wrench : Package;
+              const labelTipo = (tp) => tp === "servico" ? "Serviço" : "Produto";
+              return (
+                <div className="vx-card" style={{ padding: 0, overflow: "hidden" }}>
+                  {/* Cabeçalho */}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px", borderBottom: "1px solid var(--border)" }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>Produtos e serviços</div>
+                      <div className="vx-mut" style={{ fontSize: 12 }}>{selecionados.length} selecionado(s)</div>
+                    </div>
+                    <button type="button" onClick={abrirForm} style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", borderRadius: 20, border: "1.5px solid var(--border)", background: "var(--surface)", fontSize: 13, fontWeight: 600, color: "var(--ink)", cursor: "pointer" }}>
+                      <Plus size={14} /> Cadastrar novo
+                    </button>
                   </div>
-                  <a href="/empresa/materiais" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", background: "var(--brand)", color: "#fff", borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>
-                    <Plus size={14} /> Ir a Materiais
-                  </a>
-                </div>
-              ) : (
-                <>
-                  {(() => {
-                    const [dropOpen, setDropOpen] = React.useState(false);
-                    const dropRef = React.useRef(null);
-                    React.useEffect(() => {
-                      const h = (e) => { if (dropRef.current && !dropRef.current.contains(e.target)) setDropOpen(false); };
-                      document.addEventListener("mousedown", h);
-                      return () => document.removeEventListener("mousedown", h);
-                    }, []);
-                    const naoSelecionados = catalogoProdutos.filter((p) => !produtosSelecionados.some((s) => s.nome === p.nome));
-                    return (
-                      <div ref={dropRef} style={{ position: "relative", marginBottom: produtosSelecionados.length > 0 ? 12 : 0 }}>
-                        <button type="button" onClick={() => setDropOpen((v) => !v)} style={{
-                          width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-                          padding: "10px 14px", background: "var(--surface)", border: `1px solid ${dropOpen ? "var(--brand)" : "var(--border)"}`,
-                          borderRadius: 8, cursor: "pointer", fontSize: 13.5, color: naoSelecionados.length === 0 ? "var(--muted)" : "var(--text)",
-                          boxShadow: dropOpen ? "0 0 0 3px var(--brand-100)" : "none",
-                        }}>
-                          <span>{naoSelecionados.length === 0 ? "Todos os produtos já selecionados" : "Selecionar produto ou serviço…"}</span>
-                          <ChevronDown size={15} color="var(--muted)" style={{ transform: dropOpen ? "rotate(180deg)" : "none", transition: "transform .15s", flexShrink: 0 }} />
-                        </button>
-                        {dropOpen && naoSelecionados.length > 0 && (
-                          <div style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 50, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "0 8px 24px rgba(0,0,0,.12)", overflow: "hidden", maxHeight: 220, overflowY: "auto" }}>
-                            {naoSelecionados.map((p, i) => (
-                              <button key={i} type="button" onClick={() => { set("produtosCampanha", [...produtosSelecionados, { nome: p.nome, preco: p.preco || 0 }]); setDropOpen(false); }}
-                                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "10px 14px", background: "transparent", border: "none", borderBottom: i < naoSelecionados.length - 1 ? "1px solid var(--border)" : "none", cursor: "pointer", textAlign: "left" }}>
-                                <span style={{ fontSize: 13.5 }}>{p.nome}</span>
-                                {p.preco > 0 && <span className="vx-mono" style={{ fontSize: 12, color: "var(--brand)" }}>{money(p.preco)}</span>}
-                              </button>
-                            ))}
-                          </div>
-                        )}
+
+                  {/* Formulário de novo produto */}
+                  {mostrarFormProduto && (
+                    <div style={{ padding: "18px 18px 14px", borderBottom: "1px solid var(--border)", background: "var(--surface-2, #F9FAFB)" }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)", marginBottom: 12 }}>Novo produto ou serviço</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 12 }}>
+                        {[{ id: "produto", label: "Produto", Icon: Package }, { id: "servico", label: "Serviço", Icon: Wrench }].map(({ id, label, Icon }) => {
+                          const sel = novoProduto.tipoProduto === id;
+                          return (
+                            <div key={id} onClick={() => setNovoProduto((p) => ({ ...p, tipoProduto: id }))}
+                              style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderRadius: 10, border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50)" : "var(--surface)", cursor: "pointer", transition: "all .15s" }}>
+                              <Icon size={16} color={sel ? "var(--brand)" : "var(--muted)"} />
+                              <span style={{ fontSize: 13.5, fontWeight: 600, color: sel ? "var(--brand)" : "var(--ink)" }}>{label}</span>
+                              {sel && <Check size={14} color="var(--brand)" style={{ marginLeft: "auto" }} />}
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })()}
-                  {produtosSelecionados.length > 0 && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {produtosSelecionados.map((p, i) => (
-                        <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 10px", borderRadius: 20, background: "var(--brand-50)", border: "1px solid var(--brand-100)", fontSize: 12.5, fontWeight: 500 }}>
-                          <span>{p.nome}</span>
-                          {p.preco > 0 && <span className="vx-mono" style={{ color: "var(--brand)", fontSize: 11 }}>{money(p.preco)}</span>}
-                          <button onClick={() => set("produtosCampanha", produtosSelecionados.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, lineHeight: 1, color: "var(--muted)" }}>
-                            <X size={12} />
-                          </button>
+                      <div style={{ marginBottom: 10 }}>
+                        <div className="vx-label">Nome</div>
+                        <input className="vx-input" placeholder="Ex.: Plano Pro" value={novoProduto.nome} onChange={(e) => setNovoProduto((p) => ({ ...p, nome: e.target.value }))} />
+                      </div>
+                      <div style={{ marginBottom: 10 }}>
+                        <div className="vx-label">Tipo de preço</div>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          {[{ id: "fixo", label: "Valor fixo" }, { id: "ticket_medio", label: "Ticket médio estimado" }].map(({ id, label }) => {
+                            const sel = novoProduto.tipoPreco === id;
+                            return (
+                              <button key={id} type="button" onClick={() => setNovoProduto((p) => ({ ...p, tipoPreco: id }))}
+                                style={{ flex: 1, padding: "8px 12px", borderRadius: 8, border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50)" : "var(--surface)", fontSize: 12.5, fontWeight: sel ? 700 : 400, color: sel ? "var(--brand)" : "var(--ink)", cursor: "pointer", transition: "all .15s" }}>
+                                {label}
+                              </button>
+                            );
+                          })}
                         </div>
-                      ))}
+                      </div>
+                      <div style={{ marginBottom: 10 }}>
+                        <div className="vx-label">{novoProduto.tipoPreco === "ticket_medio" ? "Ticket médio estimado" : "Valor de venda"}</div>
+                        <CampoOrcamento value={novoProduto.preco} onChange={(v) => setNovoProduto((p) => ({ ...p, preco: v }))} />
+                      </div>
+                      <div style={{ marginBottom: 12 }}>
+                        <div className="vx-label">Descrição <span className="vx-mut" style={{ fontWeight: 400 }}>(opcional)</span></div>
+                        <textarea className="vx-input" rows={2} placeholder="Breve descrição do produto ou serviço" value={novoProduto.descricao} onChange={(e) => setNovoProduto((p) => ({ ...p, descricao: e.target.value }))} style={{ resize: "vertical" }} />
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 10px", background: "var(--brand-50)", borderRadius: 8, marginBottom: 14, border: "1px solid var(--brand-100)" }}>
+                        <Info size={13} color="var(--brand)" style={{ flexShrink: 0 }} />
+                        <span className="vx-mut" style={{ fontSize: 11.5 }}>Este cadastro também ficará disponível no catálogo de produtos e serviços da sua empresa para futuras campanhas.</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                        <button type="button" onClick={fecharForm} className="vx-btn" style={{ fontSize: 13 }}>Cancelar</button>
+                        <button type="button" onClick={cadastrarESel} disabled={!novoProduto.nome.trim() || salvandoProduto} className="vx-btn vx-btn-primary" style={{ fontSize: 13 }}>
+                          {salvandoProduto ? <><Loader size={13} /> Salvando…</> : "Cadastrar e selecionar"}
+                        </button>
+                      </div>
                     </div>
                   )}
-                  {produtosSelecionados.filter((p) => !p.preco).map((p, idx) => (
-                    <div key={idx} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "rgba(245,158,11,0.04)", border: "1px solid rgba(245,158,11,0.2)", borderRadius: 10, marginTop: 8 }}>
-                      <div style={{ flex: 1, fontSize: 13, fontWeight: 500 }}>{p.nome}</div>
-                      <div style={{ fontSize: 11.5, color: "var(--muted)", marginRight: 6, whiteSpace: "nowrap" }}>Informe o preço:</div>
-                      <div style={{ width: 130 }}>
-                        <CampoOrcamento value={0} onChange={(v) => set("produtosCampanha", produtosSelecionados.map((x) => x.nome === p.nome ? { ...x, preco: v } : x))} />
+
+                  {/* Lista de produtos */}
+                  {catalogoProdutos.length === 0 && !mostrarFormProduto ? (
+                    <div style={{ padding: "36px 24px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12, border: "1.5px dashed var(--border)", borderRadius: 12, margin: 16 }}>
+                      <div style={{ width: 56, height: 56, borderRadius: 14, background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <Package size={26} color="var(--brand)" />
+                      </div>
+                      <div style={{ textAlign: "center" }}>
+                        <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Nenhum produto ou serviço cadastrado</div>
+                        <div className="vx-mut" style={{ fontSize: 13 }}>Adicione seu primeiro produto ou serviço sem sair desta página.</div>
+                      </div>
+                      <button type="button" onClick={abrirForm} style={{ display: "flex", alignItems: "center", gap: 7, padding: "11px 24px", borderRadius: 24, background: "var(--ink)", color: "#fff", border: "none", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+                        <Plus size={15} /> Adicionar produto ou serviço
+                      </button>
+                    </div>
+                  ) : catalogoProdutos.length > 0 ? (
+                    <div style={{ padding: "12px 16px 0" }}>
+                      {catalogoProdutos.length >= 5 && (
+                        <div style={{ position: "relative", marginBottom: 10 }}>
+                          <Search size={14} color="var(--muted)" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }} />
+                          <input className="vx-input" placeholder="Buscar produto ou serviço…" value={buscaProduto} onChange={(e) => setBuscaProduto(e.target.value)} style={{ paddingLeft: 32, fontSize: 13 }} />
+                        </div>
+                      )}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 12 }}>
+                        {filtrados.map((p) => {
+                          const sel = isSel(p);
+                          const IcP = IconTipo(p.tipoProduto);
+                          return (
+                            <div key={p.id || p.nome} onClick={() => toggleProd(p)} style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 14px", borderRadius: 10, border: `1.5px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50)" : "var(--surface)", cursor: "pointer", transition: "all .15s" }}>
+                              <div style={{ width: 34, height: 34, borderRadius: 8, background: sel ? "var(--brand)" : "var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                                <IcP size={16} color={sel ? "#fff" : "var(--muted)"} />
+                              </div>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 600, color: sel ? "var(--brand)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.nome}</div>
+                                <div className="vx-mut" style={{ fontSize: 11.5 }}>{labelTipo(p.tipoProduto)}{p.tipoPreco === "ticket_medio" ? " · ticket médio" : ""}</div>
+                              </div>
+                              {p.preco > 0 && <span className="vx-mono" style={{ fontSize: 13, fontWeight: 600, color: sel ? "var(--brand)" : "var(--ink)", flexShrink: 0 }}>{money(p.preco)}</span>}
+                              <div style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all .15s" }}>
+                                {sel && <Check size={11} color="#fff" />}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {filtrados.length === 0 && buscaProduto && (
+                          <div className="vx-mut" style={{ textAlign: "center", padding: "16px 0", fontSize: 13 }}>Nenhum produto encontrado para "{buscaProduto}"</div>
+                        )}
                       </div>
                     </div>
-                  ))}
-                </>
-              )}
-            </div>
+                  ) : null}
+
+                  {/* Rodapé */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "10px 18px", borderTop: "1px solid var(--border)", background: "var(--surface-2, #F9FAFB)" }}>
+                    <BarChart3 size={13} color="var(--brand)" style={{ flexShrink: 0 }} />
+                    <span className="vx-mut" style={{ fontSize: 11.5 }}>Os valores cadastrados serão utilizados pela IA na projeção de faturamento da campanha.</span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Validação de resultados */}
             <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Validação de resultados</h2>
