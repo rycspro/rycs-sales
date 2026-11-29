@@ -1163,10 +1163,10 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       ...base,
       objetivoUI: chaveUI,
       estruturaComercial: tipoCampanha || "independente",
-      modeloTrabalho: "remoto",
+      modeloTrabalho: "",
       restricaoGeo: "nenhuma",
       origemLeads: "",
-      mercado: "pais_todo",
+      mercado: "",
       distribuicaoLeads: "automatica",
       canais: [],
       nivelExperiencia: "indiferente",
@@ -1176,7 +1176,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       requisitosDesejaveis: [],
       processoAdmissao: "manual",
       limiteProf: 0,
-      visibilidade: "publica",
+      visibilidade: "",
       temComissao: false,
       comissaoConfig: {},
       remuneracaoCumulativa: true,
@@ -1193,7 +1193,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   };
 
   const receberCampanhaDoJarvas = (chaveObjetivo, campanhaMontada) => {
-    setCampanha({ ...campanhaMontada, objetivoUI: "", estruturaComercial: tipoCampanha || campanhaMontada.estruturaComercial || "independente", modeloTrabalho: "remoto", restricaoGeo: "nenhuma", origemLeads: "", mercado: "pais_todo", distribuicaoLeads: "automatica", canais: [], nivelExperiencia: "indiferente", processoAdmissao: "manual", visibilidade: "publica", temComissao: false, remuneracaoCumulativa: true, acoesAtivas: Object.keys(campanhaMontada.tarefas || {}) });
+    setCampanha({ ...campanhaMontada, objetivoUI: "", estruturaComercial: tipoCampanha || campanhaMontada.estruturaComercial || "independente", modeloTrabalho: "", restricaoGeo: "nenhuma", origemLeads: "", mercado: "", distribuicaoLeads: "automatica", canais: [], nivelExperiencia: "indiferente", processoAdmissao: "manual", visibilidade: "", temComissao: false, remuneracaoCumulativa: true, acoesAtivas: Object.keys(campanhaMontada.tarefas || {}) });
     setExplicacao("");
     setPasso(2);
   };
@@ -1833,7 +1833,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           })()}
           {/* ── Treinamento e capacitação ── */}
           {(() => {
-            const mod = campanha.modalidadeTreinamento || "sem";
+            const mod = campanha.modalidadeTreinamento || "";
             const conts = campanha.conteudosTreinamento || [];
             const val = campanha.validacaoTreinamento || "conclusao";
             const matKit = campanha.kitComercial || {};
@@ -3134,7 +3134,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               { id: "seg", label: "Seg" }, { id: "ter", label: "Ter" }, { id: "qua", label: "Qua" },
               { id: "qui", label: "Qui" }, { id: "sex", label: "Sex" }, { id: "sab", label: "Sáb" }, { id: "dom", label: "Dom" },
             ];
-            const disp = sup.disponibilidade || "comercial";
+            const disp = sup.disponibilidade || "";
             const hor = sup.horariosPersonalizados || { dias: ["seg", "ter", "qua", "qui", "sex"], inicio: "09:00", fim: "18:00", fuso: "America/Sao_Paulo" };
             const setHor = (k, v) => setSup("horariosPersonalizados", { ...hor, [k]: v });
             return (
