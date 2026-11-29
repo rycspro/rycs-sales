@@ -95,6 +95,28 @@ export function mercadoPara({ kind, product, cycle, country = '', currency }) {
 export function pedidoAberto(user, {kind=null,product=null} = {}) {
  return db.prepare("SELECT * FROM mundpay_orders WHERE entityId=? AND (? IS NULL OR kind=?) AND (? IS NULL OR product=?) AND (status IN ('criando','pendente','indefinido','ativa','past_due','suspended') OR (kind!='curso' AND status NOT IN ('canceled','expired','falhou'))) ORDER BY criadoEm DESC LIMIT 1").get(user.entityId,kind,kind,kind==='curso'?product:null,kind==='curso'?product:null);
 }
+// Checkout emitido e nunca pago: só solta a trava depois que a Mundpay confirma
+// a página desativada. Pago, conciliando ou sem checkout conhecido continua bloqueado.
+export function pedidoLiberavel(order) {
+ return !!order && order.status === 'pendente' && !order.subscriptionId && !!order.checkoutId && !!order.offerId
+  && !db.prepare('SELECT 1 FROM mundpay_payments WHERE orderId=?').get(order.id)
+  && !db.prepare("SELECT 1 FROM mundpay_inbox WHERE status='pendente' AND criadoEm>=?").get(order.criadoEm);
+}
+export async function liberarPedidoAbandonado(order) {
+ if (!pedidoLiberavel(order)) return false;
+ try { await mundpay(`/products/${order.productUuid}/checkouts/${encodeURIComponent(order.checkoutId)}`, {method:'PUT',body:{offer_id:order.offerId,is_active:false}}); }
+ catch { return false; }
+ const atual = db.prepare('SELECT * FROM mundpay_orders WHERE id=?').get(order.id);
+ if (!pedidoLiberavel(atual)) return false;
+ const t = agora();
+ db.transaction(() => {
+  db.prepare("UPDATE mundpay_orders SET status='expired',checkoutClosed=1,atualizadoEm=? WHERE id=? AND status='pendente'").run(t,order.id);
+  if (order.kind === 'empresa') db.prepare("UPDATE subscriptions SET status='cancelada',atualizadoEm=? WHERE id=? AND status='pendente'").run(t,order.id);
+  if (order.kind === 'profissional') db.prepare("UPDATE assinaturas_profissional SET status='expirada',atualizadoEm=? WHERE id=? AND status='pendente'").run(t,order.id);
+  if (order.kind === 'curso') db.prepare("UPDATE course_purchases SET status='expirada',atualizadoEm=? WHERE id=? AND status='pendente'").run(t,order.id);
+ })();
+ return true;
+}
 function validarOutrosGateways(user, kind, product) {
  if (kind === 'empresa') {
   if (db.prepare("SELECT 1 FROM subscriptions WHERE companyId=? AND gateway!='mundpay' AND status IN ('pendente','ativa','trial','inadimplente') AND (asaasId IS NOT NULL OR asaasAutorizacaoId IS NOT NULL OR stripeSessionId IS NOT NULL OR stripeSubscriptionId IS NOT NULL)").get(user.entityId)) throw erro('Encerre e concilie a assinatura existente antes de abrir outro gateway.',409);
@@ -118,7 +140,7 @@ export async function criarCheckout(user, input) {
  const existing = pedidoAberto(user,{kind,product});
  if (existing) {
   if (existing.kind === kind && existing.product === product && existing.cycle === cycle && existing.currency === currency && existing.country === country && existing.url && existing.status === 'pendente') return { id: existing.id, url: existing.url };
-  throw erro('Há um pedido ou assinatura Mundpay em aberto. Aguarde a conciliação antes de cobrar novamente.',409);
+  if (!(await liberarPedidoAbandonado(existing))) throw erro('Há um pedido ou assinatura Mundpay em aberto. Aguarde a conciliação antes de cobrar novamente.',409);
  }
  validarOutrosGateways(user,kind,product);
  if (kind !== 'curso') {

@@ -213,6 +213,31 @@ test('curso usa payment link avulso, matrícula idempotente e revogação no est
  assert.equal(db.prepare("SELECT origem FROM course_enrollments WHERE courseId='course-mp'").get().origem,'reembolsado');
  mp.salvarConfiguracao(config);
 });
+function trocar(user,path='/subscription/stripe') {
+ return new Promise(resolve=>{let code=0;protegerTrocaGateway({method:'POST',path,user},{status(n){code=n;return this;},json(){resolve(code);}},()=>resolve('next'));});
+}
+test('checkout abandonado é fechado na Mundpay antes de liberar outro gateway',async()=>{
+ const {user,order}=await checkout('abandoned');
+ assert.equal(await trocar(user),'next');
+ const put=requests.find(r=>r.options.method==='PUT' && r.path===`/products/approved-product/checkouts/${order.checkoutId}`);
+ assert.deepEqual(put.body,{offer_id:order.offerId,is_active:false});
+ assert.equal(row(order.id).status,'expired');assert.equal(mp.pedidoAberto(user),undefined);
+ assert.equal(db.prepare('SELECT status FROM subscriptions WHERE id=?').get(order.id).status,'cancelada');
+});
+test('troca de ciclo na Mundpay fecha o checkout anterior e abre um novo',async()=>{
+ mp.salvarConfiguracao({...config,mercados:[market,{...market,cycle:'ANUAL',amount:799000}]});
+ const {user,order}=await checkout('cycle-switch');
+ const novo=await mp.criarCheckout(user,{...input,cycle:'ANUAL'});
+ assert.notEqual(novo.id,order.id);assert.equal(row(order.id).status,'expired');assert.equal(row(novo.id).amount,799000);
+ mp.salvarConfiguracao(config);
+});
+test('sem confirmação da Mundpay ou com pagamento registrado a trava continua',async()=>{
+ const {user,order}=await checkout('abandoned-fail');
+ fail=true;assert.equal(await trocar(user),409);fail=false;
+ assert.equal(row(order.id).status,'pendente');
+ db.prepare("INSERT INTO mundpay_payments (id,orderId,status,amount,currency,atualizadoEm) VALUES ('pay-abandoned',?,'awaiting_payment',?,?,?)").run(order.id,order.amount,order.currency,Date.now());
+ assert.equal(await trocar(user),409);assert.equal(row(order.id).status,'pendente');
+});
 test('HTTP: configuração restrita ao admin e webhook exige path secreto',async(t)=>{
  const app=express();app.use(express.json());app.use('/api',mundpayPublico);app.use('/api',(req,_res,next)=>{req.user={id:'u-checkout',entityId:'checkout',role:req.headers['x-role']||'empresa'};next();},protegerTrocaGateway,routes);
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));

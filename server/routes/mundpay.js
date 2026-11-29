@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import db from '../db.js';
-import { configuracaoAdmin, configuracaoPublica, salvarConfiguracao, criarCheckout, mundpay, tokenValido, receberEvento, processarFila, pedidoAberto } from '../services/mundpay.js';
+import { configuracaoAdmin, configuracaoPublica, salvarConfiguracao, criarCheckout, mundpay, tokenValido, receberEvento, processarFila, pedidoAberto, pedidoLiberavel, liberarPedidoAbandonado } from '../services/mundpay.js';
 import { stripeAtivo } from '../services/stripe.js';
 import { asaasAtivo } from '../services/asaas.js';
 
@@ -58,7 +58,12 @@ export function protegerTrocaGateway(req,res,next) {
  }
  if (req.method !== 'POST') return next();
  const caminhos = ['/subscription','/subscription/stripe','/subscription/pix-automatico','/profissional/assinatura'];
- if ((caminhos.includes(req.path) || /^\/courses\/[^/]+\/comprar$/.test(req.path)) && pedidoAberto(req.user,{kind:req.path.startsWith('/courses/')?'curso':req.path.startsWith('/profissional/')?'profissional':'empresa',product:req.path.startsWith('/courses/')?req.path.split('/')[2]:null})) return res.status(409).json({error:'Existe pedido/assinatura Mundpay em aberto. Concilie ou cancele na Mundpay antes de trocar de gateway.'});
- next();
+ if (!caminhos.includes(req.path) && !/^\/courses\/[^/]+\/comprar$/.test(req.path)) return next();
+ const order = pedidoAberto(req.user,{kind:req.path.startsWith('/courses/')?'curso':req.path.startsWith('/profissional/')?'profissional':'empresa',product:req.path.startsWith('/courses/')?req.path.split('/')[2]:null});
+ if (!order) return next();
+ const bloquear = () => res.status(409).json({error:'Existe pedido/assinatura Mundpay em aberto. Concilie ou cancele na Mundpay antes de trocar de gateway.'});
+ // Checkout abandonado: fecha a página na Mundpay e só então libera Asaas/Stripe.
+ if (!pedidoLiberavel(order)) return bloquear();
+ liberarPedidoAbandonado(order).then(ok => ok ? next() : bloquear()).catch(bloquear);
 }
 export default router;
