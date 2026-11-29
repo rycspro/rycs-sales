@@ -34,8 +34,8 @@ const OPC_PAISES = PAISES.map((p) => ({ value: p.code, label: p.nome }));
 const NOME_PAIS = Object.fromEntries(PAISES.map((p) => [p.code, p.nome]));
 const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code || "seu país";
 
-const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Como comprovar o trabalho realizado", "Quem vai trabalhar?", "Ações", "Gestão e validação", "Pagamentos", "Tudo certo?"];
-const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Qualificação", "Comprovação", "Profissionais", "Ações", "Gestão", "Pagamentos", "Revisão"];
+const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Como comprovar o trabalho realizado", "Quem vai trabalhar?", "Gestão e validação", "Pagamentos", "Tudo certo?"];
+const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Qualificação", "Comprovação", "Profissionais", "Gestão", "Pagamentos", "Revisão"];
 
 const ICONES_OBJETIVO_UI = {
   encontrar_clientes: Search, qualificar: Filter, agendar_reunioes: CalendarCheck,
@@ -3242,59 +3242,13 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(5)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(7)}>Ações <ArrowRight size={14} /></button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(7)}>Gestão e validação <ArrowRight size={14} /></button>
           </div>
         </>
       )}
 
-      {/* ═══════════════════════ PASSO 7: AÇÕES & REMUNERAÇÃO ═══════════════════════ */}
-      {passo === 7 && campanha && (
-        <>
-          <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Ações e pagamentos</h2>
-          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>
-            {campanha.estruturaComercial === "operacao" ? "Configure as atividades, valores e aprovações para cada função da operação." : "Escolha o que o profissional faz e quanto ganha por cada resultado."}
-          </p>
-
-
-          {/* Remuneração por origem do lead */}
-          {campanha.origemLeads === "mista" && (
-            <div className="vx-card" style={{ padding: 18, marginTop: 14 }}>
-              <div style={{ marginBottom: 12 }}>
-                <b style={{ color: "var(--brand)" }}><HandCoins size={15} style={{ marginRight: 6, verticalAlign: -2 }} />Remuneração por origem do lead</b><Tag obrigatorio={false} />
-                <div className="vx-mut" style={{ fontSize: 11.5 }}>Leads da empresa e leads encontrados pelo profissional podem ter valores diferentes.</div>
-              </div>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, marginBottom: 12 }}>
-                <input type="checkbox" checked={!!(campanha.remuneracaoPorOrigem || {}).diferenciarPorOrigem}
-                  onChange={(e) => set("remuneracaoPorOrigem", { ...(campanha.remuneracaoPorOrigem || {}), diferenciarPorOrigem: e.target.checked })} />
-                <span>Diferenciar valores por origem</span>
-              </label>
-              {(campanha.remuneracaoPorOrigem || {}).diferenciarPorOrigem && (
-                <div className="vx-grid vx-g2">
-                  <label><div className="vx-label">Multiplicador — Lead da empresa</div>
-                    <input className="vx-input" type="number" step="0.1" min="0" value={(campanha.remuneracaoPorOrigem || {}).fatorEmpresa || 1}
-                      onChange={(e) => set("remuneracaoPorOrigem", { ...(campanha.remuneracaoPorOrigem || {}), diferenciarPorOrigem: true, fatorEmpresa: Number(e.target.value) || 1 })} />
-                    <div className="vx-mut" style={{ fontSize: 11 }}>Valor padrão: 1x</div>
-                  </label>
-                  <label><div className="vx-label">Multiplicador — Lead do profissional</div>
-                    <input className="vx-input" type="number" step="0.1" min="0" value={(campanha.remuneracaoPorOrigem || {}).fatorProfissional || 1.5}
-                      onChange={(e) => set("remuneracaoPorOrigem", { ...(campanha.remuneracaoPorOrigem || {}), diferenciarPorOrigem: true, fatorProfissional: Number(e.target.value) || 1.5 })} />
-                    <div className="vx-mut" style={{ fontSize: 11 }}>Valor padrão: 1.5x (paga mais porque o profissional encontrou)</div>
-                  </label>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(6)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(8)}>Gestão e validação <ArrowRight size={14} /></button>
-          </div>
-        </>
-      )}
-
-
-      {/* ═══════════════════════ PASSO 8: GESTÃO E VALIDAÇÃO ═══════════════════════ */}
-      {passo === 8 && campanha && (() => {
+      {/* ═══════════════════════ PASSO 7: GESTÃO E VALIDAÇÃO ═══════════════════════ */}
+      {passo === 7 && campanha && (() => {
         const gestaoModo = campanha.gestaoOperacionalModo || "automatico";
         const produtosSelecionados = campanha.produtosCampanha || [];
         return (
@@ -3443,15 +3397,15 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             </div>
 
             <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-              <button className="vx-btn" onClick={() => setPasso(7)}><ArrowLeft size={14} /> Voltar</button>
-              <button className="vx-btn vx-btn-primary" onClick={() => setPasso(9)}>Pagamentos <ArrowRight size={14} /></button>
+              <button className="vx-btn" onClick={() => setPasso(6)}><ArrowLeft size={14} /> Voltar</button>
+              <button className="vx-btn vx-btn-primary" onClick={() => setPasso(8)}>Pagamentos <ArrowRight size={14} /></button>
             </div>
           </>
         );
       })()}
 
-      {/* ═══════════════════════ PASSO 9: PAGAMENTOS ═══════════════════════ */}
-      {passo === 9 && campanha && (() => {
+      {/* ═══════════════════════ PASSO 8: PAGAMENTOS ═══════════════════════ */}
+      {passo === 8 && campanha && (() => {
         const orcamentoAtual = Number(campanha.orcamento) || 0;
         const precisaAdicionar = orcamentoAtual > disponivel ? orcamentoAtual - disponivel : 0;
         const entradasProj = entradaDaCampanha(campanha, emp);
@@ -3860,15 +3814,15 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </div>
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(8)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(10)}>Revisar tudo <ArrowRight size={14} /></button>
+            <button className="vx-btn" onClick={() => setPasso(7)}><ArrowLeft size={14} /> Voltar</button>
+            <button className="vx-btn vx-btn-primary" onClick={() => setPasso(9)}>Revisar tudo <ArrowRight size={14} /></button>
           </div>
         </>
         );
       })()}
 
-      {/* ═══════════════════════ PASSO 10: REVISÃO ═══════════════════════ */}
-      {passo === 10 && campanha && (
+      {/* ═══════════════════════ PASSO 9: REVISÃO ═══════════════════════ */}
+      {passo === 9 && campanha && (
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Tudo certo?</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>
