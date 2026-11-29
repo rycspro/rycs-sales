@@ -2509,7 +2509,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       {passo === 4 && campanha && (
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Qualificação de leads</h2>
-          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina os critérios que determinam se um lead está qualificado para avançar na campanha.</p>
+          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina o que o cliente deve ter/ser para ser qualificado/comprador.</p>
           <ConfigQualificacao campanha={campanha} set={set} rascunhoId={rascunhoId} ocultarInteligencia />
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(3)}><ArrowLeft size={14} /> Voltar</button>
@@ -2532,11 +2532,11 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       {/* ═══════════════════════ PASSO 6: PERFIL PROFISSIONAL ═══════════════════════ */}
       {passo === 6 && campanha && (
         <>
-          <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Sobre os profissionais</h2>
+          <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Definições dos Profissionais que vão trabalhar nessa ação</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina o perfil, as responsabilidades e a rotina comercial de cada profissional.</p>
 
           {campanha.estruturaComercial === "operacao" ? (<>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Profissionais que vão trabalhar <Tag obrigatorio={true} /></h2>
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Qual função/cargo você considera ideal para essa ação</h2>
             <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Selecione todas as funções que a equipe precisa. Cada uma vira uma campanha ligada às outras.</p>
             <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
