@@ -27,6 +27,8 @@ db.exec(`
  id TEXT NOT NULL, event TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pendente',
  tentativas INTEGER NOT NULL DEFAULT 0, retryAt INTEGER NOT NULL DEFAULT 0, erro TEXT, criadoEm INTEGER NOT NULL, PRIMARY KEY(id,event));
 `);
+// Coluna aditiva (bancos em uso): marca a recorrência já encerrada na Mundpay após estorno/chargeback.
+if (!db.prepare('PRAGMA table_info(mundpay_orders)').all().some(c => c.name === 'recorrenciaCancelada')) db.exec('ALTER TABLE mundpay_orders ADD COLUMN recorrenciaCancelada INTEGER NOT NULL DEFAULT 0');
 const intervalos = { MENSAL: 'monthly', SEMESTRAL: 'semiannual', ANUAL: 'yearly', mensal: 'monthly', anual: 'yearly' };
 const erro = (message, status = 400) => Object.assign(new Error(message), { status });
 const segredoDisponivel = () => !!(process.env.META_TOKEN_KEY || process.env.JWT_SECRET);
@@ -74,7 +76,7 @@ export async function mundpay(path, { method = 'GET', body } = {}) {
  try { r = await fetchImpl(`https://v2.mundpay.com/api/v1/public${path}`, { method, headers: { 'X-API-Key': c.apiKey, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(7000), redirect: 'error' }); }
  catch { throw erro('Mundpay indisponível. O pedido será mantido para conciliação; não tente outro gateway.', 502); }
  const json = r.status === 204 ? {} : await r.json().catch(() => ({}));
- if (!r.ok) throw Object.assign(erro('A Mundpay recusou a operação. Confira credenciais e produto no painel Mundpay.', r.status === 422 ? 400 : 502), { rejeitado: [400,401,403,422].includes(r.status) });
+ if (!r.ok) throw Object.assign(erro('A Mundpay recusou a operação. Confira credenciais e produto no painel Mundpay.', r.status === 422 ? 400 : 502), { rejeitado: [400,401,403,422].includes(r.status), statusRemoto: r.status, codigo: json.code });
  return json.data;
 }
 export function tokenValido(value) {
@@ -209,7 +211,7 @@ function aplicarPagamento(order, remote, payload) {
  const anterior = db.prepare('SELECT * FROM mundpay_payments WHERE id=?').get(id);
  if (order.kind === 'curso' && order.anchorId && order.anchorId !== id) throw erro('Oferta avulsa já utilizada.');
  if (anterior && anterior.orderId !== order.id) throw erro('Pagamento já vinculado a outro pedido.');
- if (terminal(anterior?.status) && !terminal(status)) return;
+ if (terminal(anterior?.status) && (!terminal(status) || anterior.status === status)) return;
  if (anterior?.status === 'paid' && !terminal(status)) return;
  const net = Number(payload.net_amount);
  const netAmount = payload.net_amount != null && Number.isSafeInteger(net) && net >= 0 && net <= order.amount ? net : null;
@@ -279,7 +281,7 @@ export async function processarEvento(payload) {
    }
    if (['canceled','expired','suspended','past_due'].includes(subscription.status)) {
     revogar(order,subscription.status);
-    if (order.kind === 'profissional') db.prepare("UPDATE assinaturas_profissional SET status=?,atualizadoEm=? WHERE id=?").run(['canceled','expired'].includes(subscription.status) ? 'cancelada' : 'atrasada',agora(),order.id);
+    if (order.kind === 'profissional') db.prepare("UPDATE assinaturas_profissional SET status=?,atualizadoEm=? WHERE id=? AND status NOT IN ('reembolsada','expirada')").run(['canceled','expired'].includes(subscription.status) ? 'cancelada' : 'atrasada',agora(),order.id);
     db.prepare('UPDATE mundpay_orders SET status=?,atualizadoEm=? WHERE id=?').run(subscription.status,agora(),order.id);
    }
   }
@@ -290,7 +292,17 @@ export async function processarEvento(payload) {
   await mundpay(`/products/${order.productUuid}/checkouts/${encodeURIComponent(order.checkoutId)}`, {method:'PUT',body:{offer_id:order.offerId,is_active:false}});
   db.prepare('UPDATE mundpay_orders SET checkoutClosed=1 WHERE id=?').run(order.id);
  }
+ await cancelarRecorrenciaEstornada(order.id);
  return result;
+}
+// Estorno/chargeback do ciclo vigente encerra a assinatura na hora: o reembolso da
+// Mundpay não cancela a recorrência e o cliente seria cobrado no ciclo seguinte.
+async function cancelarRecorrenciaEstornada(orderId) {
+ const o = db.prepare('SELECT * FROM mundpay_orders WHERE id=?').get(orderId);
+ if (!o || o.kind === 'curso' || !o.subscriptionId || o.recorrenciaCancelada || !terminal(o.status)) return;
+ try { await mundpay(`/subscriptions/${encodeURIComponent(o.subscriptionId)}?mode=immediate`, {method:'DELETE'}); }
+ catch (e) { if (!(e.statusRemoto === 409 && e.codigo === 'subscription_not_cancelable')) throw e; }
+ db.prepare('UPDATE mundpay_orders SET recorrenciaCancelada=1,atualizadoEm=? WHERE id=?').run(agora(),o.id);
 }
 let processando = false;
 export async function processarFila() {

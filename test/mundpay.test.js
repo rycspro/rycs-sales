@@ -11,12 +11,13 @@ const {default:db} = await import('../server/db.js');
 const {default:routes,mundpayPublico,protegerTrocaGateway} = await import('../server/routes/mundpay.js');
 const year = new Date().getUTCFullYear() + 1;
 const dates = { first: `${year}-01-01T12:00:00Z`, second: `${year}-02-01T12:00:00Z`, third: `${year}-03-01T12:00:00Z` };
-let seq=0, fail=false, failPost=false; const requests=[], externals=new Map(), subs=new Map();
+let seq=0, fail=false, failPost=false, onDelete=null; const requests=[], externals=new Map(), subs=new Map();
 mp.usarFetch(async (url,options) => {
  const path=new URL(url).pathname.replace('/api/v1/public','');
  const body=options.body?JSON.parse(options.body):null;
- requests.push({path,body,options});
+ requests.push({path,body,options,url});
  if(fail || (failPost && options.method==='POST')) throw new Error('timeout');
+ if(options.method==='DELETE' && onDelete) return onDelete(url);
  let data;
  if(path==='/payment-methods') data=[{type:'credit_card',countries:['GLOBAL']},{type:'pix',countries:['BR']}];
  else if(options.method==='POST' && /\/offers$/.test(path)) data={id:`offer-${++seq}`};
@@ -237,6 +238,44 @@ test('sem confirmação da Mundpay ou com pagamento registrado a trava continua'
  assert.equal(row(order.id).status,'pendente');
  db.prepare("INSERT INTO mundpay_payments (id,orderId,status,amount,currency,atualizadoEm) VALUES ('pay-abandoned',?,'awaiting_payment',?,?,?)").run(order.id,order.amount,order.currency,Date.now());
  assert.equal(await trocar(user),409);assert.equal(row(order.id).status,'pendente');
+});
+const cancelamentos=sid=>requests.filter(r=>r.options.method==='DELETE' && r.path===`/subscriptions/${sid}`);
+test('estorno do ciclo vigente cancela a recorrência na Mundpay uma única vez',async()=>{
+ const {order,user}=await checkout('refund-cancel');const event=paid(order);await mp.processarEvento(event);
+ const sid=event.subscription.public_id;
+ externals.get(event.id).status='refunded';await mp.processarEvento({...event,event_type:'order.refunded'});await mp.processarEvento({...event,event_type:'order.refunded'});
+ const chamadas=cancelamentos(sid);assert.equal(chamadas.length,1);
+ assert.equal(new URL(chamadas[0].url).searchParams.get('mode'),'immediate');assert.equal(chamadas[0].body,null);
+ assert.equal(row(order.id).recorrenciaCancelada,1);
+ subs.get(sid).status='canceled';await mp.processarEvento({...event,event_type:'subscription.canceled'});
+ assert.equal(row(order.id).status,'canceled');assert.equal(mp.pedidoAberto(user),undefined);
+ assert.ok([null,'free'].includes(db.prepare('SELECT assinatura FROM companies WHERE id=?').get(user.entityId).assinatura));
+});
+test('chargeback com assinatura já encerrada na Mundpay não trava a conciliação',async()=>{
+ const {order}=await checkout('chargeback-closed');const event=paid(order);await mp.processarEvento(event);
+ onDelete=async()=>({ok:false,status:409,json:async()=>({error:true,code:'subscription_not_cancelable'})});
+ externals.get(event.id).status='chargedback';await mp.processarEvento({...event,event_type:'order.chargeback'});onDelete=null;
+ assert.equal(row(order.id).status,'chargedback');assert.equal(row(order.id).recorrenciaCancelada,1);
+});
+test('falha ao cancelar é repetida sem duplicar revogação nem avisos',async()=>{
+ const user=vendedor('refund-retry');mp.salvarConfiguracao({...config,mercados:[market,{...market,kind:'profissional',product:'pro',amount:4790}]});
+ const r=await mp.criarCheckout(user,{...input,kind:'profissional',product:'pro'}),order=row(r.id),event=paid(order);await mp.processarEvento(event);
+ onDelete=async()=>({ok:false,status:500,json:async()=>({})});
+ externals.get(event.id).status='refunded';await assert.rejects(mp.processarEvento({...event,event_type:'order.refunded'}));onDelete=null;
+ assert.equal(row(order.id).recorrenciaCancelada,0);
+ const avisos=db.prepare('SELECT COUNT(*) n FROM notifications WHERE userId=?').get(user.id).n;
+ await mp.processarEvento({...event,event_type:'order.refunded'});
+ assert.equal(row(order.id).recorrenciaCancelada,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM notifications WHERE userId=?').get(user.id).n,avisos);
+ // O aviso de assinatura encerrada não troca "reembolsada" por "cancelada" (que manteria benefícios até pagoAte).
+ subs.get(event.subscription.public_id).status='canceled';await mp.processarEvento({...event,event_type:'subscription.canceled'});
+ assert.equal(db.prepare('SELECT status FROM assinaturas_profissional WHERE id=?').get(order.id).status,'reembolsada');
+ mp.salvarConfiguracao(config);
+});
+test('estorno de ciclo antigo com ciclo posterior pago não cancela a assinatura',async()=>{
+ const {order}=await checkout('old-refund-keeps');const first=paid(order);await mp.processarEvento(first);
+ const renewal=paid(order,'old-refund-keeps-2',{date:dates.second,next:dates.third});subs.get(renewal.subscription.public_id).signup_order.uuid=first.id;
+ await mp.processarEvento(renewal);externals.get(first.id).status='refunded';await mp.processarEvento({...first,event_type:'order.refunded'});
+ assert.equal(row(order.id).status,'ativa');assert.equal(cancelamentos(first.subscription.public_id).length,0);
 });
 test('HTTP: configuração restrita ao admin e webhook exige path secreto',async(t)=>{
  const app=express();app.use(express.json());app.use('/api',mundpayPublico);app.use('/api',(req,_res,next)=>{req.user={id:'u-checkout',entityId:'checkout',role:req.headers['x-role']||'empresa'};next();},protegerTrocaGateway,routes);

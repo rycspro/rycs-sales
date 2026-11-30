@@ -32,7 +32,7 @@ router.post('/admin/mundpay/payments/:id/reembolsar',admin,executar(async (req,r
  const payment = db.prepare('SELECT * FROM mundpay_payments WHERE id=?').get(req.params.id);
  if (!payment || payment.status !== 'paid') return res.status(409).json({error:'Pagamento não disponível para reembolso.'});
  await mundpay(`/orders/${encodeURIComponent(payment.id)}/refund`,{method:'POST'});
- res.json({ok:true,message:'Reembolso integral solicitado. Aguarde confirmação pelo webhook.'});
+ res.json({ok:true,message:'Reembolso integral solicitado. Ao confirmar, o webhook retira o acesso e cancela a recorrência na Mundpay.'});
 }));
 router.get('/admin/mundpay/financeiro',admin,executar((_req,res) => {
  const pedidos = db.prepare('SELECT o.*,p.id paymentId,p.status paymentStatus,p.netAmount,p.method,p.country paymentCountry FROM mundpay_orders o LEFT JOIN mundpay_payments p ON p.orderId=o.id ORDER BY o.criadoEm DESC LIMIT 300').all();
