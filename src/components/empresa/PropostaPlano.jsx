@@ -25,6 +25,7 @@ export default function PropostaPlano({ token: tokenDaRota, aviso, aoConcluir })
   const [documento, setDocumento] = useState("");
   const [forma, setForma] = useState("PIX");
   const [cartao, setCartao] = useState(CARTAO_VAZIO);
+  const [parcelas, setParcelas] = useState(1);
   const [titular, setTitular] = useState(TITULAR_VAZIO);
   const [pagando, setPagando] = useState(false);
   const [pix, setPix] = useState(null);
@@ -39,7 +40,7 @@ export default function PropostaPlano({ token: tokenDaRota, aviso, aoConcluir })
   useEffect(() => {
     if (!token) return;
     api(`/proposta/${encodeURIComponent(token)}`).then((r) => {
-      if (r && !r.error) setForma(r.formasPagamento?.[0] || "PIX");
+      if (r && !r.error) { setForma(r.formasPagamento?.[0] || "PIX"); setParcelas(r.parcelasMax || 1); }
       setProposta(r && !r.error ? r : { error: r?.error || "Não foi possível abrir a proposta agora." });
     });
   }, [token]);
@@ -79,6 +80,7 @@ export default function PropostaPlano({ token: tokenDaRota, aviso, aoConcluir })
       formaPagamento: forma,
       documento: proposta?.precisaDocumento && !ehCartao ? documento : undefined,
       cartao: ehCartao ? cartao : undefined,
+      parcelas: ehCartao ? parcelas : undefined,
       titular: ehCartao ? titular : undefined,
     });
     setPagando(false);
@@ -247,6 +249,16 @@ export default function PropostaPlano({ token: tokenDaRota, aviso, aoConcluir })
 
       {ehCartao && (
         <div style={{ marginBottom: 12 }}>
+          {p.parcelasMax > 1 && (
+            <label style={{ display: "block", marginBottom: 10 }}>
+              <div className="vx-label">Parcelas</div>
+              <select className="vx-input" value={parcelas} onChange={(e) => setParcelas(Number(e.target.value))}>
+                {Array.from({ length: p.parcelasMax }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>{n === 1 ? `1x de ${money(p.valorFinal)} (à vista)` : `${n}x de ${money(p.valorFinal / n)} sem juros`}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <FormularioCartao cartao={cartao} setCartao={setCartao} titular={titular} setTitular={setTitular} />
         </div>
       )}

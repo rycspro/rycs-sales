@@ -1175,6 +1175,11 @@ db.exec(`
 // criadas antes desta coluna eram só Pix.
 adicionarColuna("propostas_plano", "formaPagamento", "TEXT DEFAULT 'PIX'");
 adicionarColuna("propostas_plano", "editadoEm", "INTEGER");
+// Até quantas vezes a proposta pode ser paga no cartão (1 = à vista).
+adicionarColuna("propostas_plano", "parcelas", "INTEGER DEFAULT 1");
+// Assinatura paga em cobrança parcelada: asaasId é o id do parcelamento
+// (/installments), não de uma assinatura recorrente (/subscriptions).
+adicionarColuna("subscriptions", "parcelas", "INTEGER DEFAULT 1");
 
 // Lista de contatos por campanha
 db.prepare(`

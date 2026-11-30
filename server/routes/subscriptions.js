@@ -3,10 +3,10 @@ import { Router } from "express";
 import { randomBytes, createHash } from "crypto";
 import db, { uid, agora } from "../db.js";
 import { notificar } from "./notifications.js";
-import { asaas, asaasAtivo, AsaasError, garantirCliente } from "../services/asaas.js";
+import { asaas, asaasAtivo, AsaasError, garantirCliente, rotaAsaasDaAssinatura, cobrancasDaAssinaturaAsaas } from "../services/asaas.js";
 import { cancelarAssinaturaStripe, encerrarCheckoutPendente } from "../services/stripe.js";
 import { acessoDaEmpresa, primeiraCobranca, primeiroDebitoPixAutomatico } from "../../shared/assinatura.js";
-import { PLANOS, ORDEM_PLANOS, planoDe, TAXA_ATIVACAO_PIX_AUTOMATICO, CICLOS, valorCobradoNoCiclo, normalizarCiclo, mesesDoCiclo, precoCheioNoCiclo, PROPOSTA_VALIDADE_DIAS, FORMAS_PROPOSTA, formasAceitasNaProposta } from "../../shared/planos.js";
+import { PLANOS, ORDEM_PLANOS, planoDe, TAXA_ATIVACAO_PIX_AUTOMATICO, CICLOS, valorCobradoNoCiclo, normalizarCiclo, mesesDoCiclo, precoCheioNoCiclo, PROPOSTA_VALIDADE_DIAS, FORMAS_PROPOSTA, formasAceitasNaProposta, normalizarParcelas } from "../../shared/planos.js";
 import { emailComprovantePagamento } from "../services/email.js";
 
 // Mapa do ciclo RYCS para o ciclo cobrado pelo Asaas, e rótulo em português.
@@ -465,6 +465,7 @@ function lerDadosProposta(b = {}) {
     companyId: String(b.companyId || "").trim() || null,
     dias: Math.max(1, Math.min(90, Number(b.validadeDias) || PROPOSTA_VALIDADE_DIAS)),
     formaPagamento: String(b.formaPagamento || "PIX").toUpperCase(),
+    parcelas: normalizarParcelas(b.parcelas),
   };
   if (!dados.cliente) return { erro: [400, "Informe o nome do cliente."] };
   if (!PLANOS_BASE_PROPOSTA.includes(dados.planoBase)) return { erro: [400, "Escolha o plano-base da proposta."] };
@@ -472,6 +473,8 @@ function lerDadosProposta(b = {}) {
     return { erro: [400, `O valor da proposta precisa ser de pelo menos R$ ${MINIMO_PROPOSTA},00.`] };
   if (!dados.condicoes) return { erro: [400, "Escreva as condições da proposta."] };
   if (!FORMAS_PROPOSTA[dados.formaPagamento]) return { erro: [400, "Escolha a forma de pagamento: Pix, cartão ou as duas."] };
+  // Parcelar só existe no cartão.
+  if (dados.formaPagamento === "PIX") dados.parcelas = 1;
   if (dados.companyId && !db.prepare("SELECT 1 FROM companies WHERE id = ?").get(dados.companyId))
     return { erro: [404, "Empresa não encontrada."] };
   dados.valorOriginal = precoCheioNoCiclo(dados.planoBase, dados.ciclo);
@@ -485,7 +488,7 @@ async function cancelarCobrancasDaProposta(propostaId) {
   const pendentes = db.prepare("SELECT * FROM subscriptions WHERE propostaId = ? AND status = 'pendente'").all(propostaId);
   for (const sub of pendentes) {
     if (sub.asaasId && asaasAtivo()) {
-      try { await asaas(`/subscriptions/${sub.asaasId}`, { method: "DELETE" }); }
+      try { await asaas(rotaAsaasDaAssinatura(sub), { method: "DELETE" }); }
       catch (e) { if (e.status !== 404) return false; }
     }
   }
@@ -504,16 +507,16 @@ router.post("/admin/propostas", (req, res) => {
   const expiraEm = criadoEm + d.dias * 86400000;
 
   db.prepare(`INSERT INTO propostas_plano
-    (id, tokenHash, cliente, companyId, planoBase, ciclo, valorOriginal, valorFinal, nicho, territorio, condicoes, formaPagamento, status, criadoPor, criadoEm, expiraEm)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aberta', ?, ?, ?)`)
-    .run(id, hashDoToken(token), d.cliente, d.companyId, d.planoBase, d.ciclo, d.valorOriginal, d.valorFinal, d.nicho, d.territorio, d.condicoes, d.formaPagamento, req.user.id, criadoEm, expiraEm);
+    (id, tokenHash, cliente, companyId, planoBase, ciclo, valorOriginal, valorFinal, nicho, territorio, condicoes, formaPagamento, parcelas, status, criadoPor, criadoEm, expiraEm)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aberta', ?, ?, ?)`)
+    .run(id, hashDoToken(token), d.cliente, d.companyId, d.planoBase, d.ciclo, d.valorOriginal, d.valorFinal, d.nicho, d.territorio, d.condicoes, d.formaPagamento, d.parcelas, req.user.id, criadoEm, expiraEm);
 
   console.log(`[proposta] criada por ${req.user.id} — ${d.cliente}, ${d.planoBase} ${d.ciclo}, R$ ${d.valorFinal}`);
 
   const base = String(process.env.FRONTEND_URL || "").replace(/\/$/, "");
   res.status(201).json({
     id, cliente: d.cliente, planoBase: d.planoBase, ciclo: d.ciclo, valorOriginal: d.valorOriginal,
-    valorFinal: d.valorFinal, formaPagamento: d.formaPagamento, expiraEm,
+    valorFinal: d.valorFinal, formaPagamento: d.formaPagamento, parcelas: d.parcelas, expiraEm,
     // Mostrado uma vez só, como o convite de trial.
     url: `${base}/proposta/${token}`,
     aviso: "Copie agora: este link não pode ser exibido de novo.",
@@ -536,16 +539,16 @@ router.put("/admin/propostas/:id", async (req, res) => {
   if (erro) return res.status(erro[0]).json({ error: erro[1] });
 
   const mudouTermos = hashDaProposta(d) !== hashDaProposta(p) || (d.companyId || null) !== (p.companyId || null);
-  const mudouForma = d.formaPagamento !== (p.formaPagamento || "PIX");
+  const mudouForma = d.formaPagamento !== (p.formaPagamento || "PIX") || d.parcelas !== (p.parcelas || 1);
   if ((mudouTermos || mudouForma) && !(await cancelarCobrancasDaProposta(p.id)))
     return res.status(502).json({ error: "Não foi possível cancelar a cobrança já gerada. Tente de novo." });
 
   const t = agora();
   db.prepare(`UPDATE propostas_plano SET cliente = ?, companyId = ?, planoBase = ?, ciclo = ?, valorOriginal = ?, valorFinal = ?,
-      nicho = ?, territorio = ?, condicoes = ?, formaPagamento = ?, expiraEm = ?, editadoEm = ?
+      nicho = ?, territorio = ?, condicoes = ?, formaPagamento = ?, parcelas = ?, expiraEm = ?, editadoEm = ?
     WHERE id = ?`)
     .run(d.cliente, d.companyId, d.planoBase, d.ciclo, d.valorOriginal, d.valorFinal, d.nicho, d.territorio, d.condicoes,
-      d.formaPagamento, t + d.dias * 86400000, t, p.id);
+      d.formaPagamento, d.parcelas, t + d.dias * 86400000, t, p.id);
   const aceiteReiniciado = mudouTermos && !!p.aceitoEm;
   if (mudouTermos) db.prepare("UPDATE propostas_plano SET aceitoEm = NULL, aceitoPor = NULL, aceiteHash = NULL WHERE id = ?").run(p.id);
 
@@ -560,7 +563,7 @@ router.get("/admin/propostas", (req, res) => {
     empresa: p.companyId ? db.prepare("SELECT nome FROM companies WHERE id = ?").get(p.companyId)?.nome || null : null,
     planoBase: p.planoBase, planoNome: planoDe(p.planoBase).nome, ciclo: p.ciclo,
     valorOriginal: p.valorOriginal, valorFinal: p.valorFinal,
-    nicho: p.nicho, territorio: p.territorio, condicoes: p.condicoes, formaPagamento: p.formaPagamento || "PIX",
+    nicho: p.nicho, territorio: p.territorio, condicoes: p.condicoes, formaPagamento: p.formaPagamento || "PIX", parcelas: p.parcelas || 1,
     criadoEm: p.criadoEm, expiraEm: p.expiraEm, aceitoEm: p.aceitoEm, editadoEm: p.editadoEm || null,
     estado: estadoDaProposta(p),
   }));
@@ -598,6 +601,7 @@ router.get("/proposta/:token", (req, res) => {
     desconto: Math.max(0, arred2(p.valorOriginal - p.valorFinal)),
     nicho: p.nicho, territorio: p.territorio, condicoes: p.condicoes,
     formasPagamento: formasAceitasNaProposta(p.formaPagamento),
+    parcelasMax: formasAceitasNaProposta(p.formaPagamento).includes("CREDIT_CARD") ? (p.parcelas || 1) : 1,
     expiraEm: p.expiraEm, aceitoEm: p.aceitoEm, estado: uso.estado,
     // Sem CPF/CNPJ não há cliente no gateway: a tela pede ali mesmo.
     precisaDocumento: !db.prepare("SELECT documento FROM companies WHERE id = ?").get(req.user.entityId)?.documento,
@@ -650,8 +654,7 @@ router.get("/subscription", async (req, res) => {
   // pagamento, ativa agora (cobre webhook atrasado ou perdido).
   if (atual && ["pendente", "inadimplente"].includes(atual.status) && atual.asaasId && asaasAtivo()) {
     try {
-      const lista = await asaas(`/payments?subscription=${encodeURIComponent(atual.asaasId)}&limit=10`);
-      const pgtos = lista?.data || [];
+      const pgtos = await cobrancasDaAssinaturaAsaas(atual, 10);
       const confirmado = pgtos.find((p) => ["RECEIVED", "CONFIRMED"].includes(p.status));
       console.log(`[subscription] auto-ativar check: sub=${atual.id} status=${atual.status} asaasId=${atual.asaasId} pagamentos=${pgtos.length} confirmado=${!!confirmado}`);
       if (confirmado) {
@@ -688,6 +691,7 @@ router.post("/subscription", async (req, res) => {
   // Proposta Enterprise: plano, ciclo e valor vêm da proposta, nunca do corpo
   // da requisição. Sem o aceite explícito das condições, não há cobrança.
   let proposta = null;
+  let parcelasProposta = 1;
   if (req.body?.proposta) {
     const uso = propostaUtilizavel(String(req.body.proposta), entityId);
     if (!uso.ok) return res.status(uso.status).json({ error: uso.error });
@@ -697,6 +701,8 @@ router.post("/subscription", async (req, res) => {
     if (!formasAceitasNaProposta(uso.proposta.formaPagamento).includes(formaSolicitada))
       return res.status(400).json({ error: `Esta proposta é paga com ${FORMAS_PROPOSTA[uso.proposta.formaPagamento] || "Pix"}.` });
     proposta = uso.proposta;
+    // Parcelado: a empresa escolhe até o máximo que a RYCS liberou na proposta.
+    if (formaSolicitada === "CREDIT_CARD") parcelasProposta = normalizarParcelas(req.body?.parcelas, proposta.parcelas || 1);
     // Aceitar prende a proposta a esta empresa. A condição no WHERE faz isso
     // valer mesmo com duas empresas abrindo o mesmo link ao mesmo tempo.
     const marca = db.prepare(`UPDATE propostas_plano
@@ -808,7 +814,7 @@ router.post("/subscription", async (req, res) => {
     // Checkout em dólar aberto antes: o link do Stripe deixa de valer.
     if (pendente.gateway === "stripe") await encerrarCheckoutPendente(pendente);
     if (pendente.asaasId && asaasAtivo()) {
-      try { await asaas(`/subscriptions/${pendente.asaasId}`, { method: "DELETE" }); }
+      try { await asaas(rotaAsaasDaAssinatura(pendente), { method: "DELETE" }); }
       catch (e) {
         console.warn("[asaas] cancelamento do checkout anterior:", e.status ?? 0);
         if (credito && e.status !== 404)
@@ -869,6 +875,8 @@ router.post("/subscription", async (req, res) => {
     // Com trial, a primeira cobrança cai no fim dele. Sem trial, cobra na hora.
     const dadosTentativa = tentativaCredito ? JSON.parse(tentativaCredito.dados) : null;
     if (dadosTentativa) ({ voucher, calculo } = dadosTentativa);
+    // Retomada de tentativa: vale o parcelamento da primeira chamada.
+    const parcelas = dadosTentativa ? (dadosTentativa.parcelas || 1) : parcelasProposta;
     // Proposta é paga adiantado: sem período gratuito.
     const trialDias = proposta ? 0 : dadosTentativa?.trialDias ?? (PLANOS[chave]?.trial === false
       ? 0
@@ -966,18 +974,34 @@ router.post("/subscription", async (req, res) => {
     try {
       if (tentativaCredito) {
         const filtros = new URLSearchParams({ customer: customerId, externalReference: corpo.externalReference });
-        const lista = await asaas(`/subscriptions?${filtros}`);
-        const resultados = lista?.data || [];
+        const lista = await asaas(`${parcelas > 1 ? "/payments" : "/subscriptions"}?${filtros}`);
+        // Parcelado: cada parcela é uma cobrança; o que identifica é o parcelamento.
+        const resultados = parcelas > 1
+          ? [...new Set((lista?.data || []).map((c) => c.installment).filter(Boolean))].map((id) => ({ id }))
+          : lista?.data || [];
         if (resultados.length !== 1 || !resultados[0].id)
           return res.status(409).json({ error: "A contratação anterior ainda não pôde ser conciliada. Consulte o suporte antes de tentar outro pagamento." });
         cobranca = resultados[0];
       } else {
         if (credito) db.prepare("INSERT INTO credit_subscription_attempts (companyId, id, customerId, plano, ciclo, dados, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)")
           .run(entityId, subId, customerId, chave, ciclo,
-            JSON.stringify({ voucher: voucher ? { id: voucher.id } : null, calculo, trialDias, vencimento: vencimento.getTime() }), agora());
-        cobranca = await asaas("/subscriptions", {
-          method: "POST", body: corpo, timeoutMs: credito ? 60_000 : undefined,
-        });
+            JSON.stringify({ voucher: voucher ? { id: voucher.id } : null, calculo, trialDias, vencimento: vencimento.getTime(), parcelas }), agora());
+        if (parcelas > 1) {
+          // Assinatura recorrente no Asaas não parcela: a proposta parcelada
+          // vira uma cobrança parcelada do valor do ciclo, cobrada no cartão.
+          const { value, nextDueDate, cycle, ...resto } = corpo;
+          const primeira = await asaas("/payments", {
+            method: "POST", timeoutMs: 60_000,
+            body: { ...resto, dueDate: nextDueDate, installmentCount: parcelas, totalValue: value,
+              description: `${corpo.description.replace(/ — assinatura .*/, "")} — ${CICLO_LABEL[ciclo] || "mensal"} em ${parcelas}x no cartão` },
+          });
+          if (!primeira?.installment) throw new Error("Asaas retornou um parcelamento sem identificador");
+          cobranca = { id: primeira.installment, invoiceUrl: primeira.invoiceUrl, creditCard: primeira.creditCard };
+        } else {
+          cobranca = await asaas("/subscriptions", {
+            method: "POST", body: corpo, timeoutMs: credito ? 60_000 : undefined,
+          });
+        }
         if (!cobranca?.id) throw new Error("Asaas retornou uma assinatura sem identificador");
       }
     } catch (err) {
@@ -1001,8 +1025,7 @@ router.post("/subscription", async (req, res) => {
     // Busca sempre o pagamento da assinatura: para Pix pegamos o QR, para cartão
     // precisamos do creditCardToken (que vem no pagamento, não na subscription).
     try {
-      const lista = await asaas(`/payments?subscription=${encodeURIComponent(cobranca.id)}&limit=1`);
-      pagamento = lista?.data?.[0] || null;
+      pagamento = (await cobrancasDaAssinaturaAsaas({ asaasId: cobranca.id, parcelas }, 1))[0] || null;
       if (!credito && pagamento?.id) pix = await asaas(`/payments/${pagamento.id}/pixQrCode`);
     } catch (e) {
       console.warn("[asaas] QR da assinatura:", e.message);
@@ -1020,10 +1043,10 @@ router.post("/subscription", async (req, res) => {
       ...(pagamento?.creditCard || {}),
     };
 
-    db.transaction(()=>{db.prepare(`INSERT INTO subscriptions (id, companyId, plano, status, asaasId, valor, valorOriginal, desconto, voucherId, paymentId, invoiceUrl, criadoEm, trialFim, trialDias, formaPagamento, cartaoFinal, cartaoBandeira, proximaCobranca, ciclo, atualizadoEm, propostaId)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    db.transaction(()=>{db.prepare(`INSERT INTO subscriptions (id, companyId, plano, status, asaasId, valor, valorOriginal, desconto, voucherId, paymentId, invoiceUrl, criadoEm, trialFim, trialDias, formaPagamento, cartaoFinal, cartaoBandeira, proximaCobranca, ciclo, atualizadoEm, propostaId, parcelas)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(subId, entityId, chave, statusInicial, cobranca.id, calculo.valorFinal, calculo.valorOriginal, calculo.desconto, voucher?.id||null, pagamento?.id||null, pagamento?.invoiceUrl||cobranca.invoiceUrl||null, agora(),
-           trialFim, trialDias, forma, cartaoInfo.creditCardNumber || "", cartaoInfo.creditCardBrand || "", vencimento.getTime(), ciclo, agora(), proposta?.id || null);
+           trialFim, trialDias, forma, cartaoInfo.creditCardNumber || "", cartaoInfo.creditCardBrand || "", vencimento.getTime(), ciclo, agora(), proposta?.id || null, parcelas);
       // Trial já vale como plano corrente na empresa: é o que libera as telas.
       if (trialDias > 0) db.prepare("UPDATE companies SET assinatura = ? WHERE id = ?").run(chave, entityId);
       if(voucher)db.prepare(`INSERT INTO voucher_redemptions (id,voucherId,companyId,subscriptionId,valorOriginal,desconto,valorFinal,status,criadoEm) VALUES (?,?,?,?,?,?,?,'reservado',?)`).run(uid(),voucher.id,entityId,subId,calculo.valorOriginal,calculo.desconto,calculo.valorFinal,agora());
@@ -1049,8 +1072,7 @@ router.post("/subscription", async (req, res) => {
     let jaPago = false;
     if (credito && statusInicial === "pendente") {
       try {
-        const lista = await asaas(`/payments?subscription=${encodeURIComponent(cobranca.id)}&limit=5`);
-        const pgtos = lista?.data || [];
+        const pgtos = await cobrancasDaAssinaturaAsaas({ asaasId: cobranca.id, parcelas }, 5);
         const confirmado = pgtos.find((p) => ["RECEIVED", "CONFIRMED"].includes(p.status));
         if (confirmado) {
           ativarAssinatura(cobranca.id);
@@ -1070,6 +1092,7 @@ router.post("/subscription", async (req, res) => {
       status: jaPago ? "ativa" : statusInicial,
       jaPago,
       formaPagamento: forma,
+      parcelas,
       trialDias,
       trialFim,
       primeiraCobranca: vencimento.getTime(),
@@ -1257,7 +1280,7 @@ router.delete("/subscription", async (req, res) => {
   }
 
   if (atual.asaasId && asaasAtivo()) {
-    try { await asaas(`/subscriptions/${atual.asaasId}`, { method: "DELETE" }); }
+    try { await asaas(rotaAsaasDaAssinatura(atual), { method: "DELETE" }); }
     catch (e) { console.warn("[asaas] cancelamento:", e.message); }
   }
   // Pix Automático: sem cancelar a autorização, o banco da empresa continuaria
@@ -1369,8 +1392,9 @@ export function ativarAssinatura(asaasSubscriptionId, { gateway = "asaas" } = {}
   db.transaction(() => {
     // A próxima cobrança é um mês à frente. Guardada aqui para o painel do
     // admin mostrar sem precisar consultar o gateway a cada abertura de tela.
+    // Parcelado não renova sozinho: o plano vale até o fim do ciclo pago.
     const proxima = new Date();
-    proxima.setMonth(proxima.getMonth() + 1);
+    proxima.setMonth(proxima.getMonth() + ((sub.parcelas || 1) > 1 ? mesesDoCiclo(sub.ciclo) : 1));
     db.prepare("UPDATE subscriptions SET status = 'ativa', inicio = COALESCE(inicio, ?), proximaCobranca = ?, falhaMotivo = NULL, atualizadoEm = ? WHERE id = ?")
       .run(agora(), proxima.getTime(), agora(), sub.id);
     db.prepare("UPDATE companies SET assinatura = ? WHERE id = ?").run(sub.plano, sub.companyId);

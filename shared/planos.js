@@ -179,6 +179,11 @@ export const FORMAS_PROPOSTA = {
   CREDIT_CARD: "Cartão de crédito",
   AMBOS: "Pix ou cartão (a empresa escolhe)",
 };
+// Cartão parcelado na proposta: a RYCS define até quantas vezes (1 = à vista).
+// Assinatura recorrente no Asaas não parcela; parcelado vira cobrança parcelada.
+export const PARCELAS_MAX_PROPOSTA = 12;
+export const normalizarParcelas = (n, max = PARCELAS_MAX_PROPOSTA) =>
+  Math.max(1, Math.min(max, Math.floor(Number(n)) || 1));
 export const formasAceitasNaProposta = (forma) =>
   forma === "AMBOS" ? ["PIX", "CREDIT_CARD"] : [FORMAS_PROPOSTA[forma] ? forma : "PIX"];
 

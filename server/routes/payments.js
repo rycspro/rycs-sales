@@ -526,8 +526,8 @@ router.post("/payments/webhook", (req, res) => {
     if (payment?.externalReference && String(payment.externalReference).startsWith("destaque:")) {
       const [, companyId] = String(payment.externalReference).split(":");
       db.prepare("UPDATE companies SET destaque = 0 WHERE id = ?").run(companyId);
-    } else if (payment?.subscription) {
-      marcarInadimplencia(payment.subscription, `${event}${payment?.status ? ` (${payment.status})` : ""}`);
+    } else if (payment?.subscription || payment?.installment) {
+      marcarInadimplencia(payment.subscription || payment.installment, `${event}${payment?.status ? ` (${payment.status})` : ""}`);
     }
     // Cobrança devolvida não gera comissão de parceria.
     if ((event === "PAYMENT_REFUNDED" || event === "PAYMENT_CHARGEBACK_REQUESTED") && payment?.id) {
@@ -588,6 +588,16 @@ function creditarDeposito(payment) {
       }
     }
     return;
+  }
+
+  // Proposta parcelada no cartão: as parcelas são do plano, não caixa.
+  if (payment.installment) {
+    const subParcelada = db.prepare("SELECT * FROM subscriptions WHERE asaasId = ?").get(payment.installment);
+    if (subParcelada) {
+      ativarAssinatura(payment.installment);
+      comissaoCanalDaCobranca(subParcelada, payment);
+      return;
+    }
   }
 
   // Cobrança de assinatura de plano não é aporte de caixa: ativa o plano e para aqui.

@@ -3,7 +3,7 @@ import db, { uid, agora } from "../db.js";
 import { PLANOS, CICLOS, ORDEM_PLANOS, normalizarCiclo, DESTAQUES } from "../../shared/planos.js";
 import { MOEDA_INTERNACIONAL, valorInternacionalNoCiclo } from "../../shared/precosInternacionais.js";
 import { trialDoOnboarding } from "../services/onboarding.js";
-import { asaas, asaasAtivo } from "../services/asaas.js";
+import { asaas, asaasAtivo, rotaAsaasDaAssinatura } from "../services/asaas.js";
 import {
   stripeAtivo, modoStripe, chavePublicaStripe, assinaturaValida, processarEvento, criarCheckoutAssinatura,
   encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe, criarCheckoutLP,
@@ -102,7 +102,7 @@ router.post("/subscription/stripe", soEmpresa, async (req, res) => {
     else if (p.asaasId || p.asaasAutorizacaoId) {
       if (!asaasAtivo()) return res.status(503).json({ error: "Não foi possível encerrar o checkout em reais aberto. Tente de novo em instantes." });
       try {
-        if (p.asaasId) await asaas(`/subscriptions/${p.asaasId}`, { method: "DELETE" });
+        if (p.asaasId) await asaas(rotaAsaasDaAssinatura(p), { method: "DELETE" });
         else await asaas(`/pix/automatic/authorizations/${p.asaasAutorizacaoId}`, { method: "DELETE" });
       } catch (e) {
         if (e.status !== 404) {

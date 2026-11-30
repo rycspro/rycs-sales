@@ -93,6 +93,19 @@ export async function asaas(caminho, { method = "GET", body, timeoutMs = 15_000 
 // Asaas não deve mandar nada. `notificationDisabled: true` no cliente desliga
 // todas essas notificações do Asaas. Best-effort: uma falha aqui não derruba o
 // fluxo de cobrança.
+// Assinatura de plano no Asaas: recorrente (/subscriptions) ou, quando a
+// proposta foi parcelada no cartão, cobrança parcelada (/installments).
+export const rotaAsaasDaAssinatura = (sub) =>
+  `${(sub?.parcelas || 1) > 1 ? "/installments" : "/subscriptions"}/${sub.asaasId}`;
+
+// Cobranças geradas por essa assinatura (as parcelas, no caso parcelado).
+export async function cobrancasDaAssinaturaAsaas(sub, limit = 10) {
+  const lista = (sub?.parcelas || 1) > 1
+    ? await asaas(`/installments/${encodeURIComponent(sub.asaasId)}/payments?limit=${limit}`)
+    : await asaas(`/payments?subscription=${encodeURIComponent(sub.asaasId)}&limit=${limit}`);
+  return lista?.data || [];
+}
+
 export async function desativarNotificacoesAsaas(customerId) {
   if (!customerId) return;
   try {
