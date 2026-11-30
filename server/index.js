@@ -376,6 +376,11 @@ if (isProd) {
       if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     },
   }));
+  // Páginas avulsas com URL limpa (sem trailing slash): /low → dist/low/index.html
+  app.get("/low", (req, res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.sendFile(join(__dirname, "../dist/low/index.html"));
+  });
   app.get("*", (req, res) => {
     if (req.path.startsWith("/assets/")) return res.status(404).end();
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
