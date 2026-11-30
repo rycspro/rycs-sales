@@ -289,20 +289,29 @@ ul, ol { list-style: none; }
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 4rem 1rem 4rem;
+  padding: 4rem 1rem 6rem;
   text-align: center;
 }
-@media (min-width: 640px) { .hero { padding-top: 6rem; } }
+@media (min-width: 640px) { .hero { padding-top: 6rem; padding-bottom: 8rem; } }
+.hero::after {
+  content: '';
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 10rem;
+  background: linear-gradient(to bottom, transparent, var(--background));
+  pointer-events: none;
+  z-index: 1;
+}
 .hero-orb {
   position: absolute;
-  top: -10rem;
+  top: -6rem;
   left: 50%;
   translate: -50%;
-  width: 42rem;
-  height: 42rem;
+  width: 50rem;
+  height: 50rem;
   border-radius: 9999px;
-  background: oklch(0.62 0.21 258 / 30%);
-  filter: blur(120px);
+  background: oklch(0.62 0.21 258 / 28%);
+  filter: blur(130px);
   z-index: -1;
   animation: orb 14s ease-in-out infinite;
 }
@@ -926,7 +935,7 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
 <!-- ══════════════════════════════════════════════════════
      NOT A COURSE
 ═══════════════════════════════════════════════════════ -->
-<section style="padding:4rem 1rem;text-align:center;background:radial-gradient(ellipse 80% 60% at 50% 50%,oklch(0.32 0.18 15) 0%,oklch(0.14 0.05 15) 50%,oklch(0.08 0.01 260) 100%)">
+<section style="padding:4rem 1rem;text-align:center;background:#c0392b">
   <div class="container" style="max-width:52rem;margin-inline:auto">
     <h2 class="section-title reveal" style="font-size:clamp(1.75rem,4vw,3rem)">
       Não é um curso. É um <span class="font-serif" style="color:var(--brand-glow)">sistema de soluções práticas!</span>
