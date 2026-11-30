@@ -3,6 +3,7 @@ import { Router } from "express";
 import db from "../db.js";
 import { randomBytes } from "crypto";
 import { sendEmail } from "../services/email.js";
+import Anthropic from "@anthropic-ai/sdk";
 
 const router = Router();
 
@@ -156,7 +157,7 @@ function garantirTabelas() {
   `);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_clh_closing ON closing_history(closingId)`);
 
-  // ── Tarefas do time interno ──
+  // ── Tarefas do time interno (simples — usadas em Meu Time) ──
   db.exec(`
     CREATE TABLE IF NOT EXISTS team_tasks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -177,6 +178,56 @@ function garantirTabelas() {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_tt_company ON team_tasks(companyId)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_tt_member ON team_tasks(memberId)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_tt_status ON team_tasks(status)`);
+
+  // ── Gestão de Tarefas completa ──
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gestao_tarefas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      companyId TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      instructions TEXT,
+      category TEXT,
+      tipo TEXT NOT NULL DEFAULT 'unica',
+      recorrencia TEXT,
+      quantidadeMeta INTEGER,
+      responsaveis TEXT NOT NULL DEFAULT '[]',
+      startDate INTEGER,
+      dueDate INTEGER,
+      estimatedHours REAL,
+      registeredHours REAL NOT NULL DEFAULT 0,
+      priority TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'pending',
+      validationType TEXT NOT NULL DEFAULT 'self',
+      checklist TEXT NOT NULL DEFAULT '[]',
+      criterios TEXT,
+      vinculo TEXT,
+      templateId INTEGER,
+      bonificacao REAL,
+      comentarios TEXT NOT NULL DEFAULT '[]',
+      evidencias TEXT NOT NULL DEFAULT '[]',
+      completedAt INTEGER,
+      returnedAt INTEGER,
+      returnedReason TEXT,
+      createdById TEXT,
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL
+    )
+  `);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_gt_company ON gestao_tarefas(companyId)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_gt_status ON gestao_tarefas(status)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_gt_due ON gestao_tarefas(dueDate)`);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gestao_tarefa_modelos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      companyId TEXT,
+      titulo TEXT NOT NULL,
+      dados TEXT NOT NULL DEFAULT '{}',
+      builtin INTEGER NOT NULL DEFAULT 0,
+      createdAt INTEGER NOT NULL
+    )
+  `);
 }
 
 try { garantirTabelas(); } catch (e) { console.error("[gestao-interna] erro ao criar tabelas:", e.message); }
@@ -808,6 +859,230 @@ router.delete("/gestao/team-tasks/:id", (req, res) => {
     const companyId = getCompanyId(req);
     db.prepare("DELETE FROM team_tasks WHERE id = ? AND companyId = ?").run(req.params.id, companyId);
     res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ══════════════════════════════════════════════════════
+//  GESTÃO DE TAREFAS
+// ══════════════════════════════════════════════════════
+
+router.get("/gestao/tarefas/stats", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const now = Date.now();
+    const rows = db.prepare(
+      "SELECT status, COUNT(*) as cnt FROM gestao_tarefas WHERE companyId = ? GROUP BY status"
+    ).all(companyId);
+    const get = (s) => rows.find((r) => r.status === s)?.cnt || 0;
+    const total = rows.reduce((s, r) => s + r.cnt, 0);
+    const atrasadas = db.prepare(
+      "SELECT COUNT(*) as cnt FROM gestao_tarefas WHERE companyId = ? AND dueDate < ? AND status NOT IN ('done','cancelled')"
+    ).get(companyId, now)?.cnt || 0;
+    res.json({
+      total,
+      pending: get("pending"),
+      in_progress: get("in_progress"),
+      awaiting_approval: get("awaiting_approval"),
+      done: get("done"),
+      atrasadas,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get("/gestao/tarefas", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { status, priority, category, memberId, search } = req.query;
+    let where = "companyId = ?";
+    const params = [companyId];
+    if (status) { where += " AND status = ?"; params.push(status); }
+    if (priority) { where += " AND priority = ?"; params.push(priority); }
+    if (category) { where += " AND category = ?"; params.push(category); }
+    if (memberId) { where += " AND EXISTS (SELECT 1 FROM json_each(responsaveis) WHERE value = ?)"; params.push(Number(memberId)); }
+    if (search) { where += " AND title LIKE ?"; params.push(`%${search}%`); }
+    const rows = db.prepare(
+      `SELECT * FROM gestao_tarefas WHERE ${where} ORDER BY dueDate ASC, createdAt DESC LIMIT 200`
+    ).all(...params);
+    res.json(rows.map((r) => ({
+      ...r,
+      responsaveis: tryParse(r.responsaveis, []),
+      checklist: tryParse(r.checklist, []),
+      recorrencia: tryParse(r.recorrencia, null),
+      vinculo: tryParse(r.vinculo, null),
+      comentarios: tryParse(r.comentarios, []),
+      evidencias: tryParse(r.evidencias, []),
+    })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Rascunho de tarefa gerado pela IA — só preenche o formulário; nada é salvo sem o gestor confirmar.
+const SCHEMA_TAREFA = {
+  type: "object", additionalProperties: false,
+  required: ["title", "description", "instructions", "category", "priority", "estimatedHours", "validationType", "checklist", "criterios"],
+  properties: {
+    title: { type: "string" },
+    description: { type: "string" },
+    instructions: { type: "string" },
+    category: { type: "string" },
+    priority: { type: "string", enum: ["low", "normal", "high", "urgent"] },
+    estimatedHours: { type: "number" },
+    validationType: { type: "string", enum: ["self", "manager", "evidence", "checklist"] },
+    checklist: { type: "array", items: { type: "string" } },
+    criterios: { type: "string" },
+  },
+};
+let clienteIA = null;
+router.post("/gestao/tarefas/ia", async (req, res) => {
+  try {
+    const prompt = String(req.body?.prompt || "").trim().slice(0, 2000);
+    if (!prompt) return res.status(400).json({ error: "Descreva a tarefa." });
+    if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: "IA indisponível no momento." });
+    clienteIA ||= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60000 });
+    const r = await clienteIA.beta.messages.create({
+      model: process.env.IA_TAREFAS_MODELO || "claude-sonnet-5-5", max_tokens: 4000,
+      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_TAREFA } },
+      system: "Você monta tarefas operacionais para colaboradores internos de uma empresa brasileira. Responda em português do Brasil. Título curto e objetivo. Instruções em passos práticos. Checklist com 3 a 8 itens verificáveis. estimatedHours realista. Use validationType \"manager\" quando houver entrega para o gestor conferir, \"evidence\" quando precisar de comprovante, \"checklist\" quando os itens bastarem e \"self\" para rotinas simples.",
+      messages: [{ role: "user", content: `<pedido>\n${prompt.replace(/<\/?pedido>/gi, "")}\n</pedido>` }],
+    });
+    if (["refusal", "max_tokens"].includes(r.stop_reason)) return res.status(502).json({ error: "A IA não conseguiu gerar a tarefa." });
+    const j = JSON.parse(r.content.find((b) => b.type === "text")?.text || "{}");
+    res.json({ tarefa: { ...j, checklist: (j.checklist || []).map((text) => ({ text, done: false })) } });
+  } catch (e) { res.status(500).json({ error: "Erro ao gerar com IA." }); }
+});
+
+router.get("/gestao/tarefas/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const r = db.prepare("SELECT * FROM gestao_tarefas WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
+    if (!r) return res.status(404).json({ error: "Tarefa não encontrada." });
+    res.json({
+      ...r,
+      responsaveis: tryParse(r.responsaveis, []),
+      checklist: tryParse(r.checklist, []),
+      recorrencia: tryParse(r.recorrencia, null),
+      vinculo: tryParse(r.vinculo, null),
+      comentarios: tryParse(r.comentarios, []),
+      evidencias: tryParse(r.evidencias, []),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+function tryParse(v, fallback) {
+  try { return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+}
+
+router.post("/gestao/tarefas", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const {
+      title, description, instructions, category, tipo, recorrencia,
+      quantidadeMeta, responsaveis, startDate, dueDate, estimatedHours,
+      priority, validationType, checklist, criterios, vinculo,
+      templateId, bonificacao,
+    } = req.body;
+    if (!title) return res.status(400).json({ error: "Título é obrigatório." });
+    const now = Date.now();
+    const result = db.prepare(`
+      INSERT INTO gestao_tarefas
+        (companyId,title,description,instructions,category,tipo,recorrencia,quantidadeMeta,
+         responsaveis,startDate,dueDate,estimatedHours,priority,validationType,checklist,
+         criterios,vinculo,templateId,bonificacao,createdById,createdAt,updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(
+      companyId, title, description || null, instructions || null,
+      category || null, tipo || "unica",
+      recorrencia ? JSON.stringify(recorrencia) : null,
+      quantidadeMeta || null,
+      JSON.stringify(responsaveis || []),
+      startDate || null, dueDate || null, estimatedHours || null,
+      priority || "normal", validationType || "self",
+      JSON.stringify(checklist || []),
+      criterios || null,
+      vinculo ? JSON.stringify(vinculo) : null,
+      templateId || null, bonificacao || null,
+      req.user?.id || "system", now, now,
+    );
+    res.json({ success: true, id: Number(result.lastInsertRowid) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.patch("/gestao/tarefas/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const jsonFields = new Set(["responsaveis", "checklist", "recorrencia", "vinculo", "comentarios", "evidencias"]);
+    const allowed = [
+      "title","description","instructions","category","tipo","recorrencia","quantidadeMeta",
+      "responsaveis","startDate","dueDate","estimatedHours","registeredHours","priority",
+      "status","validationType","checklist","criterios","vinculo","bonificacao",
+      "returnedReason","comentarios","evidencias",
+    ];
+    const sets = []; const params = [];
+    for (const f of allowed) {
+      if (req.body[f] !== undefined) {
+        sets.push(`${f} = ?`);
+        params.push(jsonFields.has(f) ? JSON.stringify(req.body[f]) : req.body[f]);
+      }
+    }
+    if (!sets.length) return res.json({ success: true });
+    const now = Date.now();
+    if (req.body.status === "done") { sets.push("completedAt = ?"); params.push(now); }
+    if (req.body.status === "awaiting_approval") { sets.push("returnedAt = ?"); params.push(null); }
+    sets.push("updatedAt = ?"); params.push(now);
+    params.push(req.params.id, companyId);
+    db.prepare(`UPDATE gestao_tarefas SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/gestao/tarefas/:id/status", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { status, reason } = req.body;
+    if (!status) return res.status(400).json({ error: "Status é obrigatório." });
+    const now = Date.now();
+    const extra = {};
+    if (status === "done") extra.completedAt = now;
+    if (status === "in_progress") extra.returnedAt = null;
+    if (reason) extra.returnedReason = reason;
+    const sets = Object.keys(extra).map((k) => `${k} = ?`);
+    const params = Object.values(extra);
+    sets.push("status = ?", "updatedAt = ?");
+    params.push(status, now, req.params.id, companyId);
+    db.prepare(`UPDATE gestao_tarefas SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.delete("/gestao/tarefas/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    db.prepare("DELETE FROM gestao_tarefas WHERE id = ? AND companyId = ?").run(req.params.id, companyId);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Modelos de tarefa
+router.get("/gestao/tarefa-modelos", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const rows = db.prepare(
+      "SELECT * FROM gestao_tarefa_modelos WHERE companyId = ? OR builtin = 1 ORDER BY builtin DESC, titulo ASC"
+    ).all(companyId);
+    res.json(rows.map((r) => ({ ...r, dados: tryParse(r.dados, {}) })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/gestao/tarefa-modelos", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { titulo, dados } = req.body;
+    if (!titulo) return res.status(400).json({ error: "Título é obrigatório." });
+    const now = Date.now();
+    const result = db.prepare(
+      "INSERT INTO gestao_tarefa_modelos (companyId, titulo, dados, builtin, createdAt) VALUES (?, ?, ?, 0, ?)"
+    ).run(companyId, titulo, JSON.stringify(dados || {}), now);
+    res.json({ success: true, id: Number(result.lastInsertRowid) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

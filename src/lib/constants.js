@@ -111,6 +111,7 @@ export const NAV = {
       { key: "metas-desempenho", label: "Metas e desempenho" },
       { key: "fechamentos", label: "Fechamentos" },
       { key: "gerador-pedidos", label: "Gerador de pedidos" },
+      { key: "gestao-tarefas", label: "Gestão de tarefas" },
     ] },
     { divider: true },
     { key: "pagamentos", label: "Pagamentos", Icon: CreditCard, children: [
