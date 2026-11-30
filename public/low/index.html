@@ -179,9 +179,7 @@ ul, ol { list-style: none; }
   position: sticky;
   top: 0;
   z-index: 50;
-  border-bottom: 1px solid var(--border);
-  background: oklch(0.11 0.018 264 / 80%);
-  backdrop-filter: blur(12px);
+  background: #f5c800;
 }
 .topbar-inner {
   display: flex;
@@ -194,23 +192,24 @@ ul, ol { list-style: none; }
   font-size: .75rem;
 }
 @media (min-width: 640px) { .topbar-inner { font-size: .875rem; } }
-.topbar-label { font-weight: 600; color: var(--brand-glow); }
+.topbar-label { font-weight: 700; color: #000; }
 .topbar-label span { display: none; }
-@media (min-width: 640px) { .topbar-label span { display: inline; color: var(--muted-fg); } }
-.countdown { display: flex; align-items: center; gap: .25rem; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+@media (min-width: 640px) { .topbar-label span { display: inline; color: rgba(0,0,0,.65); } }
+.countdown { display: flex; align-items: center; gap: .25rem; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; flex-shrink: 0; color: #000; }
 .cd-seg {
   display: flex;
   align-items: center;
   gap: .25rem;
 }
 .cd-val {
-  background: var(--surface);
-  color: var(--ice);
-  border: 1px solid var(--border);
+  background: rgba(0,0,0,.12);
+  color: #000;
+  border: 1px solid rgba(0,0,0,.2);
   border-radius: .375rem;
   padding: .125rem .375rem;
+  font-weight: 700;
 }
-.cd-sep { color: var(--muted-fg); }
+.cd-sep { color: rgba(0,0,0,.5); }
 
 /* ── Hero ───────────────────────────────────────────────── */
 .hero {
