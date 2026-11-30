@@ -1058,17 +1058,6 @@ function checkSVG(color) {
   return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>`;
 }
 
-// Mock bars
-(function(){
-  const bars = [0.35,0.5,0.42,0.65,0.55,0.8,0.7,0.95];
-  const container = document.getElementById('mock-bars');
-  bars.forEach((b,i) => {
-    const el = document.createElement('div');
-    el.className = 'mock-bar';
-    el.style.cssText = `height:${b*100}%;--s1:${b*0.55};--s2:${b};animation-delay:${i*0.18}s`;
-    container.appendChild(el);
-  });
-})();
 
 // AnySize bars
 (function(){
