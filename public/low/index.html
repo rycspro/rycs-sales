@@ -616,34 +616,30 @@ ul, ol { list-style: none; }
 /* ── Ready section ──────────────────────────────────────── */
 .ready { padding: 4rem 1rem; }
 @media (min-width: 640px) { .ready { padding: 5rem 1rem; } }
-.ready-grid { margin-top: 3rem; display: grid; gap: 1.25rem; }
-@media (min-width: 768px) { .ready-grid { grid-template-columns: 1fr 1fr; } }
-@media (min-width: 1024px) { .ready-grid { grid-template-columns: 1fr 1fr 1fr; } }
+.ready-grid { margin-top: 2.5rem; display: grid; gap: 1rem; }
+@media (min-width: 640px) { .ready-grid { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1024px) { .ready-grid { grid-template-columns: 1fr 1fr 1fr 1fr; } }
 .ready-card {
   position: relative;
-  min-height: 16rem;
   overflow: hidden;
-  border-radius: 2rem;
+  border-radius: 1.5rem;
   border: 1px solid var(--border);
-  padding: 1.75rem;
+  padding: 1.5rem;
 }
-@media (min-width: 640px) { .ready-card { padding: 2.25rem; } }
 .ready-card.featured {
   border-color: oklch(0.82 0.13 225 / 30%);
-  background: linear-gradient(to bottom right, var(--brand), oklch(0.62 0.21 258), var(--brand-glow));
+  background: linear-gradient(135deg, var(--brand), oklch(0.62 0.21 258), var(--brand-glow));
   color: oklch(0 0 0);
 }
-@media (min-width: 768px) { .ready-card.span-2 { grid-column: span 2; } }
 .ready-card-bg { background: oklch(0.15 0.025 262 / 65%); }
-.ready-icon { width: 2.25rem; height: 2.25rem; stroke-width: 1.7; }
+.ready-icon { width: 1.75rem; height: 1.75rem; stroke-width: 1.7; }
 .ready-icon.on-dark { color: oklch(0 0 0); }
 .ready-icon.on-light { color: var(--brand-glow); }
-.ready-title { font-size: 1.5rem; font-weight: 700; letter-spacing: -.03em; margin-top: 3rem; position: relative; z-index: 1; }
-@media (min-width: 640px) { .ready-title { font-size: 1.875rem; } }
-.ready-desc { margin-top: .75rem; line-height: 1.6; position: relative; z-index: 1; }
+.ready-title { font-size: 1.125rem; font-weight: 700; letter-spacing: -.02em; margin-top: 1.25rem; position: relative; z-index: 1; }
+.ready-desc { margin-top: .5rem; font-size: .875rem; line-height: 1.55; position: relative; z-index: 1; }
 .ready-desc.muted { color: var(--muted-fg); }
 .ready-desc.featured { color: oklch(0 0 0 / 75%); }
-.ready-deco { pointer-events: none; position: absolute; bottom: -4rem; right: -.75rem; font-family: var(--font-serif); font-size: 13rem; font-style: italic; color: oklch(0 0 0 / 10%); user-select: none; }
+.ready-deco { display: none; }
 
 /* ── AnySize section ────────────────────────────────────── */
 .anysize { position: relative; overflow: hidden; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 4rem 1rem; }
@@ -973,7 +969,7 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
       <p class="mt-6" style="max-width:52rem;line-height:1.6;color:var(--muted-fg);font-size:1rem">Tudo o que levaria meses para estruturar, desenvolver e organizar está reunido em um único lugar. Você não precisa ser especialista em tecnologia, IA ou gestão comercial para começar.</p>
     </div>
     <div class="ready-grid mt-8">
-      <article class="ready-card featured span-2 reveal">
+      <article class="ready-card featured reveal">
         <svg class="ready-icon on-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" xmlns="http://www.w3.org/2000/svg"><bolt/><path d="m13 2-3 7h4l-2 7 7-10h-5l1-4z"/></svg>
         <div class="ready-title">Aplicação rápida</div>
         <p class="ready-desc featured">Implemente sua nova estrutura comercial sem passar meses planejando e desenvolvendo processos.</p>
@@ -989,7 +985,7 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
         <div class="ready-title">Sem conhecimento técnico</div>
         <p class="ready-desc muted">Não precisa programar, dominar IA ou entender de automações complexas.</p>
       </article>
-      <article class="ready-card ready-card-bg span-2 reveal">
+      <article class="ready-card ready-card-bg reveal">
         <svg class="ready-icon on-light" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
         <div class="ready-title">Suporte disponível</div>
         <p class="ready-desc muted">Orientação para tirar dúvidas e implementar os recursos na realidade da sua agência.</p>
