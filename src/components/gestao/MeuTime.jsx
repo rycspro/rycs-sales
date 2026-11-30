@@ -794,6 +794,20 @@ function CardMembro({ m, mostrarValores, onPerfil, onTarefa, onAcao }) {
   );
 }
 
+// Vazio só dentro da área da listagem, compacto; a página continua inteira.
+function ListaVazia({ carregando, filtrado, onAdicionar, semBorda }) {
+  return (
+    <div role="status" style={{ gridColumn: "1 / -1", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "14px 16px",
+      border: semBorda ? 0 : "1px dashed var(--border-strong)", borderRadius: "var(--radius-sm)", fontSize: 13 }}>
+      <Briefcase size={18} aria-hidden="true" style={{ color: "var(--icon-secondary)" }} />
+      <span style={{ flex: 1, minWidth: 180 }}>
+        {carregando ? "Carregando colaboradores…" : filtrado ? "Nenhum colaborador com esses filtros." : "Nenhum colaborador cadastrado ainda."}
+      </span>
+      {!carregando && !filtrado && <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={onAdicionar}><Plus size={14} aria-hidden="true" /> Adicionar colaborador</button>}
+    </div>
+  );
+}
+
 // ── Página ──────────────────────────────────────────────────────────────────
 export default function MeuTime({ aviso, onIr }) {
   const [membros, setMembros] = useState([]);
@@ -807,7 +821,7 @@ export default function MeuTime({ aviso, onIr }) {
   const [view, setView] = useState(() => lerPref("rycs:meutime:view", "cards"));
   const [mostrarValores, setMostrarValores] = useState(() => lerPref("rycs:meutime:valores", "1") === "1");
   const [busca, setBusca] = useState("");
-  const [filtros, setFiltros] = useState({ teamId: "", departmentId: "", status: "", compensationModel: "" });
+  const [filtros, setFiltros] = useState({ status: "", jobTitle: "", teamId: "", departmentId: "", compensationModel: "" });
   const [form, setForm] = useState(null);
   const [perfil, setPerfil] = useState(null);
   const [tarefa, setTarefa] = useState(null);
@@ -837,7 +851,8 @@ export default function MeuTime({ aviso, onIr }) {
       && (!filtros.teamId || String(m.teamId || "") === filtros.teamId)
       && (!filtros.departmentId || String(m.departmentId || "") === filtros.departmentId)
       && (!filtros.status || m.status === filtros.status)
-      && (!filtros.compensationModel || m.compensationModel === filtros.compensationModel));
+      && (!filtros.compensationModel || m.compensationModel === filtros.compensationModel)
+      && (!filtros.jobTitle || (m.jobTitle || "") === filtros.jobTitle));
   }, [membros, busca, filtros]);
 
   const acaoMembro = async (k, m) => {
@@ -860,7 +875,7 @@ export default function MeuTime({ aviso, onIr }) {
       <header className="vx-page-head">
         <div>
           <h1>Meu time</h1>
-          <div className="vx-mut" style={{ fontSize: 13 }}>Gerencie seus colaboradores, organize suas equipes e acompanhe sua operação.</div>
+          <div className="vx-mut" style={{ fontSize: 13 }}>Gerencie seus colaboradores, equipes e acessos.</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="vx-btn" style={{ minHeight: 44 }} onClick={() => setAba("equipes")}><Users size={15} aria-hidden="true" /> Gerenciar equipes</button>
@@ -868,10 +883,11 @@ export default function MeuTime({ aviso, onIr }) {
         </div>
       </header>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 14 }}>
         <Indicador Icon={Users} label="Total de colaboradores" valor={stats.total ?? 0} sub={stats.deactivated ? `${stats.deactivated} desativado(s)` : null} />
         <Indicador Icon={UserCheck} label="Colaboradores ativos" valor={stats.active ?? 0} />
         <Indicador Icon={Mail} label="Convites pendentes" valor={stats.pendingInvites ?? 0} sub={stats.expiredInvites ? `${stats.expiredInvites} expirado(s)` : null} />
+        <Indicador Icon={Building2} label="Equipes" valor={equipes.length} />
         <Indicador Icon={Clock} label="Tarefas em andamento" valor={stats.tasksInProgress ?? 0} />
         <Indicador Icon={CircleDollarSign} label="Custo mensal do time" valor={mostrarValores ? brl(stats.monthlyCost) : "••••"}
           sub={mostrarValores && (stats.variableTasks || stats.variableCommissions) ? `${brl(stats.fixedCost)} fixo + ${brl((stats.variableTasks || 0) + (stats.variableCommissions || 0))} variável` : "Remuneração, encargos e benefícios"} />
@@ -896,8 +912,10 @@ export default function MeuTime({ aviso, onIr }) {
               <Search size={14} aria-hidden="true" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
               <input id="busca-time" className="vx-input" style={{ paddingLeft: 30, minHeight: 44 }} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, e-mail ou função" />
             </div>
-            {[["teamId", "Equipe", equipes.map((e) => [e.id, e.name])], ["departmentId", "Departamento", departamentos.map((d) => [d.id, d.name])],
-              ["status", "Status", [["active", "Ativos"], ["deactivated", "Desativados"], ["removed", "Removidos"]]], ["compensationModel", "Remuneração", MODELOS.map((m) => [m.key, m.label])]].map(([k, l, ops]) => (
+            {[["status", "Status", [["active", "Ativos"], ["deactivated", "Desativados"], ["removed", "Removidos"]]],
+              ["jobTitle", "Função", [...new Set([...FUNCOES, ...membros.map((m) => m.jobTitle).filter(Boolean)])].map((f) => [f, f])],
+              ["teamId", "Equipe", equipes.map((e) => [e.id, e.name])], ["departmentId", "Departamento", departamentos.map((d) => [d.id, d.name])],
+              ["compensationModel", "Remuneração", MODELOS.map((m) => [m.key, m.label])]].map(([k, l, ops]) => (
               <div key={k} style={{ flex: "1 1 150px" }}>
                 <label className="vx-sr" htmlFor={`f-${k}`}>{l}</label>
                 <select id={`f-${k}`} className="vx-input" style={{ minHeight: 44 }} value={filtros[k]} onChange={(e) => setFiltros((f) => ({ ...f, [k]: e.target.value }))}>
@@ -911,27 +929,19 @@ export default function MeuTime({ aviso, onIr }) {
             </div>
           </div>
 
-          {!carregando && !lista.length && (
-            <div className="vx-card" style={{ padding: 20, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-              <Briefcase size={22} aria-hidden="true" style={{ color: "var(--icon-secondary)" }} />
-              <div style={{ flex: 1, minWidth: 200 }}>
-                <b style={{ fontSize: 14 }}>{filtrosAtivos ? "Nenhum colaborador com esses filtros" : "Nenhum colaborador cadastrado"}</b>
-                <div className="vx-mut" style={{ fontSize: 12.5 }}>{filtrosAtivos ? "Ajuste a busca ou os filtros." : "Adicione as pessoas da sua equipe interna para distribuir tarefas, metas e acompanhar custos."}</div>
-              </div>
-              {!filtrosAtivos && <button type="button" className="vx-btn vx-btn-primary" style={{ minHeight: 44 }} onClick={() => setForm({ membro: null, etapa: 0 })}><Plus size={14} aria-hidden="true" /> Adicionar colaborador</button>}
-            </div>
-          )}
-
-          {view === "cards" && lista.length > 0 && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 10 }}>
+          {view === "cards" && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 10 }} aria-label="Colaboradores">
               {lista.map((m) => <CardMembro key={m.id} m={m} mostrarValores={mostrarValores} onPerfil={(x) => setPerfil(x.id)} onTarefa={setTarefa} onAcao={acaoMembro} />)}
+              {!lista.length && <ListaVazia carregando={carregando} filtrado={filtrosAtivos > 0} onAdicionar={() => setForm({ membro: null, etapa: 0 })} />}
             </div>
           )}
-          {view === "lista" && lista.length > 0 && (
+          {view === "lista" && (
             <div className="vx-table-wrap">
               <table className="vx-table">
                 <thead><tr><th>Colaborador</th><th>Função</th><th>Equipe</th><th>Status</th><th>Acesso</th><th style={{ textAlign: "right" }}>Em andamento</th><th style={{ textAlign: "right" }}>Concluídas</th><th style={{ textAlign: "right" }}>Metas</th><th style={{ textAlign: "right" }}>Custo mensal</th><th><span className="vx-sr">Ações</span></th></tr></thead>
-                <tbody>{lista.map((m) => (
+                <tbody>
+                  {!lista.length && <tr><td colSpan={10} style={{ whiteSpace: "normal", padding: 0 }}><ListaVazia carregando={carregando} filtrado={filtrosAtivos > 0} semBorda onAdicionar={() => setForm({ membro: null, etapa: 0 })} /></td></tr>}
+                  {lista.map((m) => (
                   <tr key={m.id}>
                     <td><button type="button" className="vx-btn vx-btn-ghost" style={{ minHeight: 44, padding: "0 4px", gap: 8 }} onClick={() => setPerfil(m.id)}><Avatar m={m} tamanho={28} /> <b>{m.name}</b></button></td>
                     <td>{m.jobTitle || "—"}</td><td>{m.teamName || "—"}</td><td><Badge par={STATUS[m.status]} /></td><td><Badge par={ACESSO[m.accessStatus]} /></td>
