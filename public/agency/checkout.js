@@ -12,8 +12,15 @@
 (function () {
   'use strict';
   var PIXEL = '1690802939434598';
-  var OFERTA = 'agency';
-  var VALOR = 27.77, MOEDA = 'USD';
+  // Configurável pela tag <script data-*> (o /agencias usa este mesmo arquivo);
+  // sem atributos, vale a oferta do /agency.
+  var cfg = (document.currentScript && document.currentScript.dataset) || {};
+  var OFERTA = cfg.oferta || 'agency';
+  var VALOR = Number(cfg.valor) || 27.77, MOEDA = cfg.moeda || 'USD';
+  var ANCORA = cfg.ancora || 'offer';
+  var TXT_ABRINDO = cfg.textoAbrindo || 'Opening secure checkout…';
+  var TXT_ERRO = cfg.textoErro || 'Checkout is temporarily unavailable. Please try again in a moment.';
+  var URL_CHECKOUT = /^https:\/\/(checkout\.stripe\.com|(www\.|sandbox\.)?asaas\.com)\//;
   var API_CHECKOUT = '/api/lp/checkout';
   var API_JORNADA = '/api/jornada/evento';
   var CAMPOS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid'];
@@ -105,7 +112,7 @@
     var original = btn.innerHTML;
     btn.classList.add('lp-loading');
     btn.setAttribute('aria-busy', 'true');
-    btn.innerHTML = 'Opening secure checkout…';
+    btn.innerHTML = TXT_ABRINDO;
     var eventId = novoId();
     gravar('rycs_lp_eid', eventId);
     rastrear('InitiateCheckout', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eventId);
@@ -114,7 +121,7 @@
       btn.classList.remove('lp-loading');
       btn.removeAttribute('aria-busy');
       btn.innerHTML = original;
-      avisar(msg || 'Checkout is temporarily unavailable. Please try again in a moment.');
+      avisar(msg || TXT_ERRO);
     }
     fetch(API_CHECKOUT, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -125,7 +132,7 @@
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {
-      if (res.ok && res.j && res.j.url && /^https:\/\/checkout\.stripe\.com\//.test(res.j.url)) location.href = res.j.url;
+      if (res.ok && res.j && res.j.url && URL_CHECKOUT.test(res.j.url)) location.href = res.j.url;
       else falhou(res.j && res.j.error);
     }).catch(function () { falhou(); });
   });
@@ -137,11 +144,14 @@
   /* ── Volta da Stripe ── */
   var estado = params.get('checkout');
   if (estado) {
+    // Stripe volta com session_id (cs_…); o Asaas, com ref = event_id do clique.
     var sid = params.get('session_id') || '';
+    var ref = params.get('ref') || '';
     var limpa = new URL(location.href);
-    limpa.searchParams.delete('checkout'); limpa.searchParams.delete('session_id');
-    history.replaceState(null, '', limpa.pathname + (limpa.search || '') + (estado === 'cancel' ? '#offer' : ''));
-    if (estado === 'success' && /^cs_[A-Za-z0-9_]+$/.test(sid)) {
+    limpa.searchParams.delete('checkout'); limpa.searchParams.delete('session_id'); limpa.searchParams.delete('ref');
+    history.replaceState(null, '', limpa.pathname + (limpa.search || '') + (estado === 'cancel' ? '#' + ANCORA : ''));
+    var chave = /^cs_[A-Za-z0-9_]+$/.test(sid) ? sid : (ID_OK.test(ref) ? ref : '');
+    if (estado === 'success' && chave) {
       var modal = document.getElementById('lp-thanks');
       if (modal) {
         modal.hidden = false;
@@ -152,10 +162,10 @@
       }
       // Purchase uma vez por sessão de pagamento, com o event_id do clique
       // (o servidor manda o mesmo pela API de Conversões).
-      var marca = 'rycs_lp_pago_' + sid.slice(-24);
+      var marca = 'rycs_lp_pago_' + chave.slice(-24);
       if (!ler(marca)) {
         gravar(marca, '1');
-        var eid = ler('rycs_lp_eid');
+        var eid = ref && ID_OK.test(ref) ? ref : ler('rycs_lp_eid');
         rastrear('Purchase', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eid && ID_OK.test(eid) ? eid : undefined);
       }
     }

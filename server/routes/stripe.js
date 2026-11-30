@@ -10,6 +10,7 @@ import {
 } from "../services/stripe.js";
 import { OFERTAS_LP } from "../../shared/ofertasLP.js";
 import { sinaisCheckoutLP, registrarInicioCheckoutLPMeta } from "../services/metaConversoes.js";
+import { criarCheckoutLPAsaas } from "../services/lpAsaas.js";
 import { validarVoucher, calcularVoucher } from "../services/vouchers.js";
 
 // Mesmo prazo de teste do checkout em reais (server/routes/subscriptions.js).
@@ -43,14 +44,18 @@ stripePublico.post("/lp/checkout", async (req, res) => {
   const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
   const metaDados = sinaisCheckoutLP(req, corpo);
   try {
-    const r = await criarCheckoutLP({ oferta, eventId, visitanteId, metaDados });
+    // Ofertas em reais (ex.: /agencias) vão para o Asaas Checkout; as demais, Stripe.
+    const criar = o.gateway === "asaas" ? criarCheckoutLPAsaas : criarCheckoutLP;
+    const r = await criar({ oferta, eventId, visitanteId, metaDados });
     if (!r.url) throw new ErroStripe("Checkout sem URL", { status: 502 });
     registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}` });
     res.json({ url: r.url });
   } catch (e) {
     console.error("[lp] checkout:", oferta, e?.message);
     const status = e instanceof ErroStripe && e.status === 503 ? 503 : 502;
-    res.status(status).json({ error: "Checkout is temporarily unavailable. Please try again in a moment." });
+    res.status(status).json({ error: o.idioma === "pt"
+      ? "O pagamento está indisponível no momento. Tente de novo em instantes."
+      : "Checkout is temporarily unavailable. Please try again in a moment." });
   }
 });
 

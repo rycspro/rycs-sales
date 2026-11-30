@@ -1,0 +1,120 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+
+// Compra da landing /agencias: Asaas Checkout (R$ 127, Pix ou cartão) e
+// eventos da Meta (InitiateCheckout no clique, Purchase no webhook do Asaas).
+const dir = mkdtempSync(join(tmpdir(), "rycs-lp-asaas-"));
+const BASE = "https://asaas.teste/v3";
+Object.assign(process.env, {
+  DB_PATH: join(dir, "test.db"), JWT_SECRET: "segredo-teste-lp-asaas", NODE_ENV: "test",
+  ASAAS_API_KEY: "chave-teste", ASAAS_BASE_URL_TESTE: BASE, PUBLIC_URL: "https://app.rycs.pro",
+  META_CAPI_TOKEN: "token-teste", RESEND_API_KEY: "", ANTHROPIC_API_KEY: "", STRIPE_SECRET_KEY: "",
+});
+
+const asaasChamadas = [];
+const metaEnvios = [];
+let nCk = 0;
+globalThis.fetch = async (url, op = {}) => {
+  const u = String(url);
+  if (u.includes("graph.facebook.com")) { metaEnvios.push(JSON.parse(op.body)); return { ok: true, status: 200, text: async () => "{}" }; }
+  if (u.startsWith(BASE)) {
+    const caminho = u.slice(BASE.length);
+    const corpo = op.body ? JSON.parse(op.body) : null;
+    asaasChamadas.push({ caminho, metodo: op.method || "GET", corpo });
+    const ok = (d) => ({ ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => d, text: async () => JSON.stringify(d) });
+    if (caminho === "/checkouts") return ok({ id: `ck_${++nCk}`, link: `https://www.asaas.com/checkoutSession/show?id=ck_${nCk}` });
+    if (caminho.startsWith("/customers/")) return ok({ id: "cus_1", name: "Maria Souza", email: "Maria@Exemplo.com", mobilePhone: "11988887777", cityName: "São Paulo" });
+  }
+  throw new Error("fetch inesperado: " + u);
+};
+
+await import("../server/services/stripe.js"); // cria lp_checkouts
+const lp = await import("../server/services/lpAsaas.js");
+const meta = await import("../server/services/metaConversoes.js");
+const { OFERTAS_LP } = await import("../shared/ofertasLP.js");
+const { default: db } = await import("../server/db.js");
+test.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+
+const esperar = () => new Promise((r) => setTimeout(r, 30));
+const sha = (v) => createHash("sha256").update(v).digest("hex");
+const linha = (id) => db.prepare("SELECT * FROM lp_checkouts WHERE sessionId = ?").get(id);
+const req = () => ({ ip: "::ffff:203.0.113.9", cookies: {}, get: (h) => (h === "user-agent" ? "Mozilla/5.0 teste" : "") });
+const sinais = (vid) => meta.sinaisCheckoutLP(req(), { visitanteId: vid, meta: { consentimento: true } });
+
+test("oferta /agencias: R$ 127 em BRL pelo Asaas", () => {
+  const o = OFERTAS_LP.agencias;
+  assert.deepEqual({ valor: o.valor, moeda: o.moeda, pagina: o.pagina, gateway: o.gateway }, { valor: 127, moeda: "BRL", pagina: "/agencias", gateway: "asaas" });
+});
+
+test("checkout: Pix e cartão, R$ 127, volta para /agencias com o event_id, sessão gravada", async () => {
+  asaasChamadas.length = 0;
+  const r = await lp.criarCheckoutLPAsaas({ oferta: "agencias", eventId: "evt-br-0001", visitanteId: "vis-br-12345", metaDados: sinais("vis-br-12345") });
+  assert.match(r.url, /^https:\/\/www\.asaas\.com\/checkoutSession\/show\?id=ck_/);
+  const c = asaasChamadas[0];
+  assert.equal(c.caminho, "/checkouts");
+  assert.equal(c.metodo, "POST");
+  assert.deepEqual(c.corpo.billingTypes, ["PIX", "CREDIT_CARD"]);
+  assert.deepEqual(c.corpo.chargeTypes, ["DETACHED"]);
+  assert.equal(c.corpo.items[0].value, 127);
+  assert.equal(c.corpo.externalReference, "lp:agencias:evt-br-0001");
+  assert.equal(c.corpo.callback.successUrl, "https://app.rycs.pro/agencias?checkout=success&ref=evt-br-0001");
+  const l = linha(r.sessionId);
+  assert.equal(l.status, "aberto");
+  assert.equal(l.moeda, "BRL");
+  assert.ok(l.metaDados.includes("vis-br-12345"));
+});
+
+test("oferta da Stripe não passa pelo Asaas", async () => {
+  asaasChamadas.length = 0;
+  await assert.rejects(lp.criarCheckoutLPAsaas({ oferta: "agency", eventId: "evt-br-0002" }), (e) => e.status === 400);
+  assert.equal(asaasChamadas.length, 0);
+});
+
+test("webhook: só eventos da landing são desviados (depósitos da empresa seguem o fluxo normal)", () => {
+  assert.equal(lp.ehEventoLP({ event: "CHECKOUT_PAID", checkout: { id: "ck_x" } }), true);
+  assert.equal(lp.ehEventoLP({ event: "PAYMENT_RECEIVED", payment: { externalReference: "lp:agencias:evt" } }), true);
+  assert.equal(lp.ehEventoLP({ event: "PAYMENT_RECEIVED", payment: { externalReference: "destaque:c1:x" } }), false);
+  assert.equal(lp.ehEventoLP({ event: "PAYMENT_RECEIVED", payment: { externalReference: null } }), false);
+});
+
+test("pagamento: compra gravada e Purchase com dados do cliente em hash, uma vez só", async () => {
+  const { sessionId } = await lp.criarCheckoutLPAsaas({ oferta: "agencias", eventId: "evt-br-0003", visitanteId: "vis-paga-12345", metaDados: sinais("vis-paga-12345") });
+  metaEnvios.length = 0;
+  const pagamento = { event: "PAYMENT_RECEIVED", payment: { id: "pay_1", value: 127, customer: "cus_1", externalReference: "lp:agencias:evt-br-0003" } };
+  assert.equal(await lp.tratarEventoLP(pagamento), "pago");
+  await esperar();
+  const l = linha(sessionId);
+  assert.equal(l.status, "pago");
+  assert.equal(l.email, "Maria@Exemplo.com");
+  assert.equal(metaEnvios.length, 1);
+  const e = metaEnvios[0].data[0];
+  assert.equal(e.event_name, "Purchase");
+  assert.equal(e.event_id, "evt-br-0003");
+  assert.equal(e.custom_data.value, 127);
+  assert.equal(e.custom_data.currency, "BRL");
+  assert.deepEqual(e.user_data.em, [sha("maria@exemplo.com")]);
+  assert.deepEqual(e.user_data.country, [sha("br")]);
+  assert.ok(e.user_data.external_id.includes(sha("vis-paga-12345")));
+
+  // O mesmo pagamento chega de novo, e o CHECKOUT_PAID também: nada é reenviado.
+  assert.equal(await lp.tratarEventoLP(pagamento), "ja_pago");
+  assert.equal(await lp.tratarEventoLP({ event: "CHECKOUT_PAID", checkout: { id: sessionId } }), "ja_pago");
+  await esperar();
+  assert.equal(metaEnvios.length, 1);
+});
+
+test("CHECKOUT_PAID sozinho também confirma a compra", async () => {
+  const { sessionId } = await lp.criarCheckoutLPAsaas({ oferta: "agencias", eventId: "evt-br-0004", metaDados: "" });
+  assert.equal(await lp.tratarEventoLP({ event: "CHECKOUT_PAID", checkout: { id: sessionId } }), "pago");
+  assert.equal(linha(sessionId).status, "pago");
+});
+
+test("cobrança vencida ou estornada não vira compra", async () => {
+  const { sessionId } = await lp.criarCheckoutLPAsaas({ oferta: "agencias", eventId: "evt-br-0005", metaDados: "" });
+  assert.equal(await lp.tratarEventoLP({ event: "PAYMENT_OVERDUE", payment: { externalReference: "lp:agencias:evt-br-0005" } }), "ignorado");
+  assert.equal(linha(sessionId).status, "aberto");
+});

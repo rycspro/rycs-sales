@@ -13,6 +13,7 @@ import { saqueMinimoPara, decidirSaque, avaliarTransferencia } from "../../share
 import { limite, horasSaque } from "../../shared/planosProfissional.js";
 import { planoAtual, tratarEventoProfissional } from "../services/planosProfissional.js";
 import { ehEventoDeCurso, tratarEventoCurso } from "../services/academyCompra.js";
+import { ehEventoLP, tratarEventoLP } from "../services/lpAsaas.js";
 
 const router = Router();
 
@@ -477,8 +478,8 @@ router.post("/payments/webhook", (req, res) => {
   if (!process.env.ASAAS_WEBHOOK_TOKEN || token !== process.env.ASAAS_WEBHOOK_TOKEN)
     return res.status(401).json({ error: "Token inválido" });
 
-  const { event, payment, transfer, authorization } = req.body || {};
-  const eventoId = req.body?.id || payment?.id || transfer?.id || authorization?.id;
+  const { event, payment, transfer, authorization, checkout } = req.body || {};
+  const eventoId = req.body?.id || payment?.id || transfer?.id || authorization?.id || checkout?.id;
   if (!event || !eventoId) return res.status(400).json({ error: "Evento inválido" });
 
   // O Asaas reentrega eventos. Sem esta trava, um depósito seria creditado
@@ -491,6 +492,13 @@ router.post("/payments/webhook", (req, res) => {
   // Plano do profissional (Pro/Premium): desviado ANTES da lógica da empresa,
   // senão o pagamento viraria depósito de caixa ou inadimplência de empresa.
   // Compra avulsa de curso da Academy: mesmo motivo do desvio acima.
+  // Compra avulsa da landing /agencias (Asaas Checkout): desviada antes da
+  // lógica da empresa, senão o pagamento seria tratado como depósito.
+  if (ehEventoLP(req.body)) {
+    tratarEventoLP(req.body).catch((e) => console.error("[lp] webhook asaas:", e?.message));
+    return res.json({ ok: true });
+  }
+
   if (ehEventoDeCurso(payment)) {
     const resultado = tratarEventoCurso(event, payment);
     return res.json({ ok: true, resultado });

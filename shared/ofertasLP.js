@@ -9,4 +9,13 @@ export const OFERTAS_LP = {
     pagina: "/agency",
     idioma: "en",
   },
+  // Português, cobrada em reais pelo Asaas Checkout (server/services/lpAsaas.js).
+  agencias: {
+    valor: 127,
+    moeda: "BRL",
+    nome: "RYCS — 15 ferramentas de vendas com IA (acesso vitalício)",
+    pagina: "/agencias",
+    idioma: "pt",
+    gateway: "asaas",
+  },
 };
