@@ -42,8 +42,8 @@ const req = (consentimento) => ({ ip: "::ffff:203.0.113.7", cookies: {}, get: (h
 let nEvt = 0;
 const evento = (object) => ({ id: `evt_lp_${++nEvt}`, type: "checkout.session.completed", data: { object } });
 
-test("oferta /agency: $19 em USD, página /agency", () => {
-  assert.deepEqual({ valor: OFERTAS_LP.agency.valor, moeda: OFERTAS_LP.agency.moeda, pagina: OFERTAS_LP.agency.pagina }, { valor: 19, moeda: "USD", pagina: "/agency" });
+test("oferta /agency: $27.77 em USD, página /agency", () => {
+  assert.deepEqual({ valor: OFERTAS_LP.agency.valor, moeda: OFERTAS_LP.agency.moeda, pagina: OFERTAS_LP.agency.pagina }, { valor: 27.77, moeda: "USD", pagina: "/agency" });
 });
 
 test("sem aceite de cookies, nada da Meta é guardado", () => {
@@ -54,7 +54,7 @@ test("sem aceite de cookies, nada da Meta é guardado", () => {
   assert.equal(s.sinais.fbp, "fb.1.1700000000000.123456789");
 });
 
-test("checkout: pagamento único de US$ 19, volta para /agency, sessão gravada", async () => {
+test("checkout: pagamento único de US$ 27,77, volta para /agency, sessão gravada", async () => {
   stripeChamadas.length = 0;
   const metaDados = meta.sinaisCheckoutLP(req(), { visitanteId: "vis-abc-12345", meta: { consentimento: true } });
   const r = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0001", visitanteId: "vis-abc-12345", metaDados });
@@ -64,14 +64,14 @@ test("checkout: pagamento único de US$ 19, volta para /agency, sessão gravada"
   assert.equal(c.headers["Idempotency-Key"], "lp-agency-evt-click-0001");
   assert.equal(c.corpo.get("mode"), "payment");
   assert.equal(c.corpo.get("line_items[0][price_data][currency]"), "usd");
-  assert.equal(c.corpo.get("line_items[0][price_data][unit_amount]"), "1900");
+  assert.equal(c.corpo.get("line_items[0][price_data][unit_amount]"), "2777");
   assert.equal(c.corpo.get("metadata[type]"), "lp");
   assert.equal(c.corpo.get("metadata[eventId]"), "evt-click-0001");
   assert.equal(c.corpo.get("success_url"), "https://app.rycs.pro/agency?checkout=success&session_id={CHECKOUT_SESSION_ID}");
   assert.equal(c.corpo.get("cancel_url"), "https://app.rycs.pro/agency?checkout=cancel#offer");
   const l = linha(r.sessionId);
   assert.equal(l.status, "aberto");
-  assert.equal(l.valor, 19);
+  assert.equal(l.valor, 27.77);
   assert.ok(l.metaDados.includes("vis-abc-12345"));
 });
 
@@ -84,13 +84,13 @@ test("oferta desconhecida é recusada sem chamar a Stripe", async () => {
 test("InitiateCheckout sai pelo servidor com o event_id do clique", async () => {
   metaEnvios.length = 0;
   const metaDados = meta.sinaisCheckoutLP(req(), { visitanteId: "vis-abc-12345", meta: { consentimento: true } });
-  meta.registrarInicioCheckoutLPMeta({ eventId: "evt-click-0003", metaDados, oferta: "agency", valor: 19, moeda: "USD", url: "https://app.rycs.pro/agency" });
+  meta.registrarInicioCheckoutLPMeta({ eventId: "evt-click-0003", metaDados, oferta: "agency", valor: 27.77, moeda: "USD", url: "https://app.rycs.pro/agency" });
   await esperar();
   assert.equal(metaEnvios.length, 1);
   const e = metaEnvios[0].data[0];
   assert.equal(e.event_name, "InitiateCheckout");
   assert.equal(e.event_id, "evt-click-0003");
-  assert.equal(e.custom_data.value, 19);
+  assert.equal(e.custom_data.value, 27.77);
   assert.deepEqual(e.user_data.external_id, [sha("vis-abc-12345")]);
 });
 
@@ -99,7 +99,7 @@ test("webhook pago: compra gravada e Purchase com e-mail em hash, uma vez só", 
   const { sessionId } = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0004", visitanteId: "vis-paga-12345", metaDados });
   metaEnvios.length = 0;
   const sessao = {
-    id: sessionId, mode: "payment", payment_status: "paid", amount_total: 1900, currency: "usd",
+    id: sessionId, mode: "payment", payment_status: "paid", amount_total: 2777, currency: "usd",
     metadata: { type: "lp", oferta: "agency", eventId: "evt-click-0004", visitanteId: "vis-paga-12345" },
     customer_details: { email: "Buyer@Example.com", name: "Jane Doe", phone: "+1 305 555 0101", address: { country: "US", city: "Miami" } },
   };
@@ -114,7 +114,7 @@ test("webhook pago: compra gravada e Purchase com e-mail em hash, uma vez só", 
   const e = metaEnvios[0].data[0];
   assert.equal(e.event_name, "Purchase");
   assert.equal(e.event_id, "evt-click-0004");
-  assert.equal(e.custom_data.value, 19);
+  assert.equal(e.custom_data.value, 27.77);
   assert.equal(e.custom_data.currency, "USD");
   assert.deepEqual(e.user_data.em, [sha("buyer@example.com")]);
   assert.deepEqual(e.user_data.fn, [sha("jane")]);
@@ -133,7 +133,7 @@ test("sem aceite de cookies a compra vale, mas nada vai para a Meta", async () =
   const { sessionId } = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0005", visitanteId: "", metaDados: "" });
   metaEnvios.length = 0;
   await st.processarEvento(evento({
-    id: sessionId, mode: "payment", payment_status: "paid", amount_total: 1900, currency: "usd",
+    id: sessionId, mode: "payment", payment_status: "paid", amount_total: 2777, currency: "usd",
     metadata: { type: "lp", oferta: "agency", eventId: "evt-click-0005" }, customer_details: { email: "x@example.com" },
   }));
   await esperar();
@@ -144,7 +144,7 @@ test("sem aceite de cookies a compra vale, mas nada vai para a Meta", async () =
 test("sessão não paga não vira compra", async () => {
   const { sessionId } = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0006" });
   await st.processarEvento(evento({
-    id: sessionId, mode: "payment", payment_status: "unpaid", amount_total: 1900, currency: "usd",
+    id: sessionId, mode: "payment", payment_status: "unpaid", amount_total: 2777, currency: "usd",
     metadata: { type: "lp", oferta: "agency", eventId: "evt-click-0006" },
   }));
   assert.equal(linha(sessionId).status, "unpaid");

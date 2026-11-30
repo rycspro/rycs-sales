@@ -3,7 +3,7 @@
 // é este que a Stripe cobra.
 export const OFERTAS_LP = {
   agency: {
-    valor: 19,
+    valor: 27.77,
     moeda: "USD",
     nome: "RYCS — 15 AI Sales Tools (lifetime access)",
     pagina: "/agency",

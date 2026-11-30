@@ -13,7 +13,7 @@
   'use strict';
   var PIXEL = '1690802939434598';
   var OFERTA = 'agency';
-  var VALOR = 19, MOEDA = 'USD';
+  var VALOR = 27.77, MOEDA = 'USD';
   var API_CHECKOUT = '/api/lp/checkout';
   var API_JORNADA = '/api/jornada/evento';
   var CAMPOS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid'];
