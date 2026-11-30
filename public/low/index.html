@@ -1159,9 +1159,9 @@ function updateCountdown() {
   const h = String(Math.floor(diff/3600)).padStart(2,'0');
   const m = String(Math.floor((diff%3600)/60)).padStart(2,'0');
   const s = String(diff%60).padStart(2,'0');
-  document.getElementById('cd-h').textContent = h;
-  document.getElementById('cd-m').textContent = m;
-  document.getElementById('cd-s').textContent = s;
+  const cdH = document.getElementById('cd-h'); if(cdH) cdH.textContent = h;
+  const cdM = document.getElementById('cd-m'); if(cdM) cdM.textContent = m;
+  const cdS = document.getElementById('cd-s'); if(cdS) cdS.textContent = s;
   const offerEl = document.getElementById('offer-countdown');
   if(offerEl) offerEl.textContent = `${h}:${m}:${s}`;
 }
