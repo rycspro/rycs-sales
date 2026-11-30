@@ -291,6 +291,23 @@ export function emailConviteTime({ nome, email, empresa, link, contaExiste = fal
   `);
 }
 
+// Convite da RYCS para alguém da equipe (CS) entrar no admin com acesso limitado.
+export function emailConviteEquipe({ nome, email, link }) {
+  return sendEmail(email, "Seu acesso à equipe RYCS", `
+    <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
+      ${CABECALHO}
+      <div style="background:#f9fafb;padding:24px;border-radius:0 0 12px 12px">
+        <h2 style="margin:0 0 12px;font-size:18px">Olá, ${seguro(nome)}!</h2>
+        <p style="color:#4b5563;line-height:1.6">Você foi convidada para a equipe da RYCS. Crie sua senha para entrar no painel da plataforma, com o roteiro de onboarding dos clientes.</p>
+        <div style="text-align:center;margin:20px 0">
+          <a href="${seguro(link)}" style="background:#2563EB;color:#fff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">Criar minha senha</a>
+        </div>
+        <p style="color:#9ca3af;font-size:12px">O link vale por 7 dias e só pode ser usado uma vez. Depois, entre por ${seguro(APP_URL)}/plataforma com seu e-mail e senha.</p>
+      </div>
+    </div>
+  `);
+}
+
 export function emailConfirmacaoConta(nome, email, token, frontendUrl) {
   const link = `${frontendUrl}/confirmar-email/${token}`;
   return sendEmail(email, "Confirme seu e-mail — RYCS", `

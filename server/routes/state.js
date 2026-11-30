@@ -428,6 +428,8 @@ function getFilteredState(user) {
   if (role === "empresa") return getEmpresaState(entityId);
   if (role === "vendedor") return getVendedorState(entityId);
   if (role === "admin") return getFullState();
+  // Equipe RYCS (CS): nada do banco no estado; as telas dela buscam o que usam.
+  if (role === "cs") return { sellers: [], companies: [], submissions: [], withdrawals: [], messages: [], campaigns: [], leads: [] };
   const erro = new Error("Papel sem estado"); erro.status = 403; throw erro;
 }
 

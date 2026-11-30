@@ -53,11 +53,12 @@ const CSS = `
 .rcs-tabela td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 `;
 
-function LinkTela({ link, admin }) {
+// telasAdmin: null = abre todas as telas do admin; lista = só essas.
+function LinkTela({ link, telasAdmin }) {
   const [copiado, setCopiado] = useState(false);
   const caminho = link.caminhoUrl || `/?aba=${link.aba}`;
-  // Colaboradora sem conta de admin: a tela do admin fica com quem tem acesso.
-  if (link.alvo === "admin" && !admin) {
+  // Sem acesso àquela tela do admin: fica com quem tem.
+  if (link.alvo === "admin" && telasAdmin && !telasAdmin.includes(link.aba)) {
     return <span className="vx-chip" title="Tela do admin: peça a quem tem acesso de admin">{link.rotulo} (admin)</span>;
   }
   if (link.alvo === "admin") {
@@ -80,14 +81,14 @@ function LinkTela({ link, admin }) {
   );
 }
 
-function Modulo({ m, marcados, marcar, admin }) {
+function Modulo({ m, marcados, marcar, telasAdmin }) {
   return (
     <div className={`vx-card rcs-mod${m.largo ? " largo" : ""}`}>
       <div>
         <div style={{ fontWeight: 650, fontSize: 15 }}>{m.titulo}</div>
         {m.caminho && <div className="vx-mut" style={{ fontSize: 12 }}>{m.caminho}</div>}
       </div>
-      {m.links?.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{m.links.map((l) => <LinkTela key={l.rotulo + l.alvo} link={l} admin={admin} />)}</div>}
+      {m.links?.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{m.links.map((l) => <LinkTela key={l.rotulo + l.alvo} link={l} telasAdmin={telasAdmin} />)}</div>}
       {m.texto && <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--ink-2)" }}>{m.texto}</p>}
       {m.lista && <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55, color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 3 }}>{m.lista.map((t) => <li key={t}>{t}</li>)}</ul>}
       {m.checks?.length > 0 && (
@@ -172,20 +173,25 @@ function Pagamento({ estado, mudar }) {
   );
 }
 
-// No painel do profissional, só colaboradora interna da RYCS (Admin ›
-// Colaboradores) vê o roteiro; o admin vê sempre.
-export default function RoteiroOnboarding({ db, admin = true }) {
-  const [liberado, setLiberado] = useState(admin ? true : null);
+// Quem vê: admin (tudo), equipe RYCS no admin (papel "cs": abre também os
+// Links de onboarding) e colaboradora interna no painel de profissional.
+// No painel do profissional, só colaboradora ativa em Admin › Colaboradores vê.
+const TELAS_ADMIN_DA_EQUIPE = ["onboarding"];
+
+export default function RoteiroOnboarding({ db, admin, acesso }) {
+  const nivel = acesso || (admin === false ? "colaborador" : "admin");
+  const [liberado, setLiberado] = useState(nivel === "colaborador" ? null : true);
   useEffect(() => {
-    if (admin) return;
+    if (nivel !== "colaborador") return;
     api("/colaborador/eu").then((r) => setLiberado(!!r?.colaborador));
-  }, [admin]);
+  }, [nivel]);
   if (liberado === null) return <div className="vx-fade" style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
   if (!liberado) return <div className="vx-card" style={{ padding: 20 }}>O roteiro de onboarding é só para a equipe da RYCS.</div>;
-  return <Roteiro db={db} admin={admin} />;
+  const telasAdmin = nivel === "admin" ? null : nivel === "equipe" ? TELAS_ADMIN_DA_EQUIPE : [];
+  return <Roteiro db={db} admin={nivel === "admin"} telasAdmin={telasAdmin} />;
 }
 
-function Roteiro({ db, admin }) {
+function Roteiro({ db, admin, telasAdmin }) {
   const id = useId();
   const [estado, setEstado] = useState(ler);
   const [limpar, setLimpar] = useState(false);
@@ -212,7 +218,7 @@ function Roteiro({ db, admin }) {
       <style>{CSS}</style>
       <div className="vx-disp" style={{ fontSize: 22, marginBottom: 6 }}>Roteiro de onboarding</div>
       <p className="vx-mut" style={{ fontSize: 13, marginTop: 0, marginBottom: 18, lineHeight: 1.6, maxWidth: 760 }}>
-        Passo a passo da call com a empresa cliente, de cerca de 85 minutos. {admin ? "Botão azul abre a tela no admin; os" : "Os"} botões de tela copiam o link
+        Passo a passo da call com a empresa cliente, de cerca de 85 minutos. {telasAdmin === null || telasAdmin.length ? "Botão azul abre a tela no painel; os outros" : "Os"} botões de tela copiam o link
         para o cliente abrir na conta dele. O checklist fica salvo neste navegador.
       </p>
 
@@ -261,7 +267,7 @@ function Roteiro({ db, admin }) {
               {s.fala && <div className="rcs-fala"><b style={{ display: "block", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--brand)" }}>Fale assim</b>{s.fala}</div>}
               {s.especial === "pagamento" && <Pagamento estado={estado} mudar={mudar} />}
               <div className="rcs-grade">
-                {s.modulos.map((m) => <Modulo key={m.titulo} m={m} marcados={marcados} marcar={marcar} admin={admin} />)}
+                {s.modulos.map((m) => <Modulo key={m.titulo} m={m} marcados={marcados} marcar={marcar} telasAdmin={telasAdmin} />)}
               </div>
             </section>
           ))}

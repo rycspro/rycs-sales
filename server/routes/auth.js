@@ -16,6 +16,7 @@ import { avaliarFoto } from "../../shared/fotoPerfil.js";
 import { criarOnboarding, hashToken, novoToken } from "../services/onboarding.js";
 import { notificar } from "./notifications.js";
 import { incluirNasCampanhasAtivas } from "./applications.js";
+import { conviteEquipe, aceitarConviteEquipe, equipeAtiva } from "./equipe.js";
 
 const router = Router();
 const FRONTEND = process.env.FRONTEND_URL || "http://localhost:5173";
@@ -58,18 +59,29 @@ router.post("/auth/login", (req, res) => {
 // que só existe nas variáveis de ambiente. Senha vazada, sozinha, não abre.
 router.post("/auth/admin/login", (req, res) => {
   const { email, senha, chave } = req.body;
-  const esperada = process.env.ADMIN_SECURITY_KEY;
+  if (!email || !senha) return res.status(400).json({ error: "E-mail e senha são obrigatórios" });
 
+  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email).toLowerCase().trim());
+  const senhaOk = user ? bcrypt.compareSync(senha, user.senha) : false;
+
+  // Equipe RYCS (CS): entra com e-mail e senha próprios, sem a chave. O acesso
+  // dela é limitado no servidor (routes/equipe.js), nada financeiro.
+  if (user?.role === "cs") {
+    if (!senhaOk || !equipeAtiva(user.id)) {
+      console.warn(`[auth] tentativa de acesso da equipe recusada (${String(email).slice(0, 40)})`);
+      return res.status(401).json({ error: "Credenciais inválidas." });
+    }
+    const token = signToken({ id: user.id, role: "cs", entityId: null });
+    res.cookie("sm_token", token, COOKIE_OPTS);
+    return res.json({ id: user.id, email: user.email, role: "cs", entityId: null });
+  }
+
+  const esperada = process.env.ADMIN_SECURITY_KEY;
   if (!esperada) {
     console.error("[auth] ADMIN_SECURITY_KEY não configurada — entrada da plataforma bloqueada.");
     return res.status(503).json({ error: "Entrada da plataforma indisponível." });
   }
-  if (!email || !senha || !chave)
-    return res.status(400).json({ error: "E-mail, senha e chave de segurança são obrigatórios" });
-
-  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email).toLowerCase().trim());
-  const senhaOk = user ? bcrypt.compareSync(senha, user.senha) : false;
-  const chaveOk = comparaSegura(String(chave), esperada);
+  const chaveOk = chave ? comparaSegura(String(chave), esperada) : false;
 
   // Resposta única para qualquer combinação errada: dizer qual fator falhou
   // entregaria ao atacante se já tem a senha ou já tem a chave.
@@ -323,6 +335,26 @@ router.post("/auth/convite-time/:token", limiteConviteTime, (req, res) => {
   res.json({ id: userId, email, role: "vendedor", entityId: sellerId });
 });
 
+// ── Convite da equipe RYCS (CS) ────────────────────────────────────────────
+// A pessoa abre /equipe/<token>, cria a senha e já entra no admin limitado.
+router.get("/auth/convite-equipe/:token", (req, res) => {
+  const c = conviteEquipe(req.params.token);
+  if (c.erro) return res.status(c.erro[0]).json({ error: c.erro[1] });
+  res.json({ nome: c.convite.nome, email: c.convite.email });
+});
+
+router.post("/auth/convite-equipe/:token", (req, res) => {
+  const senha = String(req.body?.senha || "");
+  const erroSenha = validarSenhaEmpresa(senha);
+  if (erroSenha) return res.status(400).json({ error: erroSenha, campo: "senha" });
+  if (!req.body?.aceitouTermos) return res.status(400).json({ error: "Aceite os termos de uso para continuar.", campo: "termos" });
+  const r = aceitarConviteEquipe(req.params.token, bcrypt.hashSync(senha, 10));
+  if (r.erro) return res.status(r.erro[0]).json({ error: r.erro[1] });
+  const token = signToken({ id: r.userId, role: "cs", entityId: null });
+  res.cookie("sm_token", token, COOKIE_OPTS);
+  res.json({ id: r.userId, email: r.email, role: "cs", entityId: null });
+});
+
 router.post("/auth/forgot-password", async (req, res) => {
   const { email } = req.body;
   if (!email) return res.status(400).json({ error: "E-mail é obrigatório" });
@@ -396,6 +428,11 @@ router.get("/auth/me", (req, res) => {
     if (!user) {
       res.clearCookie("sm_token", { path: "/" });
       return res.status(401).json({ error: "Usuário não encontrado" });
+    }
+    // Equipe RYCS suspensa pelo admin perde a sessão.
+    if (user.role === "cs" && !equipeAtiva(user.id)) {
+      res.clearCookie("sm_token", { path: "/" });
+      return res.status(401).json({ error: "Acesso suspenso. Fale com a RYCS." });
     }
     res.json(user);
   } catch {

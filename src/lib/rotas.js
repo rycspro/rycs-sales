@@ -64,6 +64,11 @@ export function resolver(caminho = typeof window !== "undefined" ? window.locati
     const token = bruto.slice("/comecar/".length).split("/")[0];
     if (token) return { tipo: "convite-onboarding", token };
   }
+  // Convite da equipe RYCS (CS) para o admin limitado: /equipe/<token>.
+  if (bruto.startsWith("/equipe/")) {
+    const token = bruto.slice("/equipe/".length).split("/")[0];
+    if (token) return { tipo: "convite-equipe", token };
+  }
   // Convite do time interno da empresa (Meu time): /time/<token>.
   if (bruto.startsWith("/time/")) {
     const token = bruto.slice("/time/".length).split("/")[0];
