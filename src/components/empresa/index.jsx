@@ -34,7 +34,6 @@ const AcademyEmpresa = lazy(() => import("./AcademyEmpresa.jsx"));
 const MeuTime = lazy(() => import("../gestao/MeuTime.jsx"));
 const MetasDesempenho = lazy(() => import("../gestao/MetasDesempenho.jsx"));
 const Fechamentos = lazy(() => import("../gestao/Fechamentos.jsx"));
-const GeradorPedidos = lazy(() => import("../gestao/GeradorPedidos.jsx"));
 const GestaoTarefas = lazy(() => import("../gestao/GestaoTarefas.jsx"));
 const DiscadoraEmpresa = lazy(() => import("../voice/DiscadoraEmpresa.jsx"));
 
@@ -92,8 +91,15 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
     const avisos = { conectado: `${nome} conectado.`, cancelado: `Conexão com o ${nome} cancelada.`, sessao: "A sessão de conexão expirou. Tente de novo.", em_uso: "Este Instagram já está conectado em outra empresa." };
     aviso?.(avisos[instagram || erp] || `Não foi possível conectar o ${nome}. Tente de novo.`);
   }, []);
-  const [pedidoAberto, setPedidoAberto] = useState("");
-  const abrirPedido = (id) => { setPedidoAberto(id); setAba?.("pedidos"); };
+  // "Gerar pedido" nas conversas e na ficha do lead abre a Nova venda em Fechamentos
+  // com as fontes já escolhidas; a empresa confere antes de salvar.
+  const [vendaInicial, setVendaInicial] = useState(null);
+  const abrirPedido = (fontes) => { setVendaInicial({ ...fontes, k: Date.now() }); setAba?.("fechamentos"); };
+  useEffect(() => {
+    const ouvir = (e) => abrirPedido(e.detail || {});
+    window.addEventListener("rycs:gerar-pedido", ouvir);
+    return () => window.removeEventListener("rycs:gerar-pedido", ouvir);
+  }, []);
 
   const emp = db.companies.find((c) => c.id === db.companyId) || db.companies[0];
   const filtroAtual = filtros[aba] || null;
@@ -222,8 +228,13 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
       )}
       {aba === "meu-time" && <MeuTime aviso={aviso} />}
       {aba === "metas-desempenho" && <MetasDesempenho aviso={aviso} />}
-      {aba === "fechamentos" && <Fechamentos aviso={aviso} />}
-      {aba === "gerador-pedidos" && <GeradorPedidos aviso={aviso} />}
+      {(aba === "fechamentos" || aba === "gerador-pedidos") && (
+        <Fechamentos aviso={aviso}
+          time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
+          campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
+          inicial={vendaInicial} onInicialUsado={() => setVendaInicial(null)}
+          onIrIntegracoes={() => setAba?.("integracoes")} />
+      )}
       {aba === "gestao-tarefas" && <GestaoTarefas aviso={aviso} />}
       {(aba === "planos" || aba === "pagamentos" || aba === "pagamentos-visibilidade") && (
         <PagamentosEmpresa emp={emp} db={db} up={up} aviso={aviso} recarregar={recarregar}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, FileText, Loader, MessageSquarePlus, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { ExternalLink, FileText, Loader, MessageSquarePlus, ReceiptText, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { api, API_URL } from "../../../lib/api.js";
 import { CATEGORIAS_QUALIFICACAO, STATUS_EVIDENCIA, STATUS_FICHA } from "../../../../shared/qualificacaoFicha.js";
 import { BarraProgresso, ChipStatus } from "./ui.jsx";
@@ -152,9 +152,15 @@ export default function FichaLeadEmpresa({ leadId, onClose, onAtualizado }) {
             <h2 id={tituloId} className="vx-disp" style={{ margin: "4px 0", wordBreak: "break-word" }}>{lead.nome || (dados ? "Lead sem nome" : "Carregando...")}</h2>
             {dados && <ChipStatus status={dados.status} />}
           </div>
-          <button ref={fecharRef} type="button" className="vx-btn vx-btn-ghost" style={{ minWidth: 44, minHeight: 44 }} onClick={onClose} aria-label="Fechar ficha">
-            <X size={18} />
-          </button>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }}
+              onClick={() => { window.dispatchEvent(new CustomEvent("rycs:gerar-pedido", { detail: { leadId, nome: lead.nome || "" } })); onClose(); }}>
+              <ReceiptText size={14} aria-hidden="true" /> Gerar pedido
+            </button>
+            <button ref={fecharRef} type="button" className="vx-btn vx-btn-ghost" style={{ minWidth: 44, minHeight: 44 }} onClick={onClose} aria-label="Fechar ficha">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {erro && <div className="vx-notice" role="alert">{erro}</div>}

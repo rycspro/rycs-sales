@@ -1,8 +1,14 @@
 // Gestão Interna — Meu Time, Metas e Desempenho, Fechamentos.
 import { Router } from "express";
-import db from "../db.js";
+import db, { uid } from "../db.js";
 import { randomBytes } from "crypto";
 import { sendEmail } from "../services/email.js";
+import { notificar } from "./notifications.js";
+import * as pedidos from "../services/pedidos.js";
+import { conexaoErp, buscarContatos } from "../services/erp.js";
+import { armazenamentoDisponivel, salvar, lerBuffer, remover, ArquivoGrandeDemais } from "../services/arquivos.js";
+import { normalizarPedido, totais, editavel } from "../../shared/pedidos.js";
+import { normalizarServicos } from "../../shared/onboarding.js";
 import Anthropic from "@anthropic-ai/sdk";
 
 const router = Router();
@@ -157,6 +163,43 @@ function garantirTabelas() {
   `);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_clh_closing ON closing_history(closingId)`);
 
+  // ── Fechamentos v2: colunas aditivas (registros antigos seguem válidos) ──
+  const colunaSeFaltar = (tabela, coluna, def) => {
+    if (!db.prepare(`PRAGMA table_info(${tabela})`).all().some((c) => c.name === coluna)) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${def}`);
+  };
+  for (const [col, def] of [
+    ["numero", "INTEGER"], ["requestKey", "TEXT"], ["pedidoId", "TEXT"], ["conversaId", "TEXT"],
+    ["clientDocument", "TEXT"], ["clientAddress", "TEXT"], ["erpClientId", "TEXT"],
+    ["itens", "TEXT NOT NULL DEFAULT '[]'"], ["subtotal", "REAL"], ["discountValue", "REAL NOT NULL DEFAULT 0"],
+    ["discountStatus", "TEXT NOT NULL DEFAULT 'none'"], ["paymentTerms", "TEXT"], ["paymentDueDate", "INTEGER"],
+    ["receivedValue", "REAL NOT NULL DEFAULT 0"], ["payments", "TEXT NOT NULL DEFAULT '[]'"],
+    ["professionals", "TEXT NOT NULL DEFAULT '[]'"], ["documents", "TEXT NOT NULL DEFAULT '[]'"],
+    ["deliveryDate", "INTEGER"], ["fontes", "TEXT NOT NULL DEFAULT '[]'"], ["cancelledAt", "INTEGER"],
+    ["alertas", "TEXT NOT NULL DEFAULT '{}'"],
+  ]) colunaSeFaltar("closings", col, def);
+  for (const [col, def] of [["responsibleId", "INTEGER"], ["slaDays", "INTEGER"], ["autoTasks", "TEXT NOT NULL DEFAULT '[]'"]])
+    colunaSeFaltar("closing_pipeline_stages", col, def);
+  // Numera vendas antigas na ordem em que foram criadas.
+  const semNumero = db.prepare("SELECT id, companyId FROM closings WHERE numero IS NULL ORDER BY createdAt ASC").all();
+  if (semNumero.length) db.transaction(() => {
+    for (const r of semNumero) {
+      const n = (db.prepare("SELECT MAX(numero) AS n FROM closings WHERE companyId = ?").get(r.companyId).n || 0) + 1;
+      db.prepare("UPDATE closings SET numero = ? WHERE id = ?").run(n, r.id);
+    }
+  })();
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cls_numero ON closings(companyId, numero)`);
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cls_request ON closings(companyId, requestKey) WHERE requestKey IS NOT NULL`);
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cls_pedido ON closings(companyId, pedidoId) WHERE pedidoId IS NOT NULL`);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS closing_settings (
+      companyId TEXT PRIMARY KEY,
+      template TEXT NOT NULL DEFAULT 'personalizado',
+      automacoes TEXT NOT NULL DEFAULT '{}',
+      limiteDesconto REAL NOT NULL DEFAULT 10,
+      updatedAt INTEGER NOT NULL
+    )
+  `);
+
   // ── Tarefas do time interno (simples — usadas em Meu Time) ──
   db.exec(`
     CREATE TABLE IF NOT EXISTS team_tasks (
@@ -232,7 +275,9 @@ function garantirTabelas() {
 
 try { garantirTabelas(); } catch (e) { console.error("[gestao-interna] erro ao criar tabelas:", e.message); }
 
-const getCompanyId = (req) => req.user?.companyId || req.user?.empresa;
+// A sessão da empresa guarda o id dela em `entityId`. Só a empresa acessa a Gestão interna.
+const getCompanyId = (req) => (req.user?.role === "empresa" ? req.user.entityId : null);
+router.use("/gestao", (req, res, next) => (getCompanyId(req) ? next() : res.status(403).json({ error: "Apenas a empresa acessa a Gestão interna." })));
 
 // ═══════════════════════════════════════════════════════════════
 // DEPARTAMENTOS
@@ -543,49 +588,110 @@ router.delete("/gestao/goals/:id", (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════
-// PIPELINE STAGES
+// FECHAMENTOS — configuração (modelos de etapas e automações)
 // ═══════════════════════════════════════════════════════════════
+
+const DIA = 86400000;
+const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const txt = (v, max) => String(v ?? "").trim().slice(0, max);
+const dataOuNull = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+const quem = (req) => [req.user?.id || "system", req.user?.nome || "Empresa"];
+
+const MODELOS_ETAPAS = {
+  servicos: ["Venda realizada", "Contrato", "Pagamento", "Onboarding", "Em execução", "Concluído"],
+  produtos: ["Pedido aprovado", "Separação", "Envio", "Entrega", "Concluído"],
+};
+
+// Ligadas por padrão só as que não criam nada sozinhas.
+const AUTOMACOES_PADRAO = {
+  tarefaAposFechamento: false,
+  notificarResponsavelEtapa: true,
+  alertarPagamentos: true,
+  alertarEntregas: true,
+  aprovarDescontos: false,
+  registrarMetas: true,
+  sincronizarErp: false,
+};
+
+function configDe(companyId) {
+  const r = db.prepare("SELECT * FROM closing_settings WHERE companyId = ?").get(companyId);
+  return {
+    template: r?.template || "personalizado",
+    limiteDesconto: r?.limiteDesconto ?? 10,
+    automacoes: { ...AUTOMACOES_PADRAO, ...tryParse(r?.automacoes, {}) },
+  };
+}
+
+router.get("/gestao/closings-config", (req, res) => {
+  const companyId = getCompanyId(req);
+  res.json({ ...configDe(companyId), erpConectado: !!conexaoErp(companyId) });
+});
+
+router.put("/gestao/closings-config", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const atual = configDe(companyId);
+    const automacoes = { ...atual.automacoes };
+    for (const k of Object.keys(AUTOMACOES_PADRAO)) if (typeof req.body?.automacoes?.[k] === "boolean") automacoes[k] = req.body.automacoes[k];
+    const limite = req.body?.limiteDesconto === undefined ? atual.limiteDesconto : Math.min(100, Math.max(0, Number(req.body.limiteDesconto) || 0));
+    db.prepare(`INSERT INTO closing_settings (companyId, template, automacoes, limiteDesconto, updatedAt) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(companyId) DO UPDATE SET automacoes = excluded.automacoes, limiteDesconto = excluded.limiteDesconto, updatedAt = excluded.updatedAt`)
+      .run(companyId, atual.template, JSON.stringify(automacoes), limite, Date.now());
+    res.json(configDe(companyId));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ═══════════════════════════════════════════════════════════════
+// PIPELINE STAGES (etapas operacionais pós-venda)
+// ═══════════════════════════════════════════════════════════════
+
+const etapasAtivas = (companyId) => db.prepare(
+  "SELECT * FROM closing_pipeline_stages WHERE companyId = ? AND isArchived = 0 ORDER BY position ASC"
+).all(companyId);
+
+function criarEtapas(companyId, nomes) {
+  const now = Date.now();
+  const ins = db.prepare("INSERT INTO closing_pipeline_stages (companyId, name, position, isInitial, isCompletion, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  nomes.forEach((n, i) => ins.run(companyId, n, i, i === 0 ? 1 : 0, i === nomes.length - 1 ? 1 : 0, now, now));
+}
+
+function serializarEtapa(s) {
+  return { ...s, autoTasks: tryParse(s.autoTasks, []) };
+}
 
 router.get("/gestao/pipeline-stages", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    let rows = db.prepare(
-      "SELECT * FROM closing_pipeline_stages WHERE companyId = ? AND isArchived = 0 ORDER BY position ASC"
-    ).all(companyId);
-    if (rows.length === 0) {
-      const now = Date.now();
-      const defaults = [
-        { name: "Venda registrada", position: 0, isInitial: 1, isCompletion: 0 },
-        { name: "Em processamento", position: 1, isInitial: 0, isCompletion: 0 },
-        { name: "Em acompanhamento", position: 2, isInitial: 0, isCompletion: 0 },
-        { name: "Concluído", position: 3, isInitial: 0, isCompletion: 1 },
-      ];
-      const ins = db.prepare(
-        "INSERT INTO closing_pipeline_stages (companyId, name, position, isInitial, isCompletion, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)"
-      );
-      for (const d of defaults) ins.run(companyId, d.name, d.position, d.isInitial, d.isCompletion, now, now);
-      rows = db.prepare(
-        "SELECT * FROM closing_pipeline_stages WHERE companyId = ? AND isArchived = 0 ORDER BY position ASC"
-      ).all(companyId);
-    }
-    res.json(rows);
-  } catch (e) { res.json([]); }
+    if (!etapasAtivas(companyId).length) criarEtapas(companyId, ["Venda registrada", "Em processamento", "Em acompanhamento", "Concluído"]);
+    const contagem = new Map(db.prepare("SELECT stageId, COUNT(*) AS n FROM closings WHERE companyId = ? AND validationStatus != 'cancelled' GROUP BY stageId").all(companyId).map((r) => [r.stageId, r.n]));
+    res.json(etapasAtivas(companyId).map((s) => ({ ...serializarEtapa(s), vendas: contagem.get(s.id) || 0 })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+function normalizarAutoTasks(lista) {
+  return (Array.isArray(lista) ? lista : []).slice(0, 10)
+    .map((t) => ({ titulo: txt(t?.titulo, 160), prazoDias: Math.max(0, Math.min(365, parseInt(t?.prazoDias, 10) || 0)) }))
+    .filter((t) => t.titulo);
+}
+
+function responsavelValido(companyId, id) {
+  if (id === null || id === "" || id === undefined) return null;
+  return db.prepare("SELECT id FROM internal_team WHERE id = ? AND companyId = ?").get(Number(id), companyId)?.id ?? null;
+}
 
 router.post("/gestao/pipeline-stages", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { name, color, isInitial, isCompletion } = req.body;
+    const name = txt(req.body?.name, 60);
     if (!name) return res.status(400).json({ error: "Nome é obrigatório." });
     const now = Date.now();
-    const maxPos = db.prepare(
-      "SELECT MAX(position) as mx FROM closing_pipeline_stages WHERE companyId = ?"
-    ).get(companyId);
-    const position = (maxPos?.mx ?? -1) + 1;
+    const position = (db.prepare("SELECT MAX(position) as mx FROM closing_pipeline_stages WHERE companyId = ? AND isArchived = 0").get(companyId)?.mx ?? -1) + 1;
     const result = db.prepare(`
-      INSERT INTO closing_pipeline_stages (companyId, name, color, position, isInitial, isCompletion, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(companyId, name, color || "#318CE7", position, isInitial ? 1 : 0, isCompletion ? 1 : 0, now, now);
+      INSERT INTO closing_pipeline_stages (companyId, name, color, position, isInitial, isCompletion, responsibleId, slaDays, autoTasks, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)
+    `).run(companyId, name, txt(req.body?.color, 20) || "#318CE7", position, responsavelValido(companyId, req.body?.responsibleId),
+      dataOuNull(req.body?.slaDays), JSON.stringify(normalizarAutoTasks(req.body?.autoTasks)), now, now);
+    db.prepare("UPDATE closing_settings SET template = 'personalizado' WHERE companyId = ?").run(companyId);
     res.json({ success: true, id: Number(result.lastInsertRowid) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -593,15 +699,24 @@ router.post("/gestao/pipeline-stages", (req, res) => {
 router.patch("/gestao/pipeline-stages/:id", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const fields = ["name", "color", "isInitial", "isCompletion", "isArchived"];
+    const etapa = db.prepare("SELECT * FROM closing_pipeline_stages WHERE id = ? AND companyId = ? AND isArchived = 0").get(req.params.id, companyId);
+    if (!etapa) return res.status(404).json({ error: "Etapa não encontrada." });
+    const b = req.body || {};
     const sets = []; const params = [];
-    for (const f of fields) {
-      if (req.body[f] !== undefined) { sets.push(`${f} = ?`); params.push(typeof req.body[f] === "boolean" ? (req.body[f] ? 1 : 0) : req.body[f]); }
-    }
+    const set = (k, v) => { sets.push(`${k} = ?`); params.push(v); };
+    if (b.name !== undefined) { const n = txt(b.name, 60); if (!n) return res.status(400).json({ error: "Nome é obrigatório." }); set("name", n); }
+    if (b.color !== undefined) set("color", txt(b.color, 20));
+    if (b.isCompletion !== undefined) set("isCompletion", b.isCompletion ? 1 : 0);
+    if (b.isInitial !== undefined) set("isInitial", b.isInitial ? 1 : 0);
+    if (b.responsibleId !== undefined) set("responsibleId", responsavelValido(companyId, b.responsibleId));
+    if (b.slaDays !== undefined) set("slaDays", dataOuNull(b.slaDays));
+    if (b.autoTasks !== undefined) set("autoTasks", JSON.stringify(normalizarAutoTasks(b.autoTasks)));
     if (!sets.length) return res.json({ success: true });
-    sets.push("updatedAt = ?"); params.push(Date.now());
-    params.push(req.params.id, companyId);
-    db.prepare(`UPDATE closing_pipeline_stages SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params);
+    set("updatedAt", Date.now());
+    db.transaction(() => {
+      if (b.isInitial) db.prepare("UPDATE closing_pipeline_stages SET isInitial = 0 WHERE companyId = ?").run(companyId);
+      db.prepare(`UPDATE closing_pipeline_stages SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params, etapa.id, companyId);
+    })();
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -613,194 +728,815 @@ router.post("/gestao/pipeline-stages/reorder", (req, res) => {
     if (!Array.isArray(stages)) return res.status(400).json({ error: "Lista de etapas é obrigatória." });
     const now = Date.now();
     const upd = db.prepare("UPDATE closing_pipeline_stages SET position = ?, updatedAt = ? WHERE id = ? AND companyId = ?");
-    for (const s of stages) upd.run(s.position, now, s.id, companyId);
+    db.transaction(() => { for (const s of stages) upd.run(Number(s.position) || 0, now, s.id, companyId); })();
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Excluir etapa: as vendas dela precisam ir para outra etapa antes. A etapa é
+// arquivada (não apagada) para o histórico continuar apontando para ela.
+router.post("/gestao/pipeline-stages/:id/excluir", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const etapa = db.prepare("SELECT * FROM closing_pipeline_stages WHERE id = ? AND companyId = ? AND isArchived = 0").get(req.params.id, companyId);
+    if (!etapa) return res.status(404).json({ error: "Etapa não encontrada." });
+    const restantes = etapasAtivas(companyId).filter((s) => s.id !== etapa.id);
+    if (!restantes.length) return res.status(400).json({ error: "Mantenha ao menos uma etapa." });
+    const vinculadas = db.prepare("SELECT id FROM closings WHERE companyId = ? AND stageId = ?").all(companyId, etapa.id);
+    const destino = req.body?.transferTo ? restantes.find((s) => s.id === Number(req.body.transferTo)) : null;
+    if (vinculadas.length && !destino) {
+      return res.status(409).json({ error: `Esta etapa tem ${vinculadas.length} venda(s). Escolha para qual etapa transferir.`, vendas: vinculadas.length });
+    }
+    const [porId, porNome] = quem(req);
+    const now = Date.now();
+    db.transaction(() => {
+      const hist = db.prepare("INSERT INTO closing_history (closingId, action, fromStageId, toStageId, notes, performedById, performedByName, createdAt) VALUES (?, 'stage_change', ?, ?, ?, ?, ?, ?)");
+      for (const v of vinculadas) {
+        db.prepare("UPDATE closings SET stageId = ?, updatedAt = ? WHERE id = ?").run(destino.id, now, v.id);
+        hist.run(v.id, etapa.id, destino.id, `Etapa "${etapa.name}" excluída`, porId, porNome, now);
+      }
+      db.prepare("UPDATE closing_pipeline_stages SET isArchived = 1, isInitial = 0, updatedAt = ? WHERE id = ?").run(now, etapa.id);
+      if (etapa.isInitial) db.prepare("UPDATE closing_pipeline_stages SET isInitial = 1 WHERE id = ?").run(restantes[0].id);
+    })();
+    res.json({ success: true, transferidas: vinculadas.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Aplica um modelo de etapas. As etapas atuais são arquivadas e as vendas
+// abertas vão para a primeira etapa do novo modelo (a tela avisa antes).
+router.post("/gestao/pipeline-stages/modelo", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const modelo = String(req.body?.modelo || "");
+    if (modelo !== "personalizado" && !MODELOS_ETAPAS[modelo]) return res.status(400).json({ error: "Modelo inválido." });
+    const now = Date.now();
+    const [porId, porNome] = quem(req);
+    db.transaction(() => {
+      if (modelo !== "personalizado") {
+        const antigas = etapasAtivas(companyId);
+        db.prepare("UPDATE closing_pipeline_stages SET isArchived = 1, isInitial = 0, updatedAt = ? WHERE companyId = ? AND isArchived = 0").run(now, companyId);
+        criarEtapas(companyId, MODELOS_ETAPAS[modelo]);
+        const primeira = etapasAtivas(companyId)[0];
+        const vendas = db.prepare("SELECT id, stageId FROM closings WHERE companyId = ?").all(companyId);
+        const hist = db.prepare("INSERT INTO closing_history (closingId, action, fromStageId, toStageId, notes, performedById, performedByName, createdAt) VALUES (?, 'stage_change', ?, ?, 'Novo modelo de etapas aplicado', ?, ?, ?)");
+        for (const v of vendas) {
+          db.prepare("UPDATE closings SET stageId = ?, updatedAt = ? WHERE id = ?").run(primeira.id, now, v.id);
+          if (antigas.some((a) => a.id === v.stageId)) hist.run(v.id, v.stageId, primeira.id, porId, porNome, now);
+        }
+      }
+      db.prepare(`INSERT INTO closing_settings (companyId, template, automacoes, limiteDesconto, updatedAt) VALUES (?, ?, '{}', 10, ?)
+        ON CONFLICT(companyId) DO UPDATE SET template = excluded.template, updatedAt = excluded.updatedAt`).run(companyId, modelo, now);
+    })();
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ═══════════════════════════════════════════════════════════════
-// FECHAMENTOS
+// FECHAMENTOS — vendas
 // ═══════════════════════════════════════════════════════════════
+
+const ORIGENS_VENDA = ["manual", "internal", "rycs", "erp", "whatsapp", "instagram"];
+
+function situacaoPagamento(c) {
+  if (c.validationStatus === "cancelled") return "cancelado";
+  const total = c.totalValue || 0, recebido = c.receivedValue || 0;
+  if (recebido >= total - 0.005) return "pago";
+  if (c.paymentDueDate && c.paymentDueDate < Date.now()) return "atrasado";
+  return recebido > 0 ? "parcial" : "pendente";
+}
+
+function serializarVenda(c) {
+  if (!c) return c;
+  const out = {
+    ...c,
+    itens: tryParse(c.itens, []), payments: tryParse(c.payments, []), professionals: tryParse(c.professionals, []),
+    documents: tryParse(c.documents, []).map(({ chave, ...d }) => d), fontes: tryParse(c.fontes, []),
+    customFields: tryParse(c.customFields, null), alertas: undefined, requestKey: undefined,
+  };
+  out.paymentStatus = situacaoPagamento(c);
+  out.pendingValue = c.validationStatus === "cancelled" ? 0 : r2(Math.max(0, (c.totalValue || 0) - (c.receivedValue || 0)));
+  out.commissionTotal = r2(out.professionals.reduce((s, p) => s + (p.comissaoValor || 0), 0) || c.commissionValue || 0);
+  return out;
+}
+
+const vendaBruta = (companyId, id) => db.prepare(
+  "SELECT c.*, s.name as stageName, s.color as stageColor, s.isCompletion as stageIsCompletion FROM closings c LEFT JOIN closing_pipeline_stages s ON c.stageId = s.id WHERE c.id = ? AND c.companyId = ?"
+).get(id, companyId);
+
+// Comissões seguem as regras já cadastradas: interno usa o percentual do Meu
+// time; externo usa o valor de "venda" da campanha, que é pago pelo fluxo de
+// validação da campanha — aqui só fica registrado.
+function calcularProfissionais(companyId, lista, total, campaignId, anteriores = []) {
+  const campanha = campaignId ? db.prepare("SELECT comissoes FROM campaigns WHERE id = ? AND companyId = ?").get(campaignId, companyId) : null;
+  const valorCampanha = Number(tryParse(campanha?.comissoes, {}).venda) || 0;
+  const vistos = new Set();
+  const out = [];
+  for (const p of (Array.isArray(lista) ? lista : []).slice(0, 20)) {
+    const chave = `${p?.tipo}:${p?.id}`;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    const antes = anteriores.find((a) => `${a.tipo}:${a.id}` === chave);
+    if (p?.tipo === "interno") {
+      const m = db.prepare("SELECT id, name, compensationModel, commissionPercent FROM internal_team WHERE id = ? AND companyId = ?").get(Number(p.id), companyId);
+      if (!m) continue;
+      const pct = ["fixo_comissao", "comissionado", "personalizado"].includes(m.compensationModel) ? Number(m.commissionPercent) || 0 : 0;
+      const valor = r2(total * pct / 100);
+      out.push({
+        tipo: "interno", id: m.id, nome: m.name, papel: txt(p.papel, 40) || "Responsável",
+        comissaoPercentual: pct, comissaoValor: valor, regra: pct ? `${pct}% do valor (Meu time)` : "Sem comissão no cadastro do Meu time",
+        // Aprovação vale só para o valor aprovado: mudou o valor, volta a "prevista".
+        comissaoStatus: antes?.comissaoStatus === "aprovada" && antes.comissaoValor === valor ? "aprovada" : "prevista",
+      });
+    } else if (p?.tipo === "externo") {
+      const s = db.prepare("SELECT s.id, s.nome FROM sellers s JOIN applications a ON a.sellerId = s.id WHERE s.id = ? AND a.companyId = ? AND a.status = 'aprovado'").get(String(p.id), companyId);
+      if (!s) continue;
+      out.push({
+        tipo: "externo", id: s.id, nome: s.nome, papel: txt(p.papel, 40) || "Profissional RYCS",
+        comissaoPercentual: null, comissaoValor: campaignId ? valorCampanha : 0,
+        regra: campaignId ? "Comissão de venda da campanha, paga após a validação na campanha" : "Vincule a campanha para registrar a comissão",
+        comissaoStatus: "campanha",
+      });
+    }
+  }
+  return out;
+}
+
+// Junta o que veio da tela com o registro atual e calcula os valores no servidor.
+function montarVenda(companyId, b, atual = null) {
+  const base = atual ? serializarVenda(atual) : {};
+  const pega = (k) => (b[k] !== undefined ? b[k] : base[k]);
+  const clientName = txt(pega("clientName"), 120);
+  if (clientName.length < 2) return { erro: "Informe o cliente." };
+  const p = normalizarPedido({ itens: pega("itens") || [], desconto: pega("discountValue") || 0 });
+  // Itens marcados como serviço continuam serviço depois de normalizados.
+  const tipos = (pega("itens") || []).filter((i) => String(i?.nome || "").trim()).map((i) => (i.tipo === "servico" ? "servico" : "produto"));
+  const itens = p.itens.map((i, idx) => ({ ...i, tipo: tipos[idx] || "produto" }));
+  const { subtotal } = totais({ itens });
+  let totalValue, discountValue;
+  if (itens.length) {
+    discountValue = Math.min(p.desconto, subtotal);
+    totalValue = r2(subtotal - discountValue);
+  } else {
+    // Vendas antigas, sem itens, guardam só o valor total.
+    discountValue = 0;
+    totalValue = r2(Math.max(0, Number(pega("totalValue")) || 0));
+  }
+  if (!(totalValue > 0)) return { erro: itens.length ? "Informe quantidade e valor dos itens." : "Inclua ao menos um produto ou serviço." };
+  const campaignIdBruto = pega("campaignId");
+  const campaignId = campaignIdBruto ? db.prepare("SELECT id FROM campaigns WHERE id = ? AND companyId = ?").get(String(campaignIdBruto), companyId)?.id || null : null;
+  if (campaignIdBruto && !campaignId) return { erro: "Campanha não encontrada." };
+  const sellerId = responsavelValido(companyId, pega("sellerId"));
+  const seller = sellerId ? db.prepare("SELECT name FROM internal_team WHERE id = ?").get(sellerId) : null;
+  const lista = [...(sellerId ? [{ tipo: "interno", id: sellerId, papel: "Responsável" }] : []), ...(pega("professionals") || [])];
+  const professionals = calcularProfissionais(companyId, lista, totalValue, campaignId, base.professionals || []);
+  const origin = ORIGENS_VENDA.includes(pega("origin")) ? pega("origin") : "manual";
+  return {
+    v: {
+      clientName, clientEmail: txt(pega("clientEmail"), 160).toLowerCase() || null, clientPhone: txt(pega("clientPhone"), 30) || null,
+      clientDocument: txt(pega("clientDocument"), 20).replace(/\D/g, "") || null, clientAddress: txt(pega("clientAddress"), 300) || null,
+      erpClientId: txt(pega("erpClientId"), 80) || null, leadId: txt(pega("leadId"), 80) || null,
+      itens: JSON.stringify(itens), subtotal: itens.length ? subtotal : totalValue, discountValue, totalValue,
+      productOrService: itens.length ? itens.map((i) => i.nome).join(", ").slice(0, 500) : txt(pega("productOrService"), 500) || null,
+      description: txt(pega("description"), 1000) || null, notes: txt(pega("notes"), 2000) || null,
+      sellerId, sellerName: seller?.name || null, origin, campaignId,
+      paymentMethod: txt(pega("paymentMethod"), 40) || null, paymentTerms: txt(pega("paymentTerms"), 200) || null,
+      paymentDueDate: dataOuNull(pega("paymentDueDate")), deliveryDate: dataOuNull(pega("deliveryDate")),
+      closingDate: dataOuNull(pega("closingDate")) || Date.now(),
+      professionals: JSON.stringify(professionals),
+      commissionValue: r2(professionals.filter((x) => x.tipo === "interno").reduce((s, x) => s + x.comissaoValor, 0)) || null,
+    },
+  };
+}
+
+function precisaAprovarDesconto(companyId, v) {
+  if (!(v.discountValue > 0)) return false;
+  const cfg = configDe(companyId);
+  if (!cfg.automacoes.aprovarDescontos) return false;
+  return v.subtotal > 0 && (v.discountValue / v.subtotal) * 100 > cfg.limiteDesconto;
+}
+
+function historico(closingId, action, req, extra = {}) {
+  const [porId, porNome] = quem(req);
+  db.prepare(`INSERT INTO closing_history (closingId, action, fromStageId, toStageId, fromStatus, toStatus, notes, performedById, performedByName, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(closingId, action, extra.fromStageId ?? null, extra.toStageId ?? null,
+    extra.fromStatus ?? null, extra.toStatus ?? null, extra.notes ?? null, porId, porNome, Date.now());
+}
+
+// Itens novos digitados na venda podem entrar no catálogo de serviços da empresa (Materiais).
+function adicionarAoCatalogo(companyId, itens) {
+  const novos = itens.filter((i) => i.salvarNoCatalogo && String(i.nome || "").trim());
+  if (!novos.length) return;
+  const emp = db.prepare("SELECT servicos FROM companies WHERE id = ?").get(companyId);
+  if (!emp) return;
+  const lista = tryParse(emp.servicos, []);
+  const nomes = new Set(lista.map((s) => String(s?.nome || "").toLowerCase()));
+  for (const i of novos) {
+    const nome = String(i.nome).trim();
+    if (nomes.has(nome.toLowerCase())) continue;
+    nomes.add(nome.toLowerCase());
+    lista.push({ nome, valor: (Number(i.valor) || 0).toFixed(2).replace(".", ",") });
+  }
+  db.prepare("UPDATE companies SET servicos = ? WHERE id = ?").run(JSON.stringify(normalizarServicos(lista)), companyId);
+}
+
+const usuariosDaEmpresa = (companyId) => db.prepare("SELECT id FROM users WHERE role = 'empresa' AND entityId = ?").all(companyId).map((u) => u.id);
+const usuarioDoMembro = (memberId) => (memberId ? db.prepare("SELECT userId FROM internal_team WHERE id = ?").get(memberId)?.userId || null : null);
+
+function criarTarefaVinculada(companyId, closing, { titulo, prazoDias, responsavelId, etapaId = null, chave }, criadoPor) {
+  const vinculo = { tipo: "fechamento", id: closing.id, numero: closing.numero, etapa: etapaId, chave };
+  const ja = db.prepare(`SELECT 1 FROM gestao_tarefas WHERE companyId = ? AND json_extract(vinculo, '$.tipo') = 'fechamento'
+    AND json_extract(vinculo, '$.id') = ? AND json_extract(vinculo, '$.chave') = ?`).get(companyId, closing.id, chave);
+  if (ja) return;
+  const now = Date.now();
+  db.prepare(`INSERT INTO gestao_tarefas (companyId, title, description, category, tipo, responsaveis, dueDate, priority, status, validationType, checklist, vinculo, createdById, createdAt, updatedAt)
+    VALUES (?, ?, ?, 'Pós-venda', 'unica', ?, ?, 'normal', 'pending', 'self', '[]', ?, ?, ?, ?)`)
+    .run(companyId, `${titulo} — ${closing.clientName} (#${closing.numero})`, `Gerada pelo fechamento #${closing.numero}.`,
+      JSON.stringify(responsavelId ? [responsavelId] : []), prazoDias ? now + prazoDias * DIA : null, JSON.stringify(vinculo), criadoPor, now, now);
+}
+
+// Ao entrar numa etapa: tarefas automáticas da etapa e aviso ao responsável.
+function aoEntrarNaEtapa(companyId, closingId, req) {
+  const c = vendaBruta(companyId, closingId);
+  const etapa = c?.stageId ? db.prepare("SELECT * FROM closing_pipeline_stages WHERE id = ?").get(c.stageId) : null;
+  if (!etapa) return;
+  const responsavelId = etapa.responsibleId || c.sellerId || null;
+  tryParse(etapa.autoTasks, []).forEach((t, i) => criarTarefaVinculada(companyId, c, {
+    titulo: t.titulo, prazoDias: t.prazoDias || etapa.slaDays || 0, responsavelId, etapaId: etapa.id, chave: `etapa-${etapa.id}-${i}`,
+  }, req.user?.id || "system"));
+  const cfg = configDe(companyId);
+  const userId = usuarioDoMembro(etapa.responsibleId);
+  if (cfg.automacoes.notificarResponsavelEtapa && userId) {
+    try { notificar(userId, "fechamento", `Venda #${c.numero} chegou em "${etapa.name}"`, `${c.clientName} — ${Number(c.totalValue).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`); }
+    catch (e) { console.warn("[fechamentos] notificar:", e.message); }
+  }
+}
+
+// Recalcula as metas de vendas a partir das vendas aprovadas (idempotente).
+function sincronizarMetas(companyId) {
+  const metas = db.prepare("SELECT * FROM goals WHERE companyId = ? AND indicatorType IN ('sales', 'sales_value')").all(companyId);
+  for (const g of metas) {
+    let where = "companyId = ? AND validationStatus = 'confirmed' AND closingDate >= ? AND closingDate <= ?";
+    const params = [companyId, g.startDate, g.endDate];
+    if (g.scope === "individual") { if (!g.assigneeId) continue; where += " AND sellerId = ?"; params.push(g.assigneeId); }
+    else if (g.scope === "department") { if (!g.departmentId) continue; where += " AND sellerId IN (SELECT id FROM internal_team WHERE departmentId = ?)"; params.push(g.departmentId); }
+    const r = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(totalValue), 0) AS v FROM closings WHERE ${where}`).get(...params);
+    db.prepare("UPDATE goals SET currentValue = ?, updatedAt = ? WHERE id = ?").run(g.indicatorType === "sales" ? r.n : r2(r.v), Date.now(), g.id);
+  }
+}
+
+const dadosDoPedido = (c) => ({
+  cliente: { nome: c.clientName, documento: c.clientDocument || "", telefone: c.clientPhone || "", email: c.clientEmail || "", endereco: c.clientAddress || "", erpId: c.erpClientId || "" },
+  itens: tryParse(c.itens, []), desconto: c.discountValue || 0, frete: 0, observacoes: c.notes || "",
+});
+
+// Venda aprovada vira pedido aprovado (o mesmo pedido do gerador), uma vez só.
+function aprovarPedidoDaVenda(companyId, closingId, req) {
+  const c = vendaBruta(companyId, closingId);
+  if (!tryParse(c.itens, []).length) return null;
+  let pid = c.pedidoId;
+  if (!pid) {
+    pid = pedidos.criarManual(companyId, req.user.id, dadosDoPedido(c)).id;
+    db.prepare("UPDATE closings SET pedidoId = ? WHERE id = ?").run(pid, c.id);
+  } else {
+    const p = pedidos.pedidoDe(companyId, pid);
+    if (p && editavel(p.status)) pedidos.editar(companyId, pid, dadosDoPedido(c));
+  }
+  const p = pedidos.pedidoDe(companyId, pid);
+  if (p && editavel(p.status)) pedidos.aprovar(companyId, pid, req.user.id);
+  return pid;
+}
+
+async function enviarVendaAoErp(companyId, closingId, req) {
+  const pid = aprovarPedidoDaVenda(companyId, closingId, req);
+  if (!pid) throw Object.assign(new Error("Inclua os itens da venda para enviar ao ERP."), { validacao: true });
+  const p = pedidos.pedidoDe(companyId, pid);
+  if (p.status === "enviado") return p;
+  return pedidos.enviarAoErp(companyId, pid, { reenviar: false });
+}
 
 router.get("/gestao/closings", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { startDate, endDate, sellerId, origin, validationStatus, stageId, search, minValue, maxValue } = req.query;
-    let sql = "SELECT c.*, s.name as stageName, s.color as stageColor FROM closings c LEFT JOIN closing_pipeline_stages s ON c.stageId = s.id WHERE c.companyId = ?";
+    const q = req.query;
+    const now = Date.now();
+    let sql = "SELECT c.*, s.name as stageName, s.color as stageColor, s.isCompletion as stageIsCompletion FROM closings c LEFT JOIN closing_pipeline_stages s ON c.stageId = s.id WHERE c.companyId = ?";
     const params = [companyId];
-    if (startDate) { sql += " AND c.closingDate >= ?"; params.push(Number(startDate)); }
-    if (endDate) { sql += " AND c.closingDate <= ?"; params.push(Number(endDate)); }
-    if (sellerId) { sql += " AND c.sellerId = ?"; params.push(Number(sellerId)); }
-    if (origin) { sql += " AND c.origin = ?"; params.push(origin); }
-    if (validationStatus) { sql += " AND c.validationStatus = ?"; params.push(validationStatus); }
-    if (stageId) { sql += " AND c.stageId = ?"; params.push(Number(stageId)); }
-    if (minValue) { sql += " AND c.totalValue >= ?"; params.push(Number(minValue)); }
-    if (maxValue) { sql += " AND c.totalValue <= ?"; params.push(Number(maxValue)); }
-    if (search) {
-      sql += " AND (c.clientName LIKE '%' || ? || '%' OR c.productOrService LIKE '%' || ? || '%' OR c.sellerName LIKE '%' || ? || '%')";
-      params.push(search, search, search);
+    if (q.startDate) { sql += " AND c.closingDate >= ?"; params.push(Number(q.startDate)); }
+    if (q.endDate) { sql += " AND c.closingDate <= ?"; params.push(Number(q.endDate)); }
+    if (q.sellerId) {
+      sql += " AND (c.sellerId = ? OR EXISTS (SELECT 1 FROM json_each(c.professionals) WHERE json_extract(value, '$.tipo') = 'interno' AND json_extract(value, '$.id') = ?))";
+      params.push(Number(q.sellerId), Number(q.sellerId));
     }
-    sql += " ORDER BY c.closingDate DESC";
-    const rows = db.prepare(sql).all(...params);
-    res.json(rows);
-  } catch (e) { res.json([]); }
+    if (q.professionalId) {
+      sql += " AND EXISTS (SELECT 1 FROM json_each(c.professionals) WHERE json_extract(value, '$.tipo') = 'externo' AND json_extract(value, '$.id') = ?)";
+      params.push(String(q.professionalId));
+    }
+    if (q.campaignId) { sql += " AND c.campaignId = ?"; params.push(String(q.campaignId)); }
+    if (q.origin) { sql += " AND c.origin = ?"; params.push(String(q.origin)); }
+    if (q.validationStatus) { sql += " AND c.validationStatus = ?"; params.push(String(q.validationStatus)); }
+    if (q.stageId) { sql += " AND c.stageId = ?"; params.push(Number(q.stageId)); }
+    if (q.product) { sql += " AND lower(COALESCE(c.productOrService, '')) LIKE ?"; params.push(`%${String(q.product).toLowerCase()}%`); }
+    if (q.paymentStatus) {
+      const naoCancelada = " AND c.validationStatus != 'cancelled'";
+      const cond = {
+        pago: "c.receivedValue >= c.totalValue - 0.005",
+        atrasado: "c.receivedValue < c.totalValue - 0.005 AND c.paymentDueDate IS NOT NULL AND c.paymentDueDate < ?",
+        parcial: "c.receivedValue > 0 AND c.receivedValue < c.totalValue - 0.005 AND (c.paymentDueDate IS NULL OR c.paymentDueDate >= ?)",
+        pendente: "c.receivedValue <= 0 AND c.totalValue > 0 AND (c.paymentDueDate IS NULL OR c.paymentDueDate >= ?)",
+      }[q.paymentStatus];
+      if (cond) { sql += ` AND (${cond})${naoCancelada}`; if (cond.includes("?")) params.push(now); }
+    }
+    if (q.search) {
+      const t = String(q.search).trim();
+      sql += " AND (c.clientName LIKE '%' || ? || '%' OR c.clientPhone LIKE '%' || ? || '%' OR c.clientEmail LIKE '%' || ? || '%' OR CAST(c.numero AS TEXT) = ?)";
+      params.push(t, t, t, t.replace(/^#/, ""));
+    }
+    sql += " ORDER BY c.closingDate DESC, c.id DESC LIMIT 500";
+    res.json(db.prepare(sql).all(...params).map(serializarVenda));
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get("/gestao/closings-stats", (req, res) => {
   try {
     const companyId = getCompanyId(req);
     const { startDate, endDate } = req.query;
-    let where = "companyId = ?";
+    let where = "companyId = ? AND validationStatus != 'cancelled'";
     const params = [companyId];
     if (startDate) { where += " AND closingDate >= ?"; params.push(Number(startDate)); }
     if (endDate) { where += " AND closingDate <= ?"; params.push(Number(endDate)); }
+    const vendas = db.prepare(`SELECT * FROM closings WHERE ${where}`).all(...params).map(serializarVenda);
+    const soma = (lista, f) => r2(lista.reduce((s, c) => s + f(c), 0));
+    const aprovadas = vendas.filter((c) => c.validationStatus === "confirmed");
+    const count = vendas.length;
+    const totalValue = soma(vendas, (c) => c.totalValue || 0);
 
-    const confirmed = db.prepare(`SELECT COUNT(*) as cnt, COALESCE(SUM(totalValue), 0) as total, COALESCE(SUM(commissionValue), 0) as comissoes FROM closings WHERE ${where} AND validationStatus = 'confirmed'`).get(...params);
-    const pending = db.prepare(`SELECT COUNT(*) as cnt FROM closings WHERE ${where} AND validationStatus = 'pending'`).get(...params);
-    const cancelled = db.prepare(`SELECT COUNT(*) as cnt FROM closings WHERE ${where} AND validationStatus = 'cancelled'`).get(...params);
-    const allRows = db.prepare(`SELECT COUNT(*) as cnt, COALESCE(SUM(totalValue), 0) as total FROM closings WHERE ${where}`).get(...params);
+    // Alertas olham todas as vendas abertas, não só as do período.
+    const cfg = configDe(companyId);
+    const now = Date.now();
+    const abertas = db.prepare("SELECT c.*, s.isCompletion AS stageIsCompletion FROM closings c LEFT JOIN closing_pipeline_stages s ON s.id = c.stageId WHERE c.companyId = ? AND c.validationStatus != 'cancelled'").all(companyId);
+    const pagAtrasados = abertas.filter((c) => situacaoPagamento(c) === "atrasado");
+    const entAtrasadas = abertas.filter((c) => c.deliveryDate && c.deliveryDate < now && !c.stageIsCompletion);
+    const proximos = abertas.filter((c) => (c.paymentDueDate && c.paymentDueDate >= now && c.paymentDueDate <= now + 7 * DIA && situacaoPagamento(c) !== "pago")
+      || (c.deliveryDate && c.deliveryDate >= now && c.deliveryDate <= now + 7 * DIA && !c.stageIsCompletion));
 
     res.json({
-      totalValue: confirmed.total,
-      count: confirmed.cnt,
-      avgTicket: confirmed.cnt > 0 ? Math.round(confirmed.total / confirmed.cnt * 100) / 100 : 0,
-      commissions: confirmed.comissoes,
-      pendingCount: pending.cnt,
-      cancelledCount: cancelled.cnt,
-      allCount: allRows.cnt,
-      allValue: allRows.total,
+      totalValue, count, avgTicket: count ? r2(totalValue / count) : 0,
+      receivedValue: soma(vendas, (c) => c.receivedValue || 0),
+      pendingValue: soma(vendas, (c) => c.pendingValue),
+      commissions: soma(vendas, (c) => c.commissionTotal),
+      approvedCount: aprovadas.length, approvedValue: soma(aprovadas, (c) => c.totalValue || 0),
+      registeredCount: vendas.filter((c) => c.validationStatus === "pending").length,
+      alertas: {
+        pagamentosAtrasados: cfg.automacoes.alertarPagamentos ? { n: pagAtrasados.length, valor: soma(pagAtrasados, (c) => (c.totalValue || 0) - (c.receivedValue || 0)) } : null,
+        entregasAtrasadas: cfg.automacoes.alertarEntregas ? { n: entAtrasadas.length } : null,
+        descontosPendentes: abertas.filter((c) => c.discountStatus === "pending").length,
+        proximos7dias: proximos.length,
+      },
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Gerador inteligente: busca nas fontes e rascunho pela IA ─────────────
+
+router.get("/gestao/closings/busca", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const fonte = String(req.query.fonte || "");
+    const t = String(req.query.q || "").trim();
+    const like = `%${t.toLowerCase()}%`;
+    let itens = [];
+    if (fonte === "erp") {
+      itens = buscarContatos(companyId, t, 15).map((c) => ({ id: c.externoId, nome: c.nome, sub: c.documento || c.telefone || c.email || "" }));
+    } else if (fonte === "rycs") {
+      itens = db.prepare(`SELECT id, nome, empresa, telefone FROM leads WHERE companyId = ? AND (lower(nome) LIKE ? OR lower(COALESCE(empresa, '')) LIKE ? OR telefone LIKE ? OR lower(COALESCE(email, '')) LIKE ?)
+        ORDER BY atualizadoEm DESC LIMIT 15`).all(companyId, like, like, like, like)
+        .map((l) => ({ id: l.id, nome: l.nome, sub: [l.empresa, l.telefone].filter(Boolean).join(" · ") }));
+    } else if (fonte === "whatsapp" || fonte === "instagram") {
+      const canais = fonte === "whatsapp" ? ["whatsapp", "evolution"] : ["instagram"];
+      itens = db.prepare(`SELECT id, nome, usuario, telefone, ultimaTexto FROM canais_conversas WHERE companyId = ? AND canal IN (${canais.map(() => "?").join(",")})
+        AND (sellerId IS NULL OR leadId IS NOT NULL) AND (lower(nome) LIKE ? OR lower(usuario) LIKE ? OR telefone LIKE ?)
+        ORDER BY ultimaEm DESC LIMIT 15`).all(companyId, ...canais, like, like, like)
+        .map((v) => ({ id: v.id, nome: v.nome || (v.usuario ? `@${v.usuario}` : v.telefone), sub: String(v.ultimaTexto || "").slice(0, 60) }));
+    } else return res.status(400).json({ error: "Fonte inválida." });
+    res.json({ itens });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get("/gestao/closings/fontes", (req, res) => {
+  const companyId = getCompanyId(req);
+  const conta = (canais) => db.prepare(`SELECT COUNT(*) AS n FROM canais_conversas WHERE companyId = ? AND canal IN (${canais.map(() => "?").join(",")})`).get(companyId, ...canais).n;
+  res.json({
+    erp: !!conexaoErp(companyId),
+    rycs: true,
+    whatsapp: conta(["whatsapp", "evolution"]) > 0,
+    instagram: conta(["instagram"]) > 0,
+  });
+});
+
+router.post("/gestao/closings/gerar", async (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const b = req.body || {};
+    const r = await pedidos.rascunho(companyId, {
+      conversaIds: Array.isArray(b.conversaIds) ? b.conversaIds : [], leadId: String(b.leadId || ""), erpClienteId: String(b.erpClienteId || ""),
+    });
+    const c = r.cliente || {};
+    res.json({
+      clientName: c.nome || "", clientPhone: c.telefone || "", clientEmail: c.email || "", clientDocument: c.documento || "",
+      clientAddress: c.endereco || "", erpClientId: c.erpId || "", leadId: r.leadId || "", conversaId: r.conversaId || "",
+      itens: r.itens.map((i) => ({ ...i, tipo: i.origem === "rycs" ? "servico" : "produto" })),
+      notes: r.observacoes || "", fontes: r.fontes, motor: r.motor, origin: ORIGENS_VENDA.includes(r.canal) ? r.canal : "manual",
     });
   } catch (e) {
-    res.json({ totalValue: 0, count: 0, avgTicket: 0, commissions: 0, pendingCount: 0, cancelledCount: 0, allCount: 0, allValue: 0 });
+    if (e?.validacao) return res.status(e.http || 400).json({ error: e.message });
+    console.error("[fechamentos] gerar:", e?.message);
+    res.status(500).json({ error: "Não foi possível gerar o pedido agora." });
   }
+});
+
+// Pedidos já gerados pelas conversas que ainda não viraram venda.
+router.get("/gestao/closings/pedidos-pendentes", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const rows = db.prepare(`SELECT p.id, p.numero, p.status, p.cliente, p.total, p.criadoEm FROM pedidos p
+      WHERE p.companyId = ? AND p.status NOT IN ('cancelado') AND NOT EXISTS (SELECT 1 FROM closings c WHERE c.companyId = p.companyId AND c.pedidoId = p.id)
+      ORDER BY p.criadoEm DESC LIMIT 20`).all(companyId);
+    res.json(rows.map((p) => ({ ...p, cliente: tryParse(p.cliente, {}).nome || "" })));
+  } catch (e) { res.json([]); }
 });
 
 router.get("/gestao/closings/:id", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const closing = db.prepare(
-      "SELECT c.*, s.name as stageName, s.color as stageColor FROM closings c LEFT JOIN closing_pipeline_stages s ON c.stageId = s.id WHERE c.id = ? AND c.companyId = ?"
-    ).get(req.params.id, companyId);
-    if (!closing) return res.status(404).json({ error: "Fechamento não encontrado." });
-    closing.history = db.prepare("SELECT * FROM closing_history WHERE closingId = ? ORDER BY createdAt DESC").all(closing.id);
-    res.json(closing);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    const out = serializarVenda(c);
+    out.history = db.prepare(`SELECT h.*, fs.name AS fromStageName, ts.name AS toStageName FROM closing_history h
+      LEFT JOIN closing_pipeline_stages fs ON fs.id = h.fromStageId LEFT JOIN closing_pipeline_stages ts ON ts.id = h.toStageId
+      WHERE h.closingId = ? ORDER BY h.createdAt DESC, h.id DESC`).all(c.id);
+    out.tarefas = db.prepare(`SELECT id, title, status, dueDate, responsaveis FROM gestao_tarefas WHERE companyId = ?
+      AND json_extract(vinculo, '$.tipo') = 'fechamento' AND json_extract(vinculo, '$.id') = ? ORDER BY createdAt ASC`).all(companyId, c.id)
+      .map((t) => ({ ...t, responsaveis: tryParse(t.responsaveis, []) }));
+    out.campanha = c.campaignId ? db.prepare("SELECT id, titulo FROM campaigns WHERE id = ? AND companyId = ?").get(c.campaignId, companyId) || null : null;
+    out.pedido = c.pedidoId ? (({ id, numero, status, erpNumero, erro }) => ({ id, numero, status, erpNumero, erro }))(pedidos.pedidoDe(companyId, c.pedidoId) || {}) : null;
+    out.lead = c.leadId ? db.prepare("SELECT id, nome, etapa, telefone FROM leads WHERE id = ? AND companyId = ?").get(c.leadId, companyId) || null : null;
+    res.json(out);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post("/gestao/closings", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { clientName, clientEmail, clientPhone, leadId, dealId, productOrService,
-      description, sellerId, sellerName, origin, campaignId, totalValue, currency,
-      closingDate, paymentMethod, commissionValue, commissionPercent, notes,
-      customFields } = req.body;
-    if (!clientName || totalValue === undefined || !closingDate) {
-      return res.status(400).json({ error: "Cliente, valor e data são obrigatórios." });
+    const b = req.body || {};
+    const requestKey = txt(b.requestKey, 64) || null;
+    if (requestKey) {
+      const ja = db.prepare("SELECT id, numero FROM closings WHERE companyId = ? AND requestKey = ?").get(companyId, requestKey);
+      if (ja) return res.json({ success: true, id: ja.id, numero: ja.numero, duplicado: true });
     }
-    if (dealId) {
-      const dup = db.prepare("SELECT id FROM closings WHERE dealId = ? AND companyId = ?").get(dealId, companyId);
-      if (dup) return res.status(409).json({ error: "Já existe um fechamento para este negócio." });
+    const { v, erro } = montarVenda(companyId, b);
+    if (erro) return res.status(400).json({ error: erro });
+    if (b.dealId && db.prepare("SELECT id FROM closings WHERE dealId = ? AND companyId = ?").get(String(b.dealId), companyId)) {
+      return res.status(409).json({ error: "Já existe um fechamento para este negócio." });
     }
+    const pedidoId = txt(b.pedidoId, 80) || null;
+    if (pedidoId) {
+      if (!pedidos.pedidoDe(companyId, pedidoId)) return res.status(404).json({ error: "Pedido não encontrado." });
+      if (db.prepare("SELECT 1 FROM closings WHERE companyId = ? AND pedidoId = ?").get(companyId, pedidoId)) return res.status(409).json({ error: "Este pedido já virou uma venda." });
+    }
+    const conversaId = txt(b.conversaId, 80) || null;
+    if (conversaId && !db.prepare("SELECT 1 FROM canais_conversas WHERE id = ? AND companyId = ?").get(conversaId, companyId)) return res.status(404).json({ error: "Conversa não encontrada." });
+    if (v.leadId && !db.prepare("SELECT 1 FROM leads WHERE id = ? AND companyId = ?").get(v.leadId, companyId)) v.leadId = null;
+
     const now = Date.now();
-    const initialStage = db.prepare(
-      "SELECT id FROM closing_pipeline_stages WHERE companyId = ? AND isInitial = 1 AND isArchived = 0 LIMIT 1"
-    ).get(companyId);
+    const etapa = db.prepare("SELECT id FROM closing_pipeline_stages WHERE companyId = ? AND isInitial = 1 AND isArchived = 0 LIMIT 1").get(companyId)
+      || etapasAtivas(companyId)[0];
+    const recebidoInicial = r2(Math.min(Math.max(0, Number(b.receivedValue) || 0), v.totalValue));
+    const payments = recebidoInicial > 0 ? [{ id: uid(), valor: recebidoInicial, data: now, metodo: v.paymentMethod || "", obs: "Registrado com a venda" }] : [];
+    const discountStatus = v.discountValue > 0 ? (precisaAprovarDesconto(companyId, v) ? "pending" : "approved") : "none";
+    const fontes = JSON.stringify(Array.isArray(b.fontes) ? b.fontes.slice(0, 60) : []);
 
-    const result = db.prepare(`
-      INSERT INTO closings (companyId, clientName, clientEmail, clientPhone, leadId, dealId,
-        productOrService, description, sellerId, sellerName, origin, campaignId, totalValue,
-        currency, closingDate, paymentMethod, commissionValue, commissionPercent, notes,
-        stageId, customFields, createdById, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      companyId, clientName, clientEmail || null, clientPhone || null,
-      leadId || null, dealId || null, productOrService || null, description || null,
-      sellerId || null, sellerName || null, origin || "internal", campaignId || null,
-      totalValue, currency || "BRL", closingDate, paymentMethod || null,
-      commissionValue || null, commissionPercent || null, notes || null,
-      initialStage?.id || null, customFields ? JSON.stringify(customFields) : null,
-      req.user?.id || "system", now, now
-    );
-    const closingId = Number(result.lastInsertRowid);
+    const id = db.transaction(() => {
+      const numero = (db.prepare("SELECT MAX(numero) AS n FROM closings WHERE companyId = ?").get(companyId).n || 0) + 1;
+      const cols = { ...v, companyId, numero, requestKey, pedidoId, conversaId, dealId: txt(b.dealId, 80) || null, currency: "BRL",
+        stageId: etapa?.id || null, validationStatus: "pending", discountStatus, receivedValue: recebidoInicial,
+        payments: JSON.stringify(payments), documents: "[]", fontes, createdById: req.user?.id || "system", createdAt: now, updatedAt: now };
+      const keys = Object.keys(cols);
+      const r = db.prepare(`INSERT INTO closings (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`).run(...keys.map((k) => cols[k]));
+      return Number(r.lastInsertRowid);
+    })();
 
-    db.prepare(
-      "INSERT INTO closing_history (closingId, action, toStageId, toStatus, performedById, performedByName, createdAt) VALUES (?, 'created', ?, 'pending', ?, ?, ?)"
-    ).run(closingId, initialStage?.id || null, req.user?.id || "system", req.user?.nome || "Sistema", now);
+    historico(id, "created", req, { toStageId: etapa?.id, toStatus: "pending", notes: b.fontes?.length ? "Pedido gerado com IA e conferido pela empresa" : null });
+    if (recebidoInicial > 0) historico(id, "payment", req, { notes: `Recebido ${recebidoInicial.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` });
+    if (discountStatus === "pending") historico(id, "discount_requested", req, { notes: "Desconto acima do limite: aguardando aprovação" });
+    adicionarAoCatalogo(companyId, Array.isArray(b.itens) ? b.itens : []);
 
-    res.json({ success: true, id: closingId });
+    const cfg = configDe(companyId);
+    const venda = vendaBruta(companyId, id);
+    if (cfg.automacoes.tarefaAposFechamento) criarTarefaVinculada(companyId, venda, { titulo: "Acompanhar venda", prazoDias: 2, responsavelId: venda.sellerId, chave: "pos-venda" }, req.user?.id || "system");
+    aoEntrarNaEtapa(companyId, id, req);
+    res.json({ success: true, id, numero: venda.numero });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.patch("/gestao/closings/:id", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const fields = ["clientName", "clientEmail", "clientPhone", "productOrService",
-      "description", "sellerId", "sellerName", "origin", "campaignId", "totalValue",
-      "currency", "closingDate", "paymentMethod", "commissionValue", "commissionPercent",
-      "notes"];
-    const sets = []; const params = [];
-    for (const f of fields) {
-      if (req.body[f] !== undefined) { sets.push(`${f} = ?`); params.push(req.body[f]); }
-    }
-    if (req.body.customFields !== undefined) {
-      sets.push("customFields = ?"); params.push(JSON.stringify(req.body.customFields));
-    }
-    if (!sets.length) return res.json({ success: true });
-    sets.push("updatedAt = ?"); params.push(Date.now());
-    params.push(req.params.id, companyId);
-    db.prepare(`UPDATE closings SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params);
+    const atual = vendaBruta(companyId, req.params.id);
+    if (!atual) return res.status(404).json({ error: "Venda não encontrada." });
+    if (atual.validationStatus === "cancelled") return res.status(409).json({ error: "Venda cancelada não pode ser editada." });
+    const { v, erro } = montarVenda(companyId, req.body || {}, atual);
+    if (erro) return res.status(400).json({ error: erro });
+    if (r2(atual.receivedValue) > v.totalValue + 0.005) return res.status(400).json({ error: "O valor da venda ficou menor que o já recebido. Ajuste os pagamentos antes." });
+    // Mudou o desconto: passa de novo pela regra de aprovação.
+    const descontoMudou = r2(atual.discountValue) !== v.discountValue || r2(atual.subtotal) !== r2(v.subtotal);
+    if (descontoMudou) v.discountStatus = v.discountValue > 0 ? (precisaAprovarDesconto(companyId, v) ? "pending" : "approved") : "none";
+    const keys = Object.keys(v);
+    db.prepare(`UPDATE closings SET ${keys.map((k) => `${k} = ?`).join(", ")}, updatedAt = ? WHERE id = ? AND companyId = ?`)
+      .run(...keys.map((k) => v[k]), Date.now(), atual.id, companyId);
+    historico(atual.id, "edited", req, { notes: descontoMudou && v.discountStatus === "pending" ? "Desconto alterado: aguardando aprovação" : null });
+    adicionarAoCatalogo(companyId, Array.isArray(req.body?.itens) ? req.body.itens : []);
+    if (atual.validationStatus === "confirmed" && configDe(companyId).automacoes.registrarMetas) sincronizarMetas(companyId);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post("/gestao/closings/:id/validate", (req, res) => {
+// Aprovação do pedido (confirmed), volta para registrada (pending) ou cancelamento.
+router.post("/gestao/closings/:id/validate", async (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { validationStatus, notes } = req.body;
-    if (!validationStatus) return res.status(400).json({ error: "Status é obrigatório." });
+    const status = String(req.body?.validationStatus || "");
+    if (!["confirmed", "pending", "cancelled"].includes(status)) return res.status(400).json({ error: "Situação inválida." });
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    if (c.validationStatus === status) return res.json({ success: true });
+    if (c.validationStatus === "cancelled") return res.status(409).json({ error: "Venda cancelada não pode ser reaberta. Duplique para registrar de novo." });
+    if (status === "confirmed" && c.discountStatus === "pending") return res.status(409).json({ error: "Aprove ou recuse o desconto antes de aprovar o pedido." });
     const now = Date.now();
-    const old = db.prepare("SELECT validationStatus FROM closings WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
-    if (!old) return res.status(404).json({ error: "Fechamento não encontrado." });
+    const notes = txt(req.body?.notes, 500) || null;
+    db.prepare("UPDATE closings SET validationStatus = ?, validatedById = ?, validatedAt = ?, validationNotes = ?, cancelledAt = ?, updatedAt = ? WHERE id = ? AND companyId = ?")
+      .run(status, req.user?.id || "system", now, notes, status === "cancelled" ? now : null, now, c.id, companyId);
+    historico(c.id, status === "cancelled" ? "cancelled" : "validation", req, { fromStatus: c.validationStatus, toStatus: status, notes });
 
-    db.prepare(
-      "UPDATE closings SET validationStatus = ?, validatedById = ?, validatedAt = ?, validationNotes = ?, updatedAt = ? WHERE id = ? AND companyId = ?"
-    ).run(validationStatus, req.user?.id || "system", now, notes || null, now, req.params.id, companyId);
-
-    db.prepare(
-      "INSERT INTO closing_history (closingId, action, fromStatus, toStatus, notes, performedById, performedByName, createdAt) VALUES (?, 'validation', ?, ?, ?, ?, ?, ?)"
-    ).run(req.params.id, old.validationStatus, validationStatus, notes || null, req.user?.id || "system", req.user?.nome || "Sistema", now);
-
-    res.json({ success: true });
+    const cfg = configDe(companyId);
+    const avisos = [];
+    if (status === "cancelled" && c.pedidoId) {
+      try { const p = pedidos.pedidoDe(companyId, c.pedidoId); if (p && ["rascunho", "aprovado", "erro"].includes(p.status)) pedidos.cancelar(companyId, c.pedidoId); }
+      catch (e) { avisos.push(e.message); }
+    }
+    if (status === "confirmed") {
+      try { aprovarPedidoDaVenda(companyId, c.id, req); } catch (e) { avisos.push(`Pedido: ${e.message}`); }
+      if (cfg.automacoes.sincronizarErp && conexaoErp(companyId)) {
+        try { const p = await enviarVendaAoErp(companyId, c.id, req); historico(c.id, "erp_sync", req, { notes: `Pedido enviado ao ERP${p?.erpNumero ? ` (nº ${p.erpNumero})` : ""}` }); }
+        catch (e) { avisos.push(`ERP: ${e.message}`); historico(c.id, "erp_error", req, { notes: e.message }); }
+      }
+    }
+    if (cfg.automacoes.registrarMetas && (status === "confirmed" || c.validationStatus === "confirmed")) sincronizarMetas(companyId);
+    res.json({ success: true, avisos });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/gestao/closings/:id/erp", async (req, res) => {
+  const companyId = getCompanyId(req);
+  const c = vendaBruta(companyId, req.params.id);
+  if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+  if (c.validationStatus !== "confirmed") return res.status(409).json({ error: "Aprove o pedido antes de enviar ao ERP." });
+  if (!conexaoErp(companyId)) return res.status(409).json({ error: "Conecte o ERP em Leads → Integrações." });
+  try {
+    const p = await enviarVendaAoErp(companyId, c.id, req);
+    historico(c.id, "erp_sync", req, { notes: `Pedido enviado ao ERP${p?.erpNumero ? ` (nº ${p.erpNumero})` : ""}` });
+    res.json({ success: true, pedido: { status: p.status, erpNumero: p.erpNumero } });
+  } catch (e) {
+    historico(c.id, "erp_error", req, { notes: e.message });
+    res.status(e?.http || 400).json({ error: e.message });
+  }
 });
 
 router.post("/gestao/closings/:id/move", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { stageId, notes } = req.body;
-    if (!stageId) return res.status(400).json({ error: "Etapa é obrigatória." });
-    const now = Date.now();
-    const old = db.prepare("SELECT stageId FROM closings WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
-    if (!old) return res.status(404).json({ error: "Fechamento não encontrado." });
-
-    db.prepare("UPDATE closings SET stageId = ?, updatedAt = ? WHERE id = ? AND companyId = ?").run(stageId, now, req.params.id, companyId);
-
-    db.prepare(
-      "INSERT INTO closing_history (closingId, action, fromStageId, toStageId, notes, performedById, performedByName, createdAt) VALUES (?, 'stage_change', ?, ?, ?, ?, ?, ?)"
-    ).run(req.params.id, old.stageId, stageId, notes || null, req.user?.id || "system", req.user?.nome || "Sistema", now);
-
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    if (c.validationStatus === "cancelled") return res.status(409).json({ error: "Venda cancelada não muda de etapa." });
+    const etapa = db.prepare("SELECT id FROM closing_pipeline_stages WHERE id = ? AND companyId = ? AND isArchived = 0").get(Number(req.body?.stageId), companyId);
+    if (!etapa) return res.status(400).json({ error: "Etapa não encontrada." });
+    if (etapa.id === c.stageId) return res.json({ success: true });
+    db.prepare("UPDATE closings SET stageId = ?, updatedAt = ? WHERE id = ? AND companyId = ?").run(etapa.id, Date.now(), c.id, companyId);
+    historico(c.id, "stage_change", req, { fromStageId: c.stageId, toStageId: etapa.id, notes: txt(req.body?.notes, 500) || null });
+    aoEntrarNaEtapa(companyId, c.id, req);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.delete("/gestao/closings/:id", (req, res) => {
+router.post("/gestao/closings/:id/duplicar", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    db.prepare("DELETE FROM closing_history WHERE closingId = ?").run(req.params.id);
-    db.prepare("DELETE FROM closings WHERE id = ? AND companyId = ?").run(req.params.id, companyId);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    const base = serializarVenda(c);
+    const { v, erro } = montarVenda(companyId, {
+      ...base, professionals: base.professionals.filter((p) => !(p.tipo === "interno" && p.id === base.sellerId)).map(({ tipo, id, papel }) => ({ tipo, id, papel })),
+      closingDate: Date.now(), paymentDueDate: null, deliveryDate: null,
+    });
+    if (erro) return res.status(400).json({ error: erro });
+    const etapa = db.prepare("SELECT id FROM closing_pipeline_stages WHERE companyId = ? AND isInitial = 1 AND isArchived = 0 LIMIT 1").get(companyId) || etapasAtivas(companyId)[0];
+    const now = Date.now();
+    const id = db.transaction(() => {
+      const numero = (db.prepare("SELECT MAX(numero) AS n FROM closings WHERE companyId = ?").get(companyId).n || 0) + 1;
+      const cols = { ...v, companyId, numero, currency: "BRL", stageId: etapa?.id || null, validationStatus: "pending",
+        discountStatus: v.discountValue > 0 ? (precisaAprovarDesconto(companyId, v) ? "pending" : "approved") : "none",
+        receivedValue: 0, payments: "[]", documents: "[]", fontes: "[]", createdById: req.user?.id || "system", createdAt: now, updatedAt: now };
+      const keys = Object.keys(cols);
+      return Number(db.prepare(`INSERT INTO closings (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`).run(...keys.map((k) => cols[k])).lastInsertRowid);
+    })();
+    historico(id, "created", req, { toStageId: etapa?.id, toStatus: "pending", notes: `Duplicada da venda #${c.numero}` });
+    aoEntrarNaEtapa(companyId, id, req);
+    res.json({ success: true, id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/gestao/closings/:id/desconto", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    if (c.discountStatus !== "pending") return res.status(409).json({ error: "Não há desconto aguardando aprovação." });
+    const aprovar = req.body?.aprovar === true;
+    if (aprovar) {
+      db.prepare("UPDATE closings SET discountStatus = 'approved', updatedAt = ? WHERE id = ?").run(Date.now(), c.id);
+    } else {
+      // Recusado: a venda volta ao valor sem desconto.
+      const { v } = montarVenda(companyId, { discountValue: 0 }, c);
+      db.prepare("UPDATE closings SET discountStatus = 'rejected', discountValue = 0, totalValue = ?, professionals = ?, commissionValue = ?, updatedAt = ? WHERE id = ?")
+        .run(v.totalValue, v.professionals, v.commissionValue, Date.now(), c.id);
+    }
+    historico(c.id, aprovar ? "discount_approved" : "discount_rejected", req, { notes: `Desconto de ${Number(c.discountValue).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` });
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+// Aprovar comissão só registra a aprovação; nenhum pagamento é gerado aqui.
+router.post("/gestao/closings/:id/comissoes", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    if (c.validationStatus !== "confirmed") return res.status(409).json({ error: "Aprove o pedido antes de aprovar comissões." });
+    const lista = tryParse(c.professionals, []);
+    const alvo = lista.find((p) => p.tipo === "interno" && p.id === Number(req.body?.memberId));
+    if (!alvo) return res.status(404).json({ error: "Profissional interno não encontrado nesta venda." });
+    alvo.comissaoStatus = req.body?.status === "aprovada" ? "aprovada" : "prevista";
+    db.prepare("UPDATE closings SET professionals = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(lista), Date.now(), c.id);
+    historico(c.id, "commission", req, { notes: `Comissão de ${alvo.nome}: ${alvo.comissaoStatus}` });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Pagamentos (situação financeira independe da etapa) ──────────────────
+
+router.post("/gestao/closings/:id/pagamentos", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    if (c.validationStatus === "cancelled") return res.status(409).json({ error: "Venda cancelada." });
+    const valor = r2(req.body?.valor);
+    if (!(valor > 0)) return res.status(400).json({ error: "Informe o valor recebido." });
+    const lista = tryParse(c.payments, []);
+    const recebido = r2(lista.reduce((s, p) => s + p.valor, 0) + valor);
+    if (recebido > r2(c.totalValue) + 0.005) return res.status(400).json({ error: "O valor passa do total da venda." });
+    lista.push({ id: uid(), valor, data: dataOuNull(req.body?.data) || Date.now(), metodo: txt(req.body?.metodo, 40), obs: txt(req.body?.obs, 200) });
+    db.prepare("UPDATE closings SET payments = ?, receivedValue = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(lista), recebido, Date.now(), c.id);
+    historico(c.id, "payment", req, { notes: `Recebido ${valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.delete("/gestao/closings/:id/pagamentos/:pid", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    const lista = tryParse(c.payments, []);
+    const alvo = lista.find((p) => p.id === req.params.pid);
+    if (!alvo) return res.status(404).json({ error: "Pagamento não encontrado." });
+    const resto = lista.filter((p) => p.id !== alvo.id);
+    db.prepare("UPDATE closings SET payments = ?, receivedValue = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(resto), r2(resto.reduce((s, p) => s + p.valor, 0)), Date.now(), c.id);
+    historico(c.id, "payment_removed", req, { notes: `Removido recebimento de ${alvo.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Documentos (contratos, propostas, comprovantes) ──────────────────────
+
+const DOC_FORMATOS = ["pdf", "doc", "docx", "xls", "xlsx", "jpg", "jpeg", "png", "webp"];
+const DOC_TIPOS = ["contrato", "proposta", "comprovante", "outro"];
+const DOC_LIMITE = 20 * 1024 * 1024;
+
+router.post("/gestao/closings/:id/documentos", async (req, res) => {
+  const companyId = getCompanyId(req);
+  const c = vendaBruta(companyId, req.params.id);
+  if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+  if (!armazenamentoDisponivel()) return res.status(503).json({ error: "O envio de arquivos ainda não está disponível." });
+  let nome = "";
+  try { nome = decodeURIComponent(String(req.get("x-arquivo-nome") || "")); } catch { /* vazio */ }
+  nome = nome.replace(/[\\/\u0000-\u001f]/g, "").slice(0, 200);
+  const ext = (nome.split(".").pop() || "").toLowerCase();
+  if (!nome || !DOC_FORMATOS.includes(ext)) return res.status(422).json({ error: `Use ${DOC_FORMATOS.map((f) => f.toUpperCase()).join(", ")}.` });
+  const declarado = Number(req.get("content-length") || 0);
+  if (!(declarado > 0)) return res.status(422).json({ error: "O arquivo está vazio." });
+  if (declarado > DOC_LIMITE) return res.status(413).json({ error: "Arquivo acima de 20 MB." });
+  const tipo = DOC_TIPOS.includes(req.get("x-tipo")) ? req.get("x-tipo") : "outro";
+  const mimetype = String(req.get("content-type") || "").split(";")[0].slice(0, 120);
+  const id = uid();
+  const chave = `fechamentos/${companyId}/${c.id}/${id}.${ext}`;
+  try {
+    const tamanho = await salvar(chave, req, { contentType: mimetype, maxBytes: DOC_LIMITE });
+    // Relê a lista depois do upload: outro envio pode ter terminado no meio.
+    const lista = tryParse(vendaBruta(companyId, c.id).documents, []);
+    lista.push({ id, nome, tipo, chave, mimetype, tamanho, em: Date.now(), por: req.user?.id || "" });
+    db.prepare("UPDATE closings SET documents = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(lista), Date.now(), c.id);
+    historico(c.id, "document", req, { notes: `Anexado: ${nome}` });
+    res.status(201).json({ id, nome, tipo, tamanho });
+  } catch (e) {
+    if (e instanceof ArquivoGrandeDemais) return res.status(413).json({ error: "Arquivo acima de 20 MB." });
+    console.error("[fechamentos] upload:", e.message);
+    res.status(502).json({ error: "Não foi possível enviar o arquivo. Tente de novo." });
+  }
+});
+
+router.get("/gestao/closings/:id/documentos/:docId", async (req, res) => {
+  const companyId = getCompanyId(req);
+  const c = vendaBruta(companyId, req.params.id);
+  const doc = c && tryParse(c.documents, []).find((d) => d.id === req.params.docId);
+  if (!doc) return res.status(404).json({ error: "Documento não encontrado." });
+  try {
+    const buf = await lerBuffer(doc.chave, DOC_LIMITE + 1024);
+    res.setHeader("Content-Type", doc.mimetype || "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(doc.nome)}`);
+    res.send(buf);
+  } catch (e) { res.status(502).json({ error: "Não foi possível baixar o arquivo." }); }
+});
+
+router.delete("/gestao/closings/:id/documentos/:docId", async (req, res) => {
+  const companyId = getCompanyId(req);
+  const c = vendaBruta(companyId, req.params.id);
+  if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+  const lista = tryParse(c.documents, []);
+  const doc = lista.find((d) => d.id === req.params.docId);
+  if (!doc) return res.status(404).json({ error: "Documento não encontrado." });
+  db.prepare("UPDATE closings SET documents = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(lista.filter((d) => d.id !== doc.id)), Date.now(), c.id);
+  historico(c.id, "document_removed", req, { notes: `Removido: ${doc.nome}` });
+  try { await remover(doc.chave); } catch (e) { console.warn("[fechamentos] remover arquivo:", e.message); }
+  res.json({ success: true });
+});
+
+// Só vendas canceladas e sem recebimentos podem ser apagadas de vez.
+router.delete("/gestao/closings/:id", async (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const c = vendaBruta(companyId, req.params.id);
+    if (!c) return res.status(404).json({ error: "Venda não encontrada." });
+    if (c.validationStatus !== "cancelled" || (c.receivedValue || 0) > 0) return res.status(409).json({ error: "Cancele a venda antes. Vendas com recebimentos não podem ser apagadas." });
+    for (const d of tryParse(c.documents, [])) { try { await remover(d.chave); } catch { /* segue */ } }
+    db.prepare("DELETE FROM closing_history WHERE closingId = ?").run(c.id);
+    db.prepare("DELETE FROM closings WHERE id = ? AND companyId = ?").run(c.id, companyId);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Alertas por notificação (pagamentos e entregas atrasados) ────────────
+// Cada venda avisa uma vez por tipo de atraso; o aviso volta a valer se o prazo mudar.
+function verificarAlertasFechamentos() {
+  try {
+    const now = Date.now();
+    const vendas = db.prepare(`SELECT c.*, s.isCompletion AS stageIsCompletion FROM closings c LEFT JOIN closing_pipeline_stages s ON s.id = c.stageId
+      WHERE c.validationStatus != 'cancelled' AND ((c.paymentDueDate IS NOT NULL AND c.paymentDueDate < ? AND c.receivedValue < c.totalValue - 0.005)
+      OR (c.deliveryDate IS NOT NULL AND c.deliveryDate < ?))`).all(now, now);
+    const cfgs = new Map();
+    for (const c of vendas) {
+      if (!cfgs.has(c.companyId)) cfgs.set(c.companyId, configDe(c.companyId));
+      const cfg = cfgs.get(c.companyId);
+      const alertas = tryParse(c.alertas, {});
+      const enviar = [];
+      if (cfg.automacoes.alertarPagamentos && c.paymentDueDate < now && c.receivedValue < c.totalValue - 0.005 && alertas.pagamento !== c.paymentDueDate) {
+        enviar.push([`Pagamento atrasado: venda #${c.numero}`, `${c.clientName} — falta receber ${r2(c.totalValue - c.receivedValue).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`]);
+        alertas.pagamento = c.paymentDueDate;
+      }
+      if (cfg.automacoes.alertarEntregas && c.deliveryDate && c.deliveryDate < now && !c.stageIsCompletion && alertas.entrega !== c.deliveryDate) {
+        enviar.push([`Entrega atrasada: venda #${c.numero}`, `${c.clientName} — prazo era ${new Date(c.deliveryDate).toLocaleDateString("pt-BR")}`]);
+        alertas.entrega = c.deliveryDate;
+      }
+      if (!enviar.length) continue;
+      const destinos = new Set([...usuariosDaEmpresa(c.companyId), usuarioDoMembro(c.sellerId)].filter(Boolean));
+      for (const [titulo, corpo] of enviar) for (const u of destinos) {
+        try { notificar(u, "fechamento", titulo, corpo); } catch (e) { console.warn("[fechamentos] alerta:", e.message); }
+      }
+      db.prepare("UPDATE closings SET alertas = ? WHERE id = ?").run(JSON.stringify(alertas), c.id);
+    }
+  } catch (e) { console.warn("[fechamentos] verificar alertas:", e.message); }
+}
+setTimeout(verificarAlertasFechamentos, 60 * 1000).unref?.();
+setInterval(verificarAlertasFechamentos, 60 * 60 * 1000).unref?.();
 
 // ═══════════════════════════════════════════════════════════════
 // TAREFAS DO TIME INTERNO
