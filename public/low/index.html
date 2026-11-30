@@ -696,9 +696,36 @@ ul, ol { list-style: none; }
 }
 .solution-body { display: flex; flex-direction: column; flex: 1; padding: 1.5rem; padding-top: .5rem; }
 .solution-name { font-size: 1.25rem; font-weight: 600; }
-.solution-tagline { margin-top: .25rem; font-family: var(--font-hand); font-size: 1.25rem; line-height: 1.3; color: var(--brand-glow); }
-.solution-desc { margin-top: .75rem; font-size: .875rem; color: var(--muted-fg); }
-.solution-perks { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem; display: grid; gap: .5rem; font-size: .875rem; }
+.solution-tagline { display: none; }
+.solution-desc { margin-top: .75rem; font-size: .875rem; color: var(--muted-fg); line-height: 1.6; }
+.solution-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  margin-top: 1rem;
+  padding: .45rem .875rem .45rem .625rem;
+  border-radius: .5rem;
+  border: 1px solid var(--border);
+  background: oklch(1 0 0 / 5%);
+  color: var(--muted-fg);
+  font-size: .75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .2s, border-color .2s, color .2s;
+  align-self: flex-start;
+}
+.solution-toggle:hover { background: oklch(1 0 0 / 9%); color: var(--foreground); border-color: oklch(0.62 0.21 258 / 30%); }
+.solution-toggle svg { width: .875rem; height: .875rem; transition: transform .32s cubic-bezier(.4,0,.2,1); flex-shrink: 0; }
+.solution-card.open .solution-toggle svg { transform: rotate(180deg); }
+.solution-card.open .solution-toggle { color: var(--brand-glow); border-color: oklch(0.62 0.21 258 / 45%); background: oklch(0.62 0.21 258 / 8%); }
+.solution-perks-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .38s cubic-bezier(.4,0,.2,1);
+}
+.solution-card.open .solution-perks-wrap { grid-template-rows: 1fr; }
+.solution-perks-inner { overflow: hidden; }
+.solution-perks { border-top: 1px solid var(--border); padding-top: .875rem; display: grid; gap: .5rem; font-size: .875rem; margin-top: .875rem; }
 .solution-perk { display: flex; align-items: flex-start; gap: .5rem; }
 .perk-check {
   display: grid;
@@ -1377,6 +1404,7 @@ function checkSVG(color) {
         <span class="perk-check">${checkSVG('oklch(0.82 0.13 225)')}</span>
         <span>${p}</span>
       </li>`).join('');
+    const chevronSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
     el.innerHTML = `
       <div class="solution-img-wrap">
         <img src="${s.img}" alt="${s.name}" loading="lazy" width="944" height="704">
@@ -1385,10 +1413,21 @@ function checkSVG(color) {
       </div>
       <div class="solution-body">
         <h3 class="solution-name">${s.name}</h3>
-        <p class="solution-tagline">${s.tagline}</p>
         <p class="solution-desc">${s.desc}</p>
-        <ul class="solution-perks">${perks}</ul>
+        <button class="solution-toggle" aria-expanded="false" aria-label="Ver funcionalidades">
+          ${chevronSVG}<span>Ver funcionalidades</span>
+        </button>
+        <div class="solution-perks-wrap">
+          <div class="solution-perks-inner">
+            <ul class="solution-perks">${perks}</ul>
+          </div>
+        </div>
       </div>`;
+    el.querySelector('.solution-toggle').addEventListener('click', () => {
+      const isOpen = el.classList.toggle('open');
+      el.querySelector('.solution-toggle').setAttribute('aria-expanded', String(isOpen));
+      el.querySelector('.solution-toggle span').textContent = isOpen ? 'Ocultar' : 'Ver funcionalidades';
+    });
     grid.appendChild(el);
   });
 })();
