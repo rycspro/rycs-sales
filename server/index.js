@@ -388,9 +388,20 @@ if (isProd) {
   };
   // /agencias → LP das 15 ferramentas em português (antes /low2).
   // /agency   → mesma LP em inglês.
-  const sendStatic = (file) => (req, res) => {
+  const sendStatic = (file, extra) => (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    if (extra) extra(res);
     res.sendFile(join(__dirname, "../dist/" + file));
+  };
+  // Em 30/11/2026, por alguns minutos, /agency respondeu 301 → /agencias. O
+  // navegador guarda 301 e passa a pular direto para /agencias sem consultar o
+  // servidor. Quem cai em /agencias recebe Clear-Site-Data: "cache" (só o cache
+  // HTTP de app.rycs.pro: não mexe em login, cookies nem armazenamento), o que
+  // apaga esse 301 guardado; daí em diante /agency abre a versão em inglês.
+  // Temporário: pode sair depois de 31/12/2026.
+  const LIMPA_301_AGENCY_ATE = Date.UTC(2026, 11, 31, 23, 59, 59);
+  const limpaRedirectAntigo = (res) => {
+    if (Date.now() < LIMPA_301_AGENCY_ATE) res.setHeader("Clear-Site-Data", '"cache"');
   };
   // Endereços antigos redirecionam mantendo a query (UTMs dos anúncios).
   const redirectAgencias = (req, res) => {
@@ -399,7 +410,7 @@ if (isProd) {
   };
   app.get("/low", (req, res) => sendLP(res));
   app.get("/low/", (req, res) => sendLP(res));
-  app.get(["/agencias", "/agencias/"], sendStatic("agencias/index.html"));
+  app.get(["/agencias", "/agencias/"], sendStatic("agencias/index.html", limpaRedirectAntigo));
   app.get(["/agency", "/agency/"], sendStatic("agency/index.html"));
   app.get(["/low2", "/low2/"], redirectAgencias);
   // Assets com hash no nome → cache longo (1 ano). HTML sempre sem cache.
