@@ -250,23 +250,37 @@ ul, ol { list-style: none; }
   position: sticky;
   top: 0;
   z-index: 50;
-  background: #f5c800;
+  background: #a3001a;
+  animation: topbar-pulse 2.2s ease-in-out infinite;
 }
+@keyframes topbar-pulse {
+  0%, 100% { background: #a3001a; box-shadow: 0 2px 18px rgba(180,0,30,.35); }
+  50%       { background: #cc0022; box-shadow: 0 2px 28px rgba(220,0,40,.55); }
+}
+.topbar-dot {
+  display: inline-block;
+  width: .45rem; height: .45rem;
+  border-radius: 50%;
+  background: #ff4d6d;
+  flex-shrink: 0;
+  animation: topbar-blink 1s ease-in-out infinite;
+}
+@keyframes topbar-blink { 0%,100%{opacity:1;} 50%{opacity:.2;} }
 .topbar-inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
+  justify-content: center;
+  gap: .625rem;
   max-width: 72rem;
   margin-inline: auto;
-  padding: .625rem 1rem;
+  padding: .55rem 1rem;
   font-size: .75rem;
 }
-@media (min-width: 640px) { .topbar-inner { font-size: .875rem; } }
-.topbar-label { font-weight: 700; color: #000; }
-.topbar-label span { display: none; }
-@media (min-width: 640px) { .topbar-label span { display: inline; color: rgba(0,0,0,.65); } }
-.countdown { display: flex; align-items: center; gap: .25rem; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; flex-shrink: 0; color: #000; }
+@media (min-width: 640px) { .topbar-inner { font-size: .8rem; } }
+.topbar-label { font-weight: 700; color: #fff; letter-spacing: .06em; text-transform: uppercase; }
+.topbar-sep { color: rgba(255,255,255,.4); margin: 0 .25rem; }
+.topbar-sub { color: rgba(255,255,255,.75); font-weight: 600; font-size: .7em; letter-spacing: .05em; text-transform: uppercase; }
+.countdown { display: flex; align-items: center; gap: .25rem; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; flex-shrink: 0; color: #fff; }
 .cd-seg {
   display: flex;
   align-items: center;
@@ -863,8 +877,11 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
      TOPBAR
 ═══════════════════════════════════════════════════════ -->
 <header class="topbar">
-  <div class="topbar-inner" style="justify-content:center">
-    <span class="topbar-label" style="font-family:'Poppins',var(--font-sans);font-size:.85rem;letter-spacing:.08em;text-transform:uppercase">Exclusivo Para Donos de Agências</span>
+  <div class="topbar-inner">
+    <span class="topbar-dot"></span>
+    <span class="topbar-label" style="font-family:'Poppins',var(--font-sans)">Exclusivo para Donos de Agências</span>
+    <span class="topbar-sep">·</span>
+    <span class="topbar-sub" style="font-family:'Poppins',var(--font-sans)">Preço Black Estendida&thinsp;—&thinsp;7 dias de marketing</span>
   </div>
 </header>
 
