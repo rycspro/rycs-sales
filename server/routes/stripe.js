@@ -51,7 +51,7 @@ stripePublico.post("/lp/checkout", async (req, res) => {
     registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}` });
     res.json({ url: r.url });
   } catch (e) {
-    console.error("[lp] checkout:", oferta, e?.message);
+    console.error("[lp] checkout:", oferta, e?.status || "", e?.message, e?.corpo?.errors ? JSON.stringify(e.corpo.errors).slice(0, 500) : "");
     const status = e instanceof ErroStripe && e.status === 503 ? 503 : 502;
     res.status(status).json({ error: o.idioma === "pt"
       ? "O pagamento está indisponível no momento. Tente de novo em instantes."

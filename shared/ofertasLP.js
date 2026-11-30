@@ -14,6 +14,7 @@ export const OFERTAS_LP = {
     valor: 127,
     moeda: "BRL",
     nome: "RYCS — 15 ferramentas de vendas com IA (acesso vitalício)",
+    nomeCurto: "RYCS 15 Ferramentas IA", // Asaas: nome do item com até 30 caracteres
     pagina: "/agencias",
     idioma: "pt",
     gateway: "asaas",

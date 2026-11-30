@@ -60,6 +60,8 @@ test("checkout: Pix e cartão, R$ 127, volta para /agencias com o event_id, sess
   assert.deepEqual(c.corpo.billingTypes, ["PIX", "CREDIT_CARD"]);
   assert.deepEqual(c.corpo.chargeTypes, ["DETACHED"]);
   assert.equal(c.corpo.items[0].value, 127);
+  assert.ok(c.corpo.items[0].name.length <= 30);
+  assert.ok(c.corpo.items[0].imageBase64.length > 100);
   assert.equal(c.corpo.externalReference, "lp:agencias:evt-br-0001");
   assert.equal(c.corpo.callback.successUrl, "https://app.rycs.pro/agencias?checkout=success&ref=evt-br-0001");
   const l = linha(r.sessionId);

@@ -9,6 +9,7 @@
 // PAYMENT_RECEIVED/CONFIRMED (a cobrança que o checkout gerou, com a nossa
 // externalReference). Os dois são aceitos; só a primeira passagem para "pago"
 // manda o Purchase.
+import { readFileSync } from "node:fs";
 import db from "../db.js";
 import { asaas, AsaasError } from "./asaas.js";
 import { OFERTAS_LP } from "../../shared/ofertasLP.js";
@@ -19,6 +20,16 @@ const agora = () => Date.now();
 const URL_BASE = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "");
 const urlCheckout = (id) =>
   `https://${process.env.ASAAS_ENV === "sandbox" ? "sandbox.asaas.com" : "www.asaas.com"}/checkoutSession/show?id=${encodeURIComponent(id)}`;
+
+// O Asaas exige items[].imageBase64 e limita items[].name a 30 caracteres.
+let imagemItem = null;
+function imagemDoItem() {
+  if (imagemItem === null) {
+    try { imagemItem = readFileSync(new URL("../../public/favicon-rycs.png", import.meta.url)).toString("base64"); }
+    catch (e) { console.warn("[lp] imagem do item indisponível:", e?.message); imagemItem = ""; }
+  }
+  return imagemItem;
+}
 
 export const referenciaLP = (oferta, eventId) => `${PREFIXO}${oferta}:${eventId}`;
 
@@ -39,7 +50,13 @@ export async function criarCheckoutLPAsaas({ oferta, eventId, visitanteId = "", 
         cancelUrl: `${pagina}?checkout=cancel`,
         expiredUrl: `${pagina}?checkout=cancel`,
       },
-      items: [{ name: o.nome, description: o.nome, quantity: 1, value: o.valor }],
+      items: [{
+        name: (o.nomeCurto || o.nome).slice(0, 30),
+        description: o.nome.slice(0, 150),
+        quantity: 1,
+        value: o.valor,
+        ...(imagemDoItem() ? { imageBase64: imagemDoItem() } : {}),
+      }],
     },
   });
   if (!ck?.id) throw new AsaasError("Checkout sem id", 502, ck);
