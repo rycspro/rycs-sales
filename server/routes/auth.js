@@ -340,7 +340,7 @@ router.post("/auth/convite-time/:token", limiteConviteTime, (req, res) => {
 router.get("/auth/convite-equipe/:token", (req, res) => {
   const c = conviteEquipe(req.params.token);
   if (c.erro) return res.status(c.erro[0]).json({ error: c.erro[1] });
-  res.json({ nome: c.convite.nome, email: c.convite.email });
+  res.json({ nome: c.convite.nome, email: c.convite.email, pedeEmail: !!c.convite.pedeEmail });
 });
 
 router.post("/auth/convite-equipe/:token", (req, res) => {
@@ -348,7 +348,7 @@ router.post("/auth/convite-equipe/:token", (req, res) => {
   const erroSenha = validarSenhaEmpresa(senha);
   if (erroSenha) return res.status(400).json({ error: erroSenha, campo: "senha" });
   if (!req.body?.aceitouTermos) return res.status(400).json({ error: "Aceite os termos de uso para continuar.", campo: "termos" });
-  const r = aceitarConviteEquipe(req.params.token, bcrypt.hashSync(senha, 10));
+  const r = aceitarConviteEquipe(req.params.token, bcrypt.hashSync(senha, 10), req.body?.email);
   if (r.erro) return res.status(r.erro[0]).json({ error: r.erro[1] });
   const token = signToken({ id: r.userId, role: "cs", entityId: null });
   res.cookie("sm_token", token, COOKIE_OPTS);

@@ -30,7 +30,7 @@ test("equipe RYCS: convite, login no admin sem chave e bloqueio do resto", async
 
   // Abrir e aceitar: senha curta e termos voltam com o campo.
   r = await req(`/auth/convite-equipe/${token}`);
-  assert.deepEqual(r.corpo, { nome: "Gabriely", email: "cs@rycs.invalid" });
+  assert.deepEqual(r.corpo, { nome: "Gabriely", email: "cs@rycs.invalid", pedeEmail: false });
   r = await req(`/auth/convite-equipe/${token}`, { body: { senha: "1234567", aceitouTermos: true } });
   assert.equal(r.corpo.campo, "senha");
   r = await req(`/auth/convite-equipe/${token}`, { body: { senha: "senha-da-cs-1" } });

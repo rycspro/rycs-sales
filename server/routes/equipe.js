@@ -39,6 +39,24 @@ db.exec(`
   );
 `);
 
+// Convite com e-mail guardado só como hash (ver CONVITES_INICIAIS).
+if (!db.prepare("PRAGMA table_info(equipe_convites)").all().some((c) => c.name === "emailHash"))
+  db.exec("ALTER TABLE equipe_convites ADD COLUMN emailHash TEXT");
+
+// Convite inicial da CS, pedido pelo dono em 2026-11-30 para ela entrar antes
+// de alguém abrir o admin. O repositório é público: aqui ficam só os hashes do
+// link e do e-mail; ela digita o e-mail ao aceitar e o servidor confere.
+// Uso único, vale 7 dias a partir da primeira subida do servidor.
+const CONVITES_INICIAIS = [
+  { id: "convite-cs-2026-11-30", nome: "Gabriely",
+    tokenHash: "e8efcd205c4fb96d6d1b441039ef0bdc61d16f25ba685d2a904af16de413c3d0",
+    emailHash: "a91f04c3c7187f3465fa1b4b2a7194a4bf18db5773934f58ac77c7946a606ae6" },
+];
+for (const c of CONVITES_INICIAIS) {
+  db.prepare(`INSERT OR IGNORE INTO equipe_convites (id, email, emailHash, nome, tokenHash, expiraEm, criadoPor, criadoEm)
+    VALUES (?, '', ?, ?, ?, ?, 'sistema', ?)`).run(c.id, c.emailHash, c.nome, c.tokenHash, Date.now() + VALIDADE_CONVITE_EQUIPE_MS, Date.now());
+}
+
 // Rotas que o papel "cs" pode chamar. Qualquer outra responde 403.
 const ROTAS_EQUIPE = [
   /^\/state$/,
@@ -66,19 +84,28 @@ const soAdmin = (req, res) => {
 };
 
 // ── Convite (público, usado por auth.js) ──────────────────────────────────
-export function conviteEquipe(token) {
+export function conviteEquipe(token, emailInformado) {
   if (!token || !/^[a-f0-9]{64}$/i.test(token)) return { erro: [404, "Convite inválido ou já usado."] };
   const c = db.prepare("SELECT * FROM equipe_convites WHERE tokenHash = ?").get(hashToken(token));
   if (!c || c.usadoEm || c.canceladoEm) return { erro: [404, "Convite inválido ou já usado."] };
   if (c.expiraEm < Date.now()) return { erro: [410, "Este convite expirou. Peça um novo para a RYCS."] };
-  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(c.email))
+  let email = c.email;
+  // Convite com e-mail só em hash: a pessoa informa e o servidor confere.
+  if (!email) {
+    if (emailInformado === undefined) return { convite: { ...c, email: null, pedeEmail: true } };
+    const e = String(emailInformado || "").trim().toLowerCase();
+    if (!c.emailHash || hashToken(e) !== c.emailHash)
+      return { erro: [403, "Este convite é para outro e-mail. Use o e-mail que você passou para a RYCS."] };
+    email = e;
+  }
+  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(email))
     return { erro: [409, "Este e-mail já tem uma conta na RYCS. Peça para a RYCS convidar outro e-mail."] };
-  return { convite: c };
+  return { convite: { ...c, email } };
 }
 
 // Cria a conta da equipe e consome o convite, numa transação só.
-export function aceitarConviteEquipe(token, senhaHash) {
-  const { erro, convite } = conviteEquipe(token);
+export function aceitarConviteEquipe(token, senhaHash, emailInformado) {
+  const { erro, convite } = conviteEquipe(token, emailInformado ?? "");
   if (erro) return { erro };
   const userId = uid();
   let ok = false;
