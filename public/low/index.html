@@ -478,12 +478,14 @@ ul, ol { list-style: none; }
   overflow: hidden;
   border-radius: 1.5rem;
   border: 1px solid var(--border);
-  background: var(--card);
+  background: oklch(0.22 0.015 260 / 70%);
+  backdrop-filter: blur(4px);
   padding: 1.25rem;
-  transition: border-color .2s;
+  transition: border-color .2s, background .2s;
+  border-color: oklch(1 0 0 / 8%);
 }
 @media (min-width: 640px) { .problem-card { padding: 1.75rem; } }
-.problem-card:hover { border-color: oklch(0.62 0.21 258 / 40%); }
+.problem-card:hover { border-color: oklch(0.62 0.21 258 / 40%); background: oklch(0.25 0.018 260 / 80%); }
 .problem-card-glow {
   position: absolute;
   top: -6rem;
