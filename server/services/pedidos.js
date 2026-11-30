@@ -52,9 +52,23 @@ const serial = (p) => p && { ...p, cliente: ler(p.cliente, {}), itens: ler(p.ite
 const bruto = (companyId, id) => db.prepare("SELECT * FROM pedidos WHERE id = ? AND companyId = ?").get(String(id || ""), companyId);
 export const pedidoDe = (companyId, id) => serial(bruto(companyId, id));
 
-export function listarPedidos(companyId, { status = "" } = {}) {
-  return db.prepare(`SELECT p.id, p.numero, p.status, p.cliente, p.total, p.erpNumero, p.erro, p.criadoEm, p.enviadoEm, v.canal FROM pedidos p LEFT JOIN canais_conversas v ON v.id = p.conversaId
-    WHERE p.companyId = ? ${status ? "AND p.status = ?" : ""} ORDER BY p.criadoEm DESC LIMIT 300`).all(companyId, ...(status ? [status] : [])).map((p) => ({ ...p, cliente: ler(p.cliente, {}).nome || "" }));
+export function listarPedidos(companyId, { status = "", origem = "", dataInicio = null, dataFim = null } = {}) {
+  const conds = ["p.companyId = ?"];
+  const params = [companyId];
+  if (status) { conds.push("p.status = ?"); params.push(status); }
+  if (origem) { conds.push("v.canal = ?"); params.push(origem); }
+  if (dataInicio) { conds.push("p.criadoEm >= ?"); params.push(dataInicio); }
+  if (dataFim) { conds.push("p.criadoEm <= ?"); params.push(dataFim); }
+  return db.prepare(`SELECT p.id, p.numero, p.status, p.cliente, p.total, p.erpNumero, p.erro, p.criadoEm, p.enviadoEm, v.canal FROM pedidos p LEFT JOIN canais_conversas v ON v.id = p.conversaId WHERE ${conds.join(" AND ")} ORDER BY p.criadoEm DESC LIMIT 300`).all(...params).map((p) => ({ ...p, cliente: ler(p.cliente, {}).nome || "" }));
+}
+
+export function statsPedidos(companyId) {
+  const rows = db.prepare("SELECT status, COUNT(*) as cnt, SUM(total) as soma FROM pedidos WHERE companyId = ? AND status != 'cancelado' GROUP BY status").all(companyId);
+  const total = rows.reduce((s, r) => s + r.cnt, 0);
+  const valorTotal = rows.reduce((s, r) => s + (r.soma || 0), 0);
+  const aguardandoAprovacao = rows.find((r) => r.status === "rascunho")?.cnt || 0;
+  const aprovados = rows.filter((r) => ["aprovado", "enviado", "enviando"].includes(r.status)).reduce((s, r) => s + r.cnt, 0);
+  return { total, valorTotal, aguardandoAprovacao, aprovados };
 }
 
 // ── Catálogo: ERP + serviços cadastrados na RYCS ──────────────────────────

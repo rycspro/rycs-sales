@@ -110,6 +110,7 @@ export const NAV = {
       { key: "meu-time", label: "Meu time" },
       { key: "metas-desempenho", label: "Metas e desempenho" },
       { key: "fechamentos", label: "Fechamentos" },
+      { key: "gerador-pedidos", label: "Gerador de pedidos" },
     ] },
     { divider: true },
     { key: "pagamentos", label: "Pagamentos", Icon: CreditCard, children: [

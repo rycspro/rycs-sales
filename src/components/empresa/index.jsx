@@ -34,6 +34,7 @@ const AcademyEmpresa = lazy(() => import("./AcademyEmpresa.jsx"));
 const MeuTime = lazy(() => import("../gestao/MeuTime.jsx"));
 const MetasDesempenho = lazy(() => import("../gestao/MetasDesempenho.jsx"));
 const Fechamentos = lazy(() => import("../gestao/Fechamentos.jsx"));
+const GeradorPedidos = lazy(() => import("../gestao/GeradorPedidos.jsx"));
 const DiscadoraEmpresa = lazy(() => import("../voice/DiscadoraEmpresa.jsx"));
 
 const CAMPOS_SORT = {
@@ -221,6 +222,7 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
       {aba === "meu-time" && <MeuTime aviso={aviso} />}
       {aba === "metas-desempenho" && <MetasDesempenho aviso={aviso} />}
       {aba === "fechamentos" && <Fechamentos aviso={aviso} />}
+      {aba === "gerador-pedidos" && <GeradorPedidos aviso={aviso} />}
       {(aba === "planos" || aba === "pagamentos" || aba === "pagamentos-visibilidade") && (
         <PagamentosEmpresa emp={emp} db={db} up={up} aviso={aviso} recarregar={recarregar}
           secao="plano" onTrocarSecao={() => {}} />
