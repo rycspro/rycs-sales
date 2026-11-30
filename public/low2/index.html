@@ -1,0 +1,1183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>15 Ferramentas para Agências — Fature 7 Dígitos em 2 Dias</title>
+<meta name="description" content="Para donos de agência de marketing. 15 motores comerciais prontos para instalar em 2 dias. Sem time de vendas próprio, clientes em múltiplas moedas. 87% OFF — Black Friday estendida.">
+<meta property="og:title" content="15 Ferramentas para sua agência faturar + de 7 dígitos">
+<meta property="og:description" content="15 soluções comerciais prontas. Aplicação em 2 dias. Sem time de vendas próprio.">
+<link rel="icon" href="/favicon-rycs.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Poppins:wght@700&family=Sora:wght@600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Instrument+Serif:ital@0;1&display=swap" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Instrument+Serif:ital@0;1&family=Poppins:wght@700&family=Sora:wght@600;700&display=swap" rel="stylesheet"></noscript>
+<style>
+/* ── Design tokens ───────────────────────────────────────── */
+:root {
+  --brand:         oklch(0.62 0.21 258);
+  --brand-glow:    oklch(0.82 0.13 225);
+  --ice:           oklch(0.92 0.05 235);
+  --success:       oklch(0.78 0.17 155);
+  --destructive:   oklch(0.65 0.22 22);
+  --surface:       oklch(0.17 0.025 262);
+  --background:    oklch(0.11 0.018 264);
+  --foreground:    oklch(0.96 0.01 250);
+  --card:          oklch(0.15 0.025 262);
+  --muted:         oklch(0.2 0.03 262);
+  --muted-fg:      oklch(0.7 0.03 255);
+  --border:        oklch(0.85 0.05 250 / 10%);
+  --font-sans:     'Sora', ui-sans-serif, sans-serif;
+  --font-serif:    'Instrument Serif', ui-serif, Georgia, serif;
+  --font-hand:     'Caveat', cursive;
+}
+
+/* ── Reset & base ───────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; scroll-snap-type: y proximity; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+img { display: block; max-width: 100%; }
+a { color: inherit; text-decoration: none; }
+ul, ol { list-style: none; }
+
+/* ── Typography helpers ─────────────────────────────────── */
+.text-gradient {
+  background: linear-gradient(100deg, var(--ice) 0%, var(--brand-glow) 40%, var(--brand) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.text-muted   { color: var(--muted-fg); }
+.text-brand   { color: var(--brand-glow); }
+.text-success { color: var(--success); }
+.text-ice     { color: var(--ice); }
+.text-destructive { color: var(--destructive); }
+.font-serif   { font-family: var(--font-serif); font-weight: 400; font-style: italic; }
+.font-hand    { font-family: var(--font-hand); font-weight: 700; }
+.font-mono    { font-family: ui-monospace, 'Courier New', monospace; }
+
+/* ── Layout helpers ─────────────────────────────────────── */
+.container { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: 1rem; }
+.container-sm { max-width: 64rem; margin-inline: auto; padding-inline: 1rem; }
+.container-lg { max-width: 80rem; margin-inline: auto; padding-inline: 1rem; }
+.section { padding-block: 4rem; }
+@media (min-width: 640px) { .section { padding-block: 5rem; } }
+
+/* ── Glass & surface ────────────────────────────────────── */
+.glass {
+  background: linear-gradient(160deg, oklch(0.25 0.04 260 / 55%), oklch(0.14 0.025 262 / 70%));
+  border: 1px solid oklch(0.85 0.06 245 / 12%);
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 6%), 0 30px 60px -30px oklch(0 0 0 / 80%);
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+}
+.surface { background: var(--surface); }
+
+/* ── Grid background ────────────────────────────────────── */
+.grid-bg {
+  background-image:
+    linear-gradient(to right, oklch(0.8 0.08 250 / 6%) 1px, transparent 1px),
+    linear-gradient(to bottom, oklch(0.8 0.08 250 / 6%) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse at 50% 30%, black 20%, transparent 75%);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* ── Buttons ────────────────────────────────────────────── */
+.btn-cta {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  overflow: hidden;
+  background: linear-gradient(180deg, oklch(0.7 0.19 250), oklch(0.52 0.23 262));
+  color: white;
+  border-radius: 9999px;
+  padding: 1rem 1.75rem;
+  font-size: .875rem;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  box-shadow: 0 0 0 1px oklch(0.8 0.15 245 / 50%), 0 14px 40px -10px oklch(0.6 0.22 258 / 80%), inset 0 1px 0 oklch(1 0 0 / 35%);
+  transition: transform .2s, box-shadow .2s;
+  cursor: pointer;
+}
+@media (min-width: 640px) { .btn-cta { padding: 1rem 2.5rem; font-size: 1rem; } }
+.btn-cta:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px oklch(0.85 0.15 240 / 70%), 0 20px 60px -10px oklch(0.65 0.22 255 / 95%), inset 0 1px 0 oklch(1 0 0 / 35%); }
+.btn-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, oklch(1 0 0 / 40%) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: shine 3.2s ease-in-out infinite;
+}
+.cta-wrapper { display: flex; flex-direction: column; align-items: center; gap: .75rem; }
+.cta-meta { display: none; }
+
+/* ── Eyebrow badge ──────────────────────────────────────── */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  border-radius: 9999px;
+  border: 1px solid oklch(0.62 0.21 258 / 30%);
+  background: oklch(0.62 0.21 258 / 10%);
+  padding: .375rem 1rem;
+  font-size: .6875rem;
+  font-weight: 600;
+  letter-spacing: .2em;
+  color: var(--brand-glow);
+  text-transform: uppercase;
+}
+.eyebrow-dot {
+  width: .375rem;
+  height: .375rem;
+  border-radius: 9999px;
+  background: var(--brand-glow);
+  animation: pulse-ring 1.8s ease-out infinite;
+}
+
+/* ── Hand-drawn text ────────────────────────────────────── */
+.hand {
+  position: relative;
+  display: inline-block;
+  font-family: var(--font-hand);
+  font-weight: 700;
+  color: var(--brand-glow);
+}
+.hand svg {
+  position: absolute;
+  bottom: -.25rem;
+  left: 0;
+  height: .75rem;
+  width: 100%;
+  color: var(--brand);
+}
+.hand-stroke {
+  stroke-dasharray: 600;
+  stroke-dashoffset: 600;
+  animation: draw 1.6s .4s ease-out forwards;
+}
+
+/* ── TopBar ─────────────────────────────────────────────── */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: #f5c800;
+}
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: .625rem 1rem;
+  font-size: .75rem;
+}
+@media (min-width: 640px) { .topbar-inner { font-size: .875rem; } }
+.topbar-label { font-weight: 700; color: #000; }
+.topbar-label span { display: none; }
+@media (min-width: 640px) { .topbar-label span { display: inline; color: rgba(0,0,0,.65); } }
+.countdown { display: flex; align-items: center; gap: .25rem; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; flex-shrink: 0; color: #000; }
+.cd-seg {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+.cd-val {
+  background: rgba(0,0,0,.12);
+  color: #000;
+  border: 1px solid rgba(0,0,0,.2);
+  border-radius: .375rem;
+  padding: .125rem .375rem;
+  font-weight: 700;
+}
+.cd-sep { color: rgba(0,0,0,.5); }
+
+/* ── Hero ───────────────────────────────────────────────── */
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 1rem 1rem 4rem;
+  text-align: center;
+}
+@media (min-width: 640px) { .hero { padding-top: 2rem; } }
+.hero-orb {
+  position: absolute;
+  top: -10rem;
+  left: 50%;
+  translate: -50%;
+  width: 42rem;
+  height: 42rem;
+  border-radius: 9999px;
+  background: oklch(0.62 0.21 258 / 30%);
+  filter: blur(120px);
+  z-index: -1;
+  animation: orb 14s ease-in-out infinite;
+}
+.hero h1 {
+  max-width: 60rem;
+  margin-inline: auto;
+  margin-top: 1.25rem;
+  font-size: clamp(1.75rem, 4vw, 3.25rem);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.hero p.sub {
+  max-width: 52rem;
+  margin-inline: auto;
+  margin-top: 1.25rem;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--muted-fg);
+}
+@media (min-width: 640px) { .hero p.sub { font-size: 1.125rem; } }
+.hero p.hand-line {
+  max-width: 40rem;
+  margin-inline: auto;
+  margin-top: 1.5rem;
+  font-family: 'Poppins', var(--font-sans);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #fff;
+  text-wrap: balance;
+}
+@media (min-width: 640px) { .hero p.hand-line { font-size: 1.25rem; } }
+.hero-price-row { margin-top: 2rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+
+/* sparkle */
+.sparkle {
+  pointer-events: none;
+  position: absolute;
+  color: var(--ice);
+  animation: twinkle 3s ease-in-out infinite;
+}
+
+/* ── Hero Mock Dashboard ────────────────────────────────── */
+.hero-mock {
+  position: relative;
+  width: 100%;
+  max-width: 56rem;
+  margin: 3.5rem auto 0;
+}
+.hero-mock-glow {
+  position: absolute;
+  inset: -2.5rem;
+  z-index: -1;
+  border-radius: 9999px;
+  background: oklch(0.62 0.21 258 / 25%);
+  filter: blur(3rem);
+}
+.mock-glass {
+  border-radius: 1.5rem;
+  padding: 1rem;
+  position: relative;
+}
+@media (min-width: 640px) { .mock-glass { padding: 1.5rem; } }
+.mock-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.mock-dots { display: flex; gap: .375rem; }
+.mock-dots i { width: .625rem; height: .625rem; border-radius: 9999px; }
+.mock-dots i:nth-child(1) { background: oklch(0.65 0.22 22 / 70%); }
+.mock-dots i:nth-child(2) { background: oklch(0.82 0.13 225 / 60%); }
+.mock-dots i:nth-child(3) { background: oklch(0.78 0.17 155 / 70%); }
+.mock-label { font-family: ui-monospace, monospace; font-size: .625rem; letter-spacing: .3em; color: var(--muted-fg); text-transform: uppercase; }
+.mock-grid { display: grid; gap: 1rem; }
+@media (min-width: 640px) { .mock-grid { grid-template-columns: 1.6fr 1fr; } }
+.mock-chart-box {
+  background: oklch(0 0 0 / 60%);
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.mock-chart-header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 1.25rem; }
+.mock-chart-title { font-size: .75rem; color: var(--muted-fg); }
+.mock-chart-val { font-size: 1.5rem; font-weight: 600; }
+@media (min-width: 640px) { .mock-chart-val { font-size: 1.875rem; } }
+.mock-chart-badge {
+  background: oklch(0.78 0.17 155 / 15%);
+  color: var(--success);
+  border-radius: 9999px;
+  padding: .125rem .5rem;
+  font-size: .75rem;
+  font-weight: 500;
+}
+.mock-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: .5rem;
+  height: 8rem;
+}
+@media (min-width: 640px) { .mock-bars { height: 10rem; } }
+.mock-bar {
+  flex: 1;
+  border-radius: .25rem .25rem 0 0;
+  background: linear-gradient(to top, oklch(0.62 0.21 258 / 40%), var(--brand-glow));
+  transform-origin: bottom;
+  animation: bar 2.4s ease-in-out infinite;
+}
+.mock-stats { display: grid; gap: .75rem; }
+.mock-stat {
+  background: oklch(0 0 0 / 60%);
+  border-radius: 1rem;
+  padding: .75rem;
+}
+.mock-stat-row { display: flex; justify-content: space-between; gap: .5rem; font-size: .75rem; }
+.mock-stat-label { color: var(--muted-fg); }
+.mock-stat-val { font-weight: 600; }
+.mock-stat-bar { margin-top: .5rem; height: .375rem; background: var(--muted); border-radius: 9999px; overflow: hidden; }
+.mock-stat-fill { height: 100%; border-radius: 9999px; background: linear-gradient(to right, var(--brand), var(--brand-glow)); }
+.mock-float {
+  display: none;
+  position: absolute;
+  align-items: center;
+  gap: .5rem;
+  border-radius: 1rem;
+  padding: .5rem .75rem;
+  font-size: .75rem;
+}
+@media (min-width: 640px) { .mock-float { display: flex; } }
+.mock-float-1 { top: -1.5rem; left: -.5rem; animation: floaty 6s ease-in-out infinite; }
+.mock-float-2 { right: -.75rem; bottom: -1.5rem; animation: floaty 6s ease-in-out 1.5s infinite; }
+.mock-float-icon { width: 1rem; height: 1rem; }
+
+/* ── Ticker ─────────────────────────────────────────────── */
+.ticker-wrap { position: relative; padding: 3.5rem 0; overflow: hidden; }
+@media (min-width: 640px) { .ticker-wrap { padding: 5rem 0; } }
+.ticker-band {
+  margin-inline: -5%;
+  rotate: -2deg;
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--brand), var(--brand-glow), var(--brand));
+  padding: 1rem 0;
+  box-shadow: 0 0 60px -20px var(--brand);
+}
+.ticker-band-2 {
+  margin-inline: -5%;
+  margin-top: -.125rem;
+  rotate: 1deg;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  padding: .875rem 0;
+}
+.ticker-track { display: flex; width: max-content; align-items: center; gap: 2.5rem; }
+.ticker-track-slow { animation: marquee 40s linear infinite; }
+.ticker-track-fast { animation: marquee 22s linear infinite; }
+.ticker-item { display: flex; align-items: center; gap: 2rem; white-space: nowrap; font-size: .875rem; font-weight: 700; text-transform: uppercase; color: var(--background); }
+@media (min-width: 640px) { .ticker-item { font-size: 1rem; } }
+.ticker-item-sm { display: flex; align-items: center; gap: 2rem; white-space: nowrap; font-size: .75rem; color: var(--muted-fg); }
+@media (min-width: 640px) { .ticker-item-sm { font-size: .875rem; } }
+.sparkle-sm { width: .875rem; height: .875rem; color: var(--brand-glow); flex-shrink: 0; }
+
+/* ── Problems section ───────────────────────────────────── */
+.problems { position: relative; padding: 4rem 1rem; }
+@media (min-width: 640px) { .problems { padding: 5rem 1rem; } }
+.problems-grid { margin-top: 4rem; display: grid; gap: 1.25rem; }
+@media (min-width: 1024px) { .problems-grid { grid-template-columns: 1fr 1fr; } }
+.problem-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 1.25rem;
+  transition: border-color .2s;
+}
+@media (min-width: 640px) { .problem-card { padding: 1.75rem; } }
+.problem-card:hover { border-color: oklch(0.62 0.21 258 / 40%); }
+.problem-card-glow {
+  position: absolute;
+  top: -6rem;
+  right: -6rem;
+  width: 12rem;
+  height: 12rem;
+  border-radius: 9999px;
+  background: oklch(0.62 0.21 258 / 10%);
+  filter: blur(3rem);
+  transition: background .2s;
+}
+.problem-card:hover .problem-card-glow { background: oklch(0.62 0.21 258 / 25%); }
+.problem-header { display: flex; align-items: center; gap: 1rem; }
+.problem-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  border-radius: 1rem;
+  background: linear-gradient(to bottom right, var(--brand), oklch(0.62 0.21 258 / 30%));
+  box-shadow: 0 0 0 1px oklch(0.82 0.13 225 / 30%);
+}
+.problem-icon svg { width: 1.5rem; height: 1.5rem; color: var(--ice); }
+.problem-num { font-family: ui-monospace, monospace; font-size: .625rem; letter-spacing: .25em; color: var(--brand-glow); text-transform: uppercase; }
+.problem-title { font-size: 1.125rem; font-weight: 600; }
+@media (min-width: 640px) { .problem-title { font-size: 1.25rem; } }
+.problem-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: .5rem;
+  margin-top: 1.5rem;
+  font-size: .625rem;
+  font-weight: 600;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+.problem-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+  padding-block: .625rem;
+  font-size: .8125rem;
+  border-bottom: 1px solid var(--border);
+}
+@media (min-width: 640px) { .problem-row { font-size: .875rem; } }
+.problem-row:last-child { border-bottom: none; }
+.problem-cell { display: flex; align-items: flex-start; gap: .5rem; }
+.check-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: .125rem; }
+.x-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: .125rem; color: var(--destructive); }
+.check-icon path { color: var(--success); }
+
+/* ── Solutions section ──────────────────────────────────── */
+.solutions { position: relative; overflow: hidden; background: oklch(0.17 0.025 262 / 40%); padding: 4rem 1rem; }
+@media (min-width: 640px) { .solutions { padding: 5rem 1rem; } }
+.solutions-grid { margin-top: 4rem; display: grid; gap: 1.25rem; }
+@media (min-width: 640px) { .solutions-grid { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1024px) { .solutions-grid { grid-template-columns: 1fr 1fr 1fr; } }
+.solution-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  transition: transform .5s;
+}
+.solution-card:hover { transform: translateY(-6px); }
+.solution-img-wrap { position: relative; aspect-ratio: 4/3; overflow: hidden; background: var(--background); }
+.solution-img-wrap img { width: 100%; height: 100%; object-fit: cover; transition: transform .7s; }
+.solution-card:hover .solution-img-wrap img { transform: scale(1.05); }
+.solution-img-fade {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 50%;
+  background: linear-gradient(to top, var(--card), transparent);
+}
+.solution-num {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  font-family: var(--font-serif);
+  font-size: 3rem;
+  color: oklch(0.92 0.05 235 / 90%);
+  font-style: italic;
+  text-shadow: 0 2px 8px oklch(0 0 0 / 50%);
+}
+.solution-body { display: flex; flex-direction: column; flex: 1; padding: 1.5rem; padding-top: .5rem; }
+.solution-name { font-size: 1.25rem; font-weight: 600; }
+.solution-tagline { margin-top: .25rem; font-family: var(--font-hand); font-size: 1.25rem; line-height: 1.3; color: var(--brand-glow); }
+.solution-desc { margin-top: .75rem; font-size: .875rem; color: var(--muted-fg); }
+.solution-perks { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem; display: grid; gap: .5rem; font-size: .875rem; }
+.solution-perk { display: flex; align-items: flex-start; gap: .5rem; }
+.perk-check {
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: oklch(0.62 0.21 258 / 25%);
+  margin-top: .125rem;
+}
+.perk-check svg { width: .75rem; height: .75rem; color: var(--brand-glow); }
+
+/* ── Ready section ──────────────────────────────────────── */
+.ready { padding: 4rem 1rem; }
+@media (min-width: 640px) { .ready { padding: 5rem 1rem; } }
+.ready-grid { margin-top: 3rem; display: grid; gap: 1.25rem; }
+@media (min-width: 768px) { .ready-grid { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1024px) { .ready-grid { grid-template-columns: 1fr 1fr 1fr; } }
+.ready-card {
+  position: relative;
+  min-height: 16rem;
+  overflow: hidden;
+  border-radius: 2rem;
+  border: 1px solid var(--border);
+  padding: 1.75rem;
+}
+@media (min-width: 640px) { .ready-card { padding: 2.25rem; } }
+.ready-card.featured {
+  border-color: oklch(0.82 0.13 225 / 30%);
+  background: linear-gradient(to bottom right, var(--brand), oklch(0.62 0.21 258), var(--brand-glow));
+  color: oklch(0 0 0);
+}
+@media (min-width: 768px) { .ready-card.span-2 { grid-column: span 2; } }
+.ready-card-bg { background: oklch(0.15 0.025 262 / 65%); }
+.ready-icon { width: 2.25rem; height: 2.25rem; stroke-width: 1.7; }
+.ready-icon.on-dark { color: oklch(0 0 0); }
+.ready-icon.on-light { color: var(--brand-glow); }
+.ready-title { font-size: 1.5rem; font-weight: 700; letter-spacing: -.03em; margin-top: 3rem; position: relative; z-index: 1; }
+@media (min-width: 640px) { .ready-title { font-size: 1.875rem; } }
+.ready-desc { margin-top: .75rem; line-height: 1.6; position: relative; z-index: 1; }
+.ready-desc.muted { color: var(--muted-fg); }
+.ready-desc.featured { color: oklch(0 0 0 / 75%); }
+.ready-deco { pointer-events: none; position: absolute; bottom: -4rem; right: -.75rem; font-family: var(--font-serif); font-size: 13rem; font-style: italic; color: oklch(0 0 0 / 10%); user-select: none; }
+
+/* ── AnySize section ────────────────────────────────────── */
+.anysize { position: relative; overflow: hidden; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 4rem 1rem; }
+@media (min-width: 640px) { .anysize { padding: 5rem 1rem; } }
+.anysize-glow {
+  position: absolute;
+  top: 0; left: 0;
+  width: 36rem; height: 36rem;
+  border-radius: 9999px;
+  background: oklch(0.62 0.21 258 / 10%);
+  filter: blur(140px);
+  z-index: -1;
+}
+.anysize-grid { display: grid; gap: 4rem; }
+@media (min-width: 1024px) { .anysize-grid { grid-template-columns: 1fr 1fr; align-items: center; } }
+.anysize-list { margin-top: 2.25rem; display: grid; gap: .75rem; }
+.anysize-item {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-radius: 1rem;
+  border: 1px solid var(--border);
+  background: oklch(0.15 0.025 262 / 55%);
+  padding: 1rem 1.25rem;
+  font-size: .875rem;
+}
+@media (min-width: 640px) { .anysize-item { font-size: 1rem; } }
+.anysize-check { width: 1.25rem; height: 1.25rem; flex-shrink: 0; color: var(--success); }
+.anysize-chart {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  max-width: 34rem;
+  margin-inline: auto;
+  width: 100%;
+}
+.anysize-ring { position: absolute; border-radius: 9999px; }
+.anysize-ring-1 { inset: 3%; border: 1px dashed oklch(0.62 0.21 258 / 25%); }
+.anysize-ring-2 { inset: 13%; border: 1px solid var(--border); }
+.anysize-ring-3 { inset: 23%; border: 1px solid var(--border); }
+.anysize-bars-wrap { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 5%; width: 78%; height: 68%; border-bottom: 1px solid oklch(0.82 0.13 225 / 50%); }
+.anysize-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  flex: 1;
+  height: 100%;
+}
+.anysize-bar-fill {
+  border-radius: 1.4rem 1.4rem 0 0;
+  background: linear-gradient(to bottom, var(--brand-glow), var(--brand), oklch(0.62 0.21 258 / 5%));
+  box-shadow: 0 0 0 1px oklch(0.82 0.13 225 / 20%);
+  transform-origin: bottom;
+  animation: size-bar 1.2s cubic-bezier(.2,.75,.2,1) both;
+}
+.anysize-bar-label {
+  position: absolute;
+  bottom: -2rem;
+  width: 100%;
+  text-align: center;
+  font-family: ui-monospace, monospace;
+  font-size: .5625rem;
+  letter-spacing: .1em;
+  color: var(--muted-fg);
+  text-transform: uppercase;
+}
+@media (min-width: 640px) { .anysize-bar-label { font-size: .6875rem; } }
+
+/* ── NoFixedCost section ────────────────────────────────── */
+.nofixed { padding: 4rem 1rem; }
+@media (min-width: 640px) { .nofixed { padding: 5rem 1rem; } }
+.nofixed-grid { display: grid; gap: 3rem; }
+@media (min-width: 1024px) { .nofixed-grid { grid-template-columns: 1fr 1fr; align-items: center; } }
+.nofixed-num { font-size: 5rem; line-height: 1; font-weight: 600; letter-spacing: -.06em; }
+@media (min-width: 640px) { .nofixed-num { font-size: 7rem; } }
+.nofixed-chart { border-radius: 1.5rem; padding: 1.5rem; }
+@media (min-width: 640px) { .nofixed-chart { padding: 2rem; } }
+.nofixed-chart-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; font-size: .75rem; }
+.nofixed-legend { display: flex; gap: 1rem; }
+.legend-item { display: flex; align-items: center; gap: .375rem; }
+.legend-dot { width: .5rem; height: .5rem; border-radius: 9999px; }
+.legend-dot.red { background: var(--destructive); }
+.legend-dot.blue { background: var(--brand-glow); }
+.chart-bars { display: flex; align-items: flex-end; gap: .75rem; height: 14rem; margin-top: 2rem; }
+.chart-col { display: flex; height: 100%; flex: 1; align-items: flex-end; gap: .25rem; }
+.chart-bar { flex: 1; border-radius: .25rem .25rem 0 0; transform-origin: bottom; animation: bar 2.4s ease-in-out infinite; }
+.chart-bar.red { background: oklch(0.65 0.22 22 / 60%); }
+.chart-bar.blue { background: linear-gradient(to top, var(--brand), var(--brand-glow)); }
+.chart-months { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; font-family: ui-monospace, monospace; font-size: .625rem; color: var(--muted-fg); margin-top: .75rem; }
+
+/* ── Offer section ──────────────────────────────────────── */
+.offer { position: relative; overflow: hidden; padding: 4rem 1rem; scroll-margin-top: 2rem; }
+@media (min-width: 640px) { .offer { padding: 5rem 1rem; } }
+.offer-orb {
+  position: absolute;
+  top: 50%; left: 50%;
+  translate: -50% -50%;
+  width: 44rem; height: 44rem;
+  border-radius: 9999px;
+  background: oklch(0.62 0.21 258 / 25%);
+  filter: blur(140px);
+  z-index: -1;
+  animation: orb 14s ease-in-out infinite;
+}
+.offer-card-wrap {
+  max-width: 42rem;
+  margin-inline: auto;
+  border-radius: 2rem;
+  background: linear-gradient(to bottom, oklch(0.82 0.13 225 / 60%), oklch(0.62 0.21 258 / 30%), transparent);
+  padding: 1px;
+}
+.offer-card {
+  border-radius: 2rem;
+  background: var(--card);
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+}
+@media (min-width: 640px) { .offer-card { padding: 2.5rem 3rem; } }
+.offer-badge {
+  display: inline-block;
+  rotate: -2deg;
+  background: var(--brand);
+  color: var(--background);
+  border-radius: .5rem;
+  padding: .25rem 1rem;
+  font-family: var(--font-hand);
+  font-size: 1.5rem;
+}
+.offer-title {
+  margin-top: 1.75rem;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -.04em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+@media (min-width: 640px) { .offer-title { font-size: 2.5rem; } }
+.offer-list { max-width: 28rem; margin: 2rem auto 0; display: grid; gap: .5rem; text-align: left; font-size: .875rem; }
+.offer-list-item { display: flex; align-items: center; gap: .75rem; }
+.offer-price { margin-top: 2.5rem; }
+.offer-from { color: var(--muted-fg); }
+.offer-price-row { display: flex; align-items: flex-start; justify-content: center; gap: .25rem; font-weight: 600; letter-spacing: -.04em; margin-top: .25rem; }
+.offer-price-cur { margin-top: 1rem; font-size: 1.5rem; }
+.offer-price-int { font-size: 6rem; line-height: 1; }
+@media (min-width: 640px) { .offer-price-int { font-size: 8rem; } }
+.offer-price-dec { margin-top: 1rem; font-size: 1.875rem; }
+.offer-price-label { font-family: var(--font-hand); font-size: 1.5rem; color: var(--brand-glow); }
+.offer-timer { display: flex; align-items: center; justify-content: center; gap: .5rem; font-size: .875rem; color: var(--muted-fg); margin-top: 2rem; }
+.offer-timer-val { font-family: ui-monospace, monospace; color: var(--foreground); font-variant-numeric: tabular-nums; }
+
+/* ── Footer ─────────────────────────────────────────────── */
+footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: center; font-size: .75rem; color: var(--muted-fg); }
+
+/* ── Reveal animation ───────────────────────────────────── */
+.reveal { opacity: 0; transform: translateY(28px); transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
+.reveal.in { opacity: 1; transform: none; }
+
+/* ── Keyframes ──────────────────────────────────────────── */
+@keyframes shine { 0%, 60% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@keyframes marquee { to { transform: translateX(-50%); } }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.4) rotate(0); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
+@keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+@keyframes bar { 0%, 100% { transform: scaleY(.4); } 50% { transform: scaleY(1); } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes orb { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(40px,-30px) scale(1.15); } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 oklch(0.7 0.2 250 / 60%); } 100% { box-shadow: 0 0 0 14px oklch(0.7 0.2 250 / 0%); } }
+@keyframes size-bar { from { transform: scaleY(.12); opacity: .25; } to { transform: scaleY(1); opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-cta::after, .mock-bar { animation: none; }
+  .reveal { opacity: 1; transform: none; }
+  .hand-stroke { stroke-dashoffset: 0; animation: none; }
+  .ticker-track-fast, .ticker-track-slow { animation-duration: 80s; }
+}
+
+/* ── Utility spacing ─────────────────────────────────────── */
+.mt-2 { margin-top: .5rem; }
+.mt-4 { margin-top: 1rem; }
+.mt-6 { margin-top: 1.5rem; }
+.mt-7 { margin-top: 1.75rem; }
+.mt-8 { margin-top: 2rem; }
+.mt-9 { margin-top: 2.25rem; }
+.mt-10 { margin-top: 2.5rem; }
+.mt-12 { margin-top: 3rem; }
+.mt-14 { margin-top: 3.5rem; }
+.mt-16 { margin-top: 4rem; }
+
+/* ── Section headers ─────────────────────────────────────── */
+.section-title {
+  font-size: clamp(1.5rem, 3vw, 2.75rem);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -.038em;
+  text-wrap: balance;
+}
+.section-sub {
+  max-width: 52rem;
+  margin-inline: auto;
+  margin-top: 1.25rem;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--muted-fg);
+}
+@media (min-width: 640px) { .section-sub { font-size: 1.0625rem; } }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     TOPBAR
+═══════════════════════════════════════════════════════ -->
+
+<!-- ══════════════════════════════════════════════════════
+     HERO
+═══════════════════════════════════════════════════════ -->
+<section class="hero">
+  <div class="grid-bg"></div>
+  <div class="hero-orb"></div>
+  <!-- Sparkles -->
+  <svg class="sparkle" style="top:7rem;left:12%;width:1rem;height:1rem" viewBox="0 0 24 24" aria-hidden><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill="currentColor"/></svg>
+  <svg class="sparkle" style="top:13rem;right:14%;width:.75rem;height:.75rem;animation-delay:1s" viewBox="0 0 24 24" aria-hidden><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill="currentColor"/></svg>
+  <svg class="sparkle" style="top:26rem;left:20%;width:.625rem;height:.625rem;animation-delay:2s" viewBox="0 0 24 24" aria-hidden><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill="currentColor"/></svg>
+
+  <div style="max-width:72rem;margin-inline:auto;padding-inline:1rem">
+    <span class="eyebrow"><span class="eyebrow-dot"></span>Para donos de agência de marketing</span>
+    <h1>
+      <span class="text-gradient">15 Ferramentas</span> para sua agência faturar
+      <span class="font-serif">+ de 7 dígitos</span> com aplicação em <span class="hand">2 dias.<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span>
+    </h1>
+    <p class="sub">
+      Sem precisar de um time de vendas próprio e adquirindo clientes em <strong>múltiplas moedas</strong>. Seus concorrentes queimam margem contratando vendedor ou implorando indicação. Você pega 15 soluções prontas e instala uma máquina que roda sozinha.
+    </p>
+    <div class="hero-price-row">
+      <p class="text-muted" style="font-size:.875rem">De <s>R$ 197,90</s> por apenas</p>
+      <div class="cta-wrapper">
+        <a href="#oferta" class="btn-cta">
+          Acessar por R$ 24,90
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </a>
+        <p class="cta-meta">
+          <span>🔒 Compra segura</span>
+          <span>⚡ Acesso imediato</span>
+        </p>
+      </div>
+      <p class="hand-line">Prepare-se para a maior mudança na forma de vender serviços de marketing dos últimos 15 anos — ela começa agora!</p>
+    </div>
+  </div>
+
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     TICKER
+═══════════════════════════════════════════════════════ -->
+<div class="ticker-wrap" aria-label="Soluções e benefícios">
+  <div class="ticker-band">
+    <div class="ticker-track ticker-track-fast" id="ticker-solutions"></div>
+  </div>
+  <div class="ticker-band-2">
+    <div class="ticker-track ticker-track-slow" id="ticker-benefits"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     PROBLEMS
+═══════════════════════════════════════════════════════ -->
+<section class="problems">
+  <div class="container" style="text-align:center">
+    <h2 class="section-title reveal">
+      <span class="font-serif" style="color:var(--destructive)">8 problemas</span> que pareciam impossíveis de resolver, agora têm <span class="hand">solução!<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span>
+    </h2>
+    <p class="section-sub reveal">Conheça os principais obstáculos que limitam o crescimento de uma agência de marketing e como seria a realidade do seu negócio superando cada um deles.</p>
+  </div>
+  <div class="container problems-grid" id="problems-grid"></div>
+  <div class="container mt-8">
+    <div class="cta-wrapper reveal">
+      <a href="#oferta" class="btn-cta">Quero acessar por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+      <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     SOLUTIONS
+═══════════════════════════════════════════════════════ -->
+<section class="solutions" id="solucoes">
+  <div class="grid-bg" style="opacity:.6"></div>
+  <div class="container" style="text-align:center">
+    <h2 class="section-title reveal">
+      O atalho que as agências <span class="font-serif" style="color:var(--brand-glow)">mais lucrativas</span> estão usando nos <span class="hand">bastidores<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span>
+    </h2>
+    <p class="section-sub reveal">Tenha à sua disposição um arsenal de tecnologias comerciais para conquistar novos clientes, reduzir custos, automatizar sua operação e expandir sua agência globalmente, sem precisar construir tudo do zero.</p>
+  </div>
+  <div class="container solutions-grid mt-8" id="solutions-grid"></div>
+  <div class="container mt-8">
+    <div class="cta-wrapper reveal">
+      <a href="#oferta" class="btn-cta">Liberar as 15 soluções por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+      <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     READY
+═══════════════════════════════════════════════════════ -->
+<section class="ready">
+  <div class="container-lg">
+    <div class="reveal" style="max-width:64rem">
+      <h2 style="font-size:clamp(1.5rem,3vw,2.75rem);line-height:1.08;font-weight:700;letter-spacing:-.038em;text-wrap:balance">
+        Você <span class="font-serif hand" style="font-family:var(--font-serif);font-style:italic;font-weight:400">não precisa<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span><br style="display:none" class="show-sm"> construir nada do zero!
+      </h2>
+      <p class="mt-6" style="max-width:52rem;line-height:1.6;color:var(--muted-fg);font-size:1rem">Tudo o que levaria meses para estruturar, desenvolver e organizar está reunido em um único lugar. Você não precisa ser especialista em tecnologia, IA ou gestão comercial para começar.</p>
+    </div>
+    <div class="ready-grid mt-8">
+      <article class="ready-card featured span-2 reveal">
+        <svg class="ready-icon on-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" xmlns="http://www.w3.org/2000/svg"><bolt/><path d="m13 2-3 7h4l-2 7 7-10h-5l1-4z"/></svg>
+        <div class="ready-title">Aplicação rápida</div>
+        <p class="ready-desc featured">Implemente sua nova estrutura comercial sem passar meses planejando e desenvolvendo processos.</p>
+        <span class="ready-deco">2d</span>
+      </article>
+      <article class="ready-card ready-card-bg reveal">
+        <svg class="ready-icon on-light" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="3" width="7" height="7"/><rect x="15" y="3" width="7" height="7"/><rect x="2" y="14" width="7" height="7"/><rect x="15" y="14" width="7" height="7"/></svg>
+        <div class="ready-title">Estrutura pronta</div>
+        <p class="ready-desc muted">15 soluções reunidas, sem desenvolver sistemas ou procurar ferramentas separadas.</p>
+      </article>
+      <article class="ready-card ready-card-bg reveal">
+        <svg class="ready-icon on-light" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"/></svg>
+        <div class="ready-title">Sem conhecimento técnico</div>
+        <p class="ready-desc muted">Não precisa programar, dominar IA ou entender de automações complexas.</p>
+      </article>
+      <article class="ready-card ready-card-bg span-2 reveal">
+        <svg class="ready-icon on-light" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+        <div class="ready-title">Suporte disponível</div>
+        <p class="ready-desc muted">Orientação para tirar dúvidas e implementar os recursos na realidade da sua agência.</p>
+      </article>
+    </div>
+    <div class="cta-wrapper mt-12 reveal">
+      <a href="#oferta" class="btn-cta">Começar agora <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+      <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     ANY SIZE
+═══════════════════════════════════════════════════════ -->
+<section class="anysize">
+  <div class="anysize-glow"></div>
+  <div class="container-lg anysize-grid">
+    <div class="reveal">
+      <span class="eyebrow"><span class="eyebrow-dot"></span>Qualquer estrutura</span>
+      <h2 class="section-title mt-5">
+        Para agências <span class="font-serif" style="color:var(--ice)">pequenas, médias</span> ou <span class="text-gradient">grandes!</span>
+      </h2>
+      <p class="mt-6" style="max-width:36rem;line-height:1.6;color:var(--muted-fg);font-size:1rem">Seja profissional independente, dono de uma pequena agência ou gestor de uma operação consolidada, agora você tem uma estrutura comercial sem sustentar os custos de uma grande empresa.</p>
+      <ul class="anysize-list">
+        <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem faturamento mínimo</li>
+        <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem necessidade de time próprio de vendas</li>
+        <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem grandes investimentos iniciais</li>
+        <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Independente do tamanho da sua carteira</li>
+      </ul>
+      <p class="mt-6" style="display:flex;align-items:center;gap:.75rem;font-family:var(--font-hand);font-size:1.25rem;color:var(--brand-glow)">
+        aplicável imediatamente, em qualquer nível
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </p>
+      <div class="cta-wrapper mt-8" style="align-items:flex-start">
+        <a href="#oferta" class="btn-cta">Quero acessar agora <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+        <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+      </div>
+    </div>
+    <div class="anysize-chart reveal">
+      <div class="anysize-ring anysize-ring-1"></div>
+      <div class="anysize-ring anysize-ring-2"></div>
+      <div class="anysize-ring anysize-ring-3"></div>
+      <div class="anysize-bars-wrap" id="anysize-bars"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     NO FIXED COST
+═══════════════════════════════════════════════════════ -->
+<section class="nofixed">
+  <div class="container nofixed-grid">
+    <div class="reveal">
+      <p class="nofixed-num text-gradient">90%</p>
+      <h2 style="margin-top:.75rem;font-size:clamp(1.5rem,3vw,2.75rem);line-height:1.08;font-weight:700;letter-spacing:-.038em;text-wrap:balance">
+        das soluções <span class="font-serif" style="color:var(--brand-glow)">não possuem</span> custo fixo.
+      </h2>
+      <p class="mt-6" style="color:var(--muted-fg);line-height:1.6;font-size:1rem">Sua agência não precisa acumular mensalidades, aumentar a folha de pagamento ou comprometer sua margem de lucro para crescer. Tenha uma estrutura comercial flexível, com custos proporcionais à sua utilização e às necessidades do seu negócio.</p>
+      <p class="mt-5" style="font-family:var(--font-hand);font-size:1.5rem;color:var(--brand-glow)">Aumente sua capacidade de vender, não suas despesas fixas.</p>
+      <div class="cta-wrapper mt-6" style="align-items:flex-start">
+        <a href="#oferta" class="btn-cta">Acessar por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+        <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+      </div>
+    </div>
+    <div class="nofixed-chart glass reveal">
+      <div class="nofixed-chart-header">
+        <span class="font-mono" style="letter-spacing:.1em;color:var(--muted-fg);text-transform:uppercase;font-size:.75rem">Custo x crescimento</span>
+        <div class="nofixed-legend">
+          <span class="legend-item"><i class="legend-dot red"></i>Modelo tradicional</span>
+          <span class="legend-item"><i class="legend-dot blue"></i>Modelo flexível</span>
+        </div>
+      </div>
+      <div class="chart-bars" id="cost-chart"></div>
+      <div class="chart-months">
+        <span>M1</span><span>M2</span><span>M3</span><span>M4</span><span>M5</span><span>M6</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     OFFER
+═══════════════════════════════════════════════════════ -->
+<section class="offer" id="oferta">
+  <div class="offer-orb"></div>
+  <svg class="sparkle" style="top:6rem;left:18%;width:1rem;height:1rem" viewBox="0 0 24 24" aria-hidden><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill="currentColor"/></svg>
+  <svg class="sparkle" style="bottom:7rem;right:16%;width:.875rem;height:.875rem;animation-delay:1.2s" viewBox="0 0 24 24" aria-hidden><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill="currentColor"/></svg>
+  <div class="offer-card-wrap reveal">
+    <div class="offer-card">
+      <span class="offer-badge">Black Friday estendida</span>
+      <h2 class="offer-title">15 motores comerciais. <br><span class="font-serif" style="color:var(--brand-glow)">Um único acesso.</span></h2>
+      <ul class="offer-list">
+        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>15 soluções comerciais prontas</li>
+        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Aplicação em 2 dias</li>
+        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem time de vendas próprio</li>
+        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Clientes em múltiplas moedas</li>
+        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Suporte para implementação</li>
+      </ul>
+      <div class="offer-price">
+        <p class="offer-from">De <s style="text-decoration-color:var(--destructive);text-decoration-thickness:2px">R$ 197,90</s> por</p>
+        <div class="offer-price-row">
+          <span class="offer-price-cur">R$</span>
+          <span class="offer-price-int text-gradient">24</span>
+          <span class="offer-price-dec">,90</span>
+        </div>
+        <p class="offer-price-label">pagamento único · 87% de desconto</p>
+      </div>
+      <div class="offer-timer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        Oferta termina em
+        <span class="offer-timer-val" id="offer-countdown">00:00:00</span>
+      </div>
+      <div class="cta-wrapper mt-6">
+        <a href="#oferta" class="btn-cta">Garantir minha vaga agora <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+        <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer>
+  &copy; <span id="year"></span> · 15 Ferramentas para Agências. Todos os direitos reservados.
+</footer>
+
+<script>
+// ── Data ─────────────────────────────────────────────────
+const SOLUTIONS = [
+  { name:"Global Sales Marketplace", tagline:"Uma força de vendas à disposição da sua agência.", desc:"Encontre profissionais de vendas para prospectar, negociar e comercializar seus serviços sem precisar montar uma equipe própria do zero.", perks:["Vendedores sob demanda","Profissionais de diferentes mercados","SDRs, BDRs e closers","Expansão comercial sem contratações fixas"], img:"/lp-low/s01.webp" },
+  { name:"Sales Campaign Builder", tagline:"Crie operações comerciais sob demanda.", desc:"Estruture campanhas para conquistar novos clientes, definindo atividades, objetivos, remunerações e critérios de execução.", perks:["Campanhas comerciais personalizadas","Distribuição de atividades","Definição de objetivos comerciais","Ativação de profissionais sob demanda"], img:"/lp-low/s02.webp" },
+  { name:"Performance Sales", tagline:"Invista em ações realizadas, não em horas trabalhadas.", desc:"Estruture um modelo comercial baseado em entregas verificadas, com maior controle sobre seus investimentos.", perks:["Pagamento por contato efetivo","Pagamento por lead qualificado","Pagamento por reunião","Pagamento por venda realizada"], img:"/lp-low/s03.webp" },
+  { name:"Lead Finder", tagline:"Encontre empresas que podem ser seus próximos clientes.", desc:"Localize potenciais clientes e construa listas de prospecção de acordo com o perfil de empresa que deseja conquistar.", perks:["Prospecção empresarial","Segmentação de potenciais clientes","Criação de listas comerciais","Exploração de novos mercados"], img:"/lp-low/s04.webp" },
+  { name:"Smart CRM", tagline:"Tenha controle sobre cada oportunidade de venda.", desc:"Organize seus contatos, acompanhe negociações e mantenha uma visão centralizada das oportunidades da sua agência.", perks:["Organização de leads","Histórico comercial","Acompanhamento de oportunidades","Centralização de informações"], img:"/lp-low/s05.webp" },
+  { name:"Conversation Hub", tagline:"Centralize suas conversas comerciais.", desc:"Gerencie o relacionamento com potenciais clientes sem perder informações importantes durante o processo de vendas.", perks:["Conversas centralizadas","Integração com WhatsApp","Histórico de contatos","Acompanhamento de negociações"], img:"/lp-low/s06.webp" },
+  { name:"Sales Dialer", tagline:"Estruture suas ligações de prospecção.", desc:"Tenha uma estrutura de telefonia comercial para realizar e acompanhar contatos com potenciais clientes.", perks:["Ligações comerciais","Prospecção ativa","Histórico de chamadas","Monitoramento da atividade comercial"], img:"/lp-low/s07.webp" },
+  { name:"Business Calendar", tagline:"Controle total sobre a sua agenda comercial.", desc:"Centralize compromissos, reuniões e atividades de vendas em uma única estrutura.", perks:["Calendário comercial","Organização de reuniões","Controle de compromissos","Gestão de disponibilidade"], img:"/lp-low/s08.webp" },
+  { name:"Smart Booking", tagline:"Facilite o agendamento de reuniões.", desc:"Reduza o tempo gasto negociando horários e organize o agendamento de reuniões comerciais.", perks:["Links personalizados de agendamento","Configuração de disponibilidade","Agendamento de reuniões","Organização de compromissos"], img:"/lp-low/s09.webp" },
+  { name:"Sales Intelligence", tagline:"Inteligência artificial a favor da sua agência.", desc:"Utilize IA para estruturar estratégias, identificar oportunidades e aprimorar sua operação comercial.", perks:["Criação de estratégias comerciais","Geração de scripts de vendas","Análise de desempenho","Recomendações inteligentes"], img:"/lp-low/s10.webp" },
+  { name:"Team Manager", tagline:"Gerencie sua operação sem perder o controle.", desc:"Organize profissionais, responsabilidades e atividades comerciais, sejam colaboradores internos ou sob demanda.", perks:["Gestão de profissionais","Distribuição de responsabilidades","Monitoramento de atividades","Organização da operação comercial"], img:"/lp-low/s11.webp" },
+  { name:"Performance Tracker", tagline:"Saiba exatamente o que acontece nas suas vendas.", desc:"Acompanhe indicadores comerciais para identificar gargalos, avaliar resultados e tomar decisões mais estratégicas.", perks:["Acompanhamento de metas","Indicadores comerciais","Análise de produtividade","Monitoramento de desempenho"], img:"/lp-low/s12.webp" },
+  { name:"Business Academy", tagline:"Estruture o conhecimento comercial da agência.", desc:"Centralize materiais, treinamentos e informações estratégicas para preparar profissionais para vender seus serviços.", perks:["Materiais comerciais","Playbooks de vendas","Treinamentos","Base de conhecimento empresarial"], img:"/lp-low/s13.webp" },
+  { name:"Sales Verification", tagline:"Mais segurança sobre as atividades realizadas.", desc:"Mecanismos de validação para acompanhar entregas e verificar as ações antes de aprovar pagamentos.", perks:["Verificação de atividades","Validação de entregas","Registro de evidências","Controle de aprovações"], img:"/lp-low/s14.webp" },
+  { name:"Business Automation", tagline:"Reduza o trabalho manual da operação comercial.", desc:"Conecte informações, ferramentas e processos para construir uma estrutura comercial mais eficiente.", perks:["Integrações comerciais","Automação de processos","Conexão entre ferramentas","Redução de tarefas repetitivas"], img:"/lp-low/s15.webp" },
+];
+
+const BLOCKS = [
+  { title:"Captação de clientes", icon:"M", rows:[["Dependência de indicações","Aquisição independente de indicações"],["Alto custo de aquisição","Menor custo por cliente"],["Dependência de tráfego pago","Captação por canais orgânicos"],["Prospecção manual","Prospecção delegada"],["Dificuldade de gerar demanda","Geração contínua de oportunidades"],["Agenda comercial vazia","Agenda com reuniões qualificadas"]] },
+  { title:"Instabilidade financeira", icon:"T", rows:[["Faturamento imprevisível","Maior previsibilidade de receita"],["Cancelamento de contratos","Reposição de contratos perdidos"],["Dependência de poucos clientes","Carteira diversificada de clientes"],["Pressão para fechar vendas","Fluxo contínuo de negociações"],["Insegurança financeira","Maior estabilidade financeira"]] },
+  { title:"Gestão de pessoas", icon:"U", rows:[["Dificuldade de encontrar talentos","Acesso a profissionais qualificados"],["Profissionais pouco produtivos","Remuneração por desempenho"],["Alta rotatividade","Flexibilidade para substituir profissionais"],["Contratações caras","Menores custos de contratação"],["Tempo perdido com treinamentos","Profissionais preparados para atuar"],["Dependência de funcionários-chave","Independência operacional"]] },
+  { title:"Sobrecarga do dono", icon:"F", rows:[["Jornadas excessivas de trabalho","Mais liberdade de tempo"],["Resolver tudo sozinho","Responsabilidades delegadas"],["Acúmulo de funções","Foco na gestão estratégica"],["Falta de tempo pessoal","Melhor qualidade de vida"],["Apagar incêndios diariamente","Operação mais independente"],["Falta de tempo para crescer","Tempo para expandir o negócio"]] },
+  { title:"Baixa lucratividade", icon:"P", rows:[["Clientes que pagam pouco","Clientes com maior poder de compra"],["Concorrência por preço","Contratos de maior valor"],["Custos fixos elevados","Estrutura de custos flexível"],["Margem de lucro apertada","Maior margem de lucro"],["Faturar muito e lucrar pouco","Mais dinheiro líquido no caixa"]] },
+  { title:"Dificuldade de vender", icon:"H", rows:[["Leads desqualificados","Leads com potencial de compra"],["Reuniões improdutivas","Reuniões com decisores"],["Propostas sem resposta","Negociações acompanhadas"],["Negociações demoradas","Ciclos de vendas mais curtos"],["Baixa conversão comercial","Maior conversão comercial"],["Dependência do dono para vender","Vendas independentes do dono"]] },
+  { title:"Limitação de crescimento", icon:"R", rows:[["Faturamento estagnado","Maior potencial de faturamento"],["Crescimento limitado pelo time","Capacidade de expansão flexível"],["Mais vendas, mais custos","Crescimento com controle de custos"],["Dependência do mercado local","Acesso a mercados globais"],["Dificuldade de internacionalização","Possibilidade de faturar em moedas fortes"],["Limite de capacidade operacional","Maior capacidade de escala"]] },
+  { title:"Retenção de clientes", icon:"HR", rows:[["Clientes impacientes","Clientes com perfil ideal"],["Expectativas irreais","Expectativas bem alinhadas"],["Contratos de curta duração","Relacionamentos de longo prazo"],["Insatisfação recorrente","Maior satisfação dos clientes"],["Cancelamentos constantes","Maior retenção de receita"]] },
+];
+
+const BENEFITS = ["Agências com vendas sob demanda","Sem funcionários fixos","Sem anúncios pagos","Clientes em USD, EUR e BRL","Aplicação em 2 dias","90% sem custo fixo","Suporte para implementação"];
+
+// ── Render functions ──────────────────────────────────────
+function checkSVG(color) {
+  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>`;
+}
+
+
+// AnySize bars
+(function(){
+  const sizes = [['Freelancer',32],['Pequena',52],['Média',72],['Grande',92]];
+  const container = document.getElementById('anysize-bars');
+  sizes.forEach(([label,h],i) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'anysize-bar';
+    wrap.innerHTML = `<div class="anysize-bar-fill" style="height:${h}%;animation-delay:${i*0.18}s"></div><span class="anysize-bar-label">${label}</span>`;
+    container.appendChild(wrap);
+  });
+})();
+
+// Cost chart
+(function(){
+  const fixed = [40,55,68,80,92,100];
+  const flex  = [14,18,22,26,30,34];
+  const container = document.getElementById('cost-chart');
+  fixed.forEach((f,i) => {
+    const col = document.createElement('div');
+    col.className = 'chart-col';
+    col.innerHTML = `
+      <div class="chart-bar red" style="height:${f}%;animation-delay:${i*0.2}s"></div>
+      <div class="chart-bar blue" style="height:${flex[i]}%;animation-delay:${i*0.2+0.4}s"></div>
+    `;
+    container.appendChild(col);
+  });
+})();
+
+// Ticker
+(function(){
+  const sTrack = document.getElementById('ticker-solutions');
+  const bTrack = document.getElementById('ticker-benefits');
+  const sparkSVG = `<svg class="sparkle-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287z"/></svg>`;
+  // doubled for seamless loop
+  [...SOLUTIONS,...SOLUTIONS].forEach(s => {
+    const el = document.createElement('span');
+    el.className = 'ticker-item';
+    el.innerHTML = `${s.name}${sparkSVG}`;
+    sTrack.appendChild(el);
+  });
+  const benefitItems = [...BENEFITS,...BENEFITS,...BENEFITS];
+  benefitItems.forEach(b => {
+    const el = document.createElement('span');
+    el.className = 'ticker-item-sm';
+    el.innerHTML = `${b}${sparkSVG}`;
+    bTrack.appendChild(el);
+  });
+})();
+
+// Problems
+(function(){
+  const grid = document.getElementById('problems-grid');
+  BLOCKS.forEach((block,idx) => {
+    const el = document.createElement('article');
+    el.className = 'problem-card reveal';
+    const rows = block.rows.map(([p,s]) => `
+      <li class="problem-row">
+        <span class="problem-cell"><svg class="x-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>${p}</span></span>
+        <span class="problem-cell">${checkSVG('oklch(0.78 0.17 155)')}<span>${s}</span></span>
+      </li>`).join('');
+    el.innerHTML = `
+      <div class="problem-card-glow"></div>
+      <header class="problem-header">
+        <span class="problem-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
+        <div>
+          <h3 class="problem-title">${block.title}</h3>
+        </div>
+      </header>
+      <div class="problem-cols">
+        <span style="color:var(--destructive)">Problema</span>
+        <span style="color:var(--success)">Solução</span>
+      </div>
+      <ul>${rows}</ul>`;
+    grid.appendChild(el);
+  });
+})();
+
+// Solutions
+(function(){
+  const grid = document.getElementById('solutions-grid');
+  SOLUTIONS.forEach((s,i) => {
+    const el = document.createElement('article');
+    el.className = 'solution-card glass reveal';
+    el.style.transitionDelay = `${(i%3)*80}ms`;
+    const perks = s.perks.map(p => `
+      <li class="solution-perk">
+        <span class="perk-check">${checkSVG('oklch(0.82 0.13 225)')}</span>
+        <span>${p}</span>
+      </li>`).join('');
+    el.innerHTML = `
+      <div class="solution-img-wrap">
+        <img src="${s.img}" alt="${s.name}" loading="lazy" width="944" height="704">
+        <div class="solution-img-fade"></div>
+        <span class="solution-num">${String(i+1).padStart(2,'0')}</span>
+      </div>
+      <div class="solution-body">
+        <h3 class="solution-name">${s.name}</h3>
+        <p class="solution-tagline">${s.tagline}</p>
+        <p class="solution-desc">${s.desc}</p>
+        <ul class="solution-perks">${perks}</ul>
+      </div>`;
+    grid.appendChild(el);
+  });
+})();
+
+// ── Countdown ─────────────────────────────────────────────
+function updateCountdown() {
+  const now = new Date();
+  const end = new Date(now);
+  end.setHours(23,59,59,999);
+  const diff = Math.max(0, Math.floor((end - now) / 1000));
+  const h = String(Math.floor(diff/3600)).padStart(2,'0');
+  const m = String(Math.floor((diff%3600)/60)).padStart(2,'0');
+  const s = String(diff%60).padStart(2,'0');
+  const cdH = document.getElementById('cd-h'); if(cdH) cdH.textContent = h;
+  const cdM = document.getElementById('cd-m'); if(cdM) cdM.textContent = m;
+  const cdS = document.getElementById('cd-s'); if(cdS) cdS.textContent = s;
+  const offerEl = document.getElementById('offer-countdown');
+  if(offerEl) offerEl.textContent = `${h}:${m}:${s}`;
+}
+updateCountdown();
+setInterval(updateCountdown, 1000);
+
+// ── Reveal on scroll ──────────────────────────────────────
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if(e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+  });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// ── Year ─────────────────────────────────────────────────
+document.getElementById('year').textContent = new Date().getFullYear();
+</script>
+</body>
+</html>

@@ -380,8 +380,14 @@ if (isProd) {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.sendFile(join(__dirname, "../dist/low/index.html"));
   };
+  const sendLP2 = (res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.sendFile(join(__dirname, "../dist/low2/index.html"));
+  };
   app.get("/low", (req, res) => sendLP(res));
   app.get("/low/", (req, res) => sendLP(res));
+  app.get("/low2", (req, res) => sendLP2(res));
+  app.get("/low2/", (req, res) => sendLP2(res));
   // Assets com hash no nome → cache longo (1 ano). HTML sempre sem cache.
   app.use("/assets", express.static(join(__dirname, "../dist/assets"), { maxAge: "1y", immutable: true }));
   app.use(express.static(join(__dirname, "../dist"), {
