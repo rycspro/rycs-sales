@@ -2,6 +2,7 @@
 import { Router } from "express";
 import db from "../db.js";
 import { randomBytes } from "crypto";
+import { sendEmail } from "../services/email.js";
 
 const router = Router();
 
@@ -154,6 +155,28 @@ function garantirTabelas() {
     )
   `);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_clh_closing ON closing_history(closingId)`);
+
+  // ── Tarefas do time interno ──
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS team_tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      companyId TEXT NOT NULL,
+      memberId INTEGER NOT NULL REFERENCES internal_team(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT,
+      estimatedHours REAL,
+      status TEXT DEFAULT 'pending',
+      priority TEXT DEFAULT 'normal',
+      dueDate INTEGER,
+      completedAt INTEGER,
+      createdById TEXT,
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL
+    )
+  `);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_tt_company ON team_tasks(companyId)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_tt_member ON team_tasks(memberId)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_tt_status ON team_tasks(status)`);
 }
 
 try { garantirTabelas(); } catch (e) { console.error("[gestao-interna] erro ao criar tabelas:", e.message); }
@@ -228,15 +251,44 @@ router.get("/gestao/team-stats", (req, res) => {
   try {
     const companyId = getCompanyId(req);
     const rows = db.prepare("SELECT status, COUNT(*) as cnt FROM internal_team WHERE companyId = ? GROUP BY status").all(companyId);
-    const stats = { total: 0, active: 0, invited: 0, deactivated: 0 };
+    const stats = { total: 0, active: 0, pending: 0, invited: 0, deactivated: 0, tasksInProgress: 0, tasksDone: 0 };
     for (const r of rows) {
       stats.total += r.cnt;
       if (r.status === "active") stats.active = r.cnt;
-      else if (r.status === "invited") stats.invited = r.cnt;
+      else if (r.status === "pending_invite" || r.status === "invited") { stats.pending += r.cnt; stats.invited += r.cnt; }
       else if (r.status === "deactivated") stats.deactivated = r.cnt;
     }
+    try {
+      const tRows = db.prepare("SELECT status, COUNT(*) as cnt FROM team_tasks WHERE companyId = ? GROUP BY status").all(companyId);
+      for (const r of tRows) {
+        if (r.status === "in_progress") stats.tasksInProgress = r.cnt;
+        if (r.status === "done") stats.tasksDone = r.cnt;
+      }
+    } catch (_) {}
     res.json(stats);
-  } catch (e) { res.json({ total: 0, active: 0, invited: 0, deactivated: 0 }); }
+  } catch (e) { res.json({ total: 0, active: 0, pending: 0, invited: 0, deactivated: 0, tasksInProgress: 0, tasksDone: 0 }); }
+});
+
+router.get("/gestao/team-cost", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const members = db.prepare("SELECT * FROM internal_team WHERE companyId = ? AND status = 'active'").all(companyId);
+    const startOfMonth = new Date(); startOfMonth.setDate(1); startOfMonth.setHours(0, 0, 0, 0);
+    let total = 0;
+    const breakdown = members.map((m) => {
+      let cost = 0;
+      if (["fixo", "fixo_comissao", "personalizado"].includes(m.compensationModel)) cost = m.baseSalary || 0;
+      else if (m.compensationModel === "tarefa") {
+        try {
+          const r = db.prepare("SELECT COUNT(*) as cnt FROM team_tasks WHERE memberId = ? AND status = 'done' AND completedAt >= ?").get(m.id, startOfMonth.getTime());
+          cost = (m.taskRate || 0) * (r?.cnt || 0);
+        } catch (_) {}
+      }
+      total += cost;
+      return { id: m.id, name: m.name, cost, model: m.compensationModel };
+    });
+    res.json({ total, breakdown });
+  } catch (e) { res.json({ total: 0, breakdown: [] }); }
 });
 
 router.get("/gestao/team/:id", (req, res) => {
@@ -315,15 +367,34 @@ router.post("/gestao/team/:id/status", (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post("/gestao/team/:id/invite", (req, res) => {
+router.post("/gestao/team/:id/invite", async (req, res) => {
   try {
     const companyId = getCompanyId(req);
+    const member = db.prepare("SELECT * FROM internal_team WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
+    if (!member) return res.status(404).json({ error: "Colaborador não encontrado." });
     const token = randomBytes(32).toString("hex");
     const now = Date.now();
-    const expiresAt = now + 7 * 24 * 60 * 60 * 1000; // 7 days
+    const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
     db.prepare(
-      "UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, status = 'invited', updatedAt = ? WHERE id = ? AND companyId = ?"
+      "UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, status = 'pending_invite', updatedAt = ? WHERE id = ? AND companyId = ?"
     ).run(token, expiresAt, now, now, req.params.id, companyId);
+    if (member.email) {
+      const APP_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+      const link = `${APP_URL}/convite-colaborador?token=${token}`;
+      const companyRow = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId);
+      const companyName = companyRow?.nome || "RYCS";
+      await sendEmail(member.email, `Você foi convidado para a equipe da ${companyName} na RYCS`,
+        `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2937">
+          <h2 style="margin:0 0 12px">Olá, ${member.name}!</h2>
+          <p style="color:#4b5563;line-height:1.6">Você foi adicionado ao time de <b>${companyName}</b> na plataforma RYCS Sales Machine.</p>
+          <p style="color:#4b5563;line-height:1.6">Clique no botão abaixo para criar sua senha e acessar a plataforma.</p>
+          <div style="text-align:center;margin:24px 0">
+            <a href="${link}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">Aceitar convite</a>
+          </div>
+          <p style="color:#9ca3af;font-size:12px">Este convite expira em 7 dias. Se não esperava este e-mail, ignore-o.</p>
+        </div>`
+      ).catch(() => {});
+    }
     res.json({ success: true, token });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -676,6 +747,66 @@ router.delete("/gestao/closings/:id", (req, res) => {
     const companyId = getCompanyId(req);
     db.prepare("DELETE FROM closing_history WHERE closingId = ?").run(req.params.id);
     db.prepare("DELETE FROM closings WHERE id = ? AND companyId = ?").run(req.params.id, companyId);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ═══════════════════════════════════════════════════════════════
+// TAREFAS DO TIME INTERNO
+// ═══════════════════════════════════════════════════════════════
+
+router.get("/gestao/team-tasks", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { memberId, status, priority } = req.query;
+    let sql = "SELECT t.*, m.name as memberName FROM team_tasks t JOIN internal_team m ON t.memberId = m.id WHERE t.companyId = ?";
+    const params = [companyId];
+    if (memberId) { sql += " AND t.memberId = ?"; params.push(Number(memberId)); }
+    if (status) { sql += " AND t.status = ?"; params.push(status); }
+    if (priority) { sql += " AND t.priority = ?"; params.push(priority); }
+    sql += " ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.dueDate ASC NULLS LAST, t.createdAt DESC";
+    res.json(db.prepare(sql).all(...params));
+  } catch (e) { res.json([]); }
+});
+
+router.post("/gestao/team-tasks", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { memberId, title, description, estimatedHours, priority, dueDate } = req.body;
+    if (!memberId || !title) return res.status(400).json({ error: "Membro e título são obrigatórios." });
+    const now = Date.now();
+    const result = db.prepare(`
+      INSERT INTO team_tasks (companyId, memberId, title, description, estimatedHours, priority, dueDate, createdById, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(companyId, memberId, title, description || null, estimatedHours || null,
+      priority || "normal", dueDate || null, req.user?.id || "system", now, now);
+    res.json({ success: true, id: Number(result.lastInsertRowid) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.patch("/gestao/team-tasks/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const fields = ["title", "description", "estimatedHours", "priority", "dueDate", "status"];
+    const sets = []; const params = [];
+    for (const f of fields) {
+      if (req.body[f] !== undefined) { sets.push(`${f} = ?`); params.push(req.body[f]); }
+    }
+    if (!sets.length) return res.json({ success: true });
+    const now = Date.now();
+    if (req.body.status === "done") { sets.push("completedAt = ?"); params.push(now); }
+    else if (req.body.status && req.body.status !== "done") { sets.push("completedAt = ?"); params.push(null); }
+    sets.push("updatedAt = ?"); params.push(now);
+    params.push(req.params.id, companyId);
+    db.prepare(`UPDATE team_tasks SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.delete("/gestao/team-tasks/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    db.prepare("DELETE FROM team_tasks WHERE id = ? AND companyId = ?").run(req.params.id, companyId);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
