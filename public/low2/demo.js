@@ -57,6 +57,7 @@
   var ICON_CHECK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
   var ICON_X = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
   var ICON_PHONE = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
+  var ICON_HAND = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5V9a1.5 1.5 0 0 1 3 0v2"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5.2-3l-2.1-3.7a1.5 1.5 0 0 1 2.6-1.5L9 15"/></svg>';
   var ICON_BOLT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>';
 
   function animateNum(node, to, fmt) {
@@ -169,9 +170,10 @@
     var n = String(i + 1).padStart(2, '0');
     var card = el(
       '<article class="dm-card" id="dm-' + cfg.id + '">' +
-        '<div class="dm-chead"><span class="dm-num">' + n + '</span><span class="dm-state">Experimente</span></div>' +
+        '<div class="dm-chead"><span class="dm-num">' + n + '</span><span class="dm-state">Interativo</span></div>' +
         '<h3 class="dm-name">' + cfg.name + '</h3>' +
         '<p class="dm-copy">' + cfg.copy + '</p>' +
+        '<div class="dm-try"><span class="dm-try-ico" aria-hidden="true">' + ICON_HAND + '</span><span class="dm-try-txt">Faça a simulação aqui</span></div>' +
         '<div class="dm-screen">' +
           '<div class="dm-sbar"><span class="dm-logo"><i></i>RYCS <em>· ' + cfg.tag + '</em></span>' +
           '<button type="button" class="dm-reset" aria-label="Reiniciar ' + cfg.name + '">Reiniciar</button></div>' +
@@ -213,6 +215,8 @@
         if (S.tried[cfg.id]) return;
         S.tried[cfg.id] = 1; card.classList.add('done');
         q(card, '.dm-state').textContent = 'Experimentado';
+        q(card, '.dm-try-txt').textContent = 'Simulação feita · teste outras opções';
+        q(card, '.dm-try-ico').innerHTML = ICON_CHECK;
         renderPanel(); if (panel._upd) panel._upd();
       },
       onTicket: function (fn) { tl.push(fn); },

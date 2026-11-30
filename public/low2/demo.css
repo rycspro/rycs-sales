@@ -19,6 +19,32 @@
 }
 
 /* ── Ticket + painel global ─────────────────────────────── */
+.dm-strip {
+  display: flex; align-items: center; gap: .9rem; padding: 1rem 1.25rem; border-radius: 1.1rem;
+  background: linear-gradient(100deg, #ffd84d, #ffc21a); color: #1b1400;
+  box-shadow: 0 0 0 1px #ffe58a inset, 0 14px 40px -12px rgba(255, 200, 30, .55);
+  text-align: left;
+}
+.dm-strip-ico { flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: #1b1400; color: #ffd84d; animation: dm-tap 1.6s ease-in-out infinite; }
+.dm-strip-txt { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.dm-strip-txt b { font-size: clamp(1rem, 2.2vw, 1.25rem); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; }
+.dm-strip-txt span { font-size: .875rem; line-height: 1.4; color: #3d3000; }
+@media (max-width: 480px) { .dm-strip { padding: .85rem 1rem; gap: .7rem; } .dm-strip-ico { width: 40px; height: 40px; } }
+
+.dm-try {
+  display: flex; align-items: center; justify-content: center; gap: .5rem; margin: 0 0 .65rem;
+  min-height: 40px; padding: .5rem .9rem; border-radius: 999px;
+  background: #ffd84d; color: #1b1400; font: 700 .875rem/1.2 var(--font-sans);
+  box-shadow: 0 8px 22px -10px rgba(255, 200, 30, .7);
+  position: relative;
+}
+.dm-try::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; background: #ffd84d; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
+.dm-try-ico { display: grid; place-items: center; animation: dm-tap 1.6s ease-in-out infinite; }
+.dm-card.done .dm-try { background: oklch(0.78 0.17 155 / 18%); color: var(--success); box-shadow: none; font-weight: 600; }
+.dm-card.done .dm-try::after { display: none; }
+.dm-card.done .dm-try-ico { animation: none; }
+.dm-card:not(.done) .dm-screen { box-shadow: 0 0 0 2px #ffd84d, 0 18px 40px -18px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.12); }
+
 .dm-top { max-width: 64rem; margin: 3rem auto 0; display: grid; gap: 1rem; }
 .dm-ticket {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem .625rem;
@@ -317,6 +343,7 @@
 
 @container (max-width: 320px) { .dm-stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
+@keyframes dm-tap { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-4px) scale(1.06); } }
 @keyframes dm-pop { 0% { transform: scale(.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 @keyframes dm-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes dm-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(23,100,237,.35); } 50% { box-shadow: 0 0 0 5px rgba(23,100,237,0); } }
