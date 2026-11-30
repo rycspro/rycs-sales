@@ -870,6 +870,7 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
 }
 @media (min-width: 640px) { .section-sub { font-size: 1.0625rem; } }
 </style>
+<link rel="stylesheet" href="/low2/demo.css?v=3">
 </head>
 <body>
 
@@ -977,7 +978,34 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
     </h2>
     <p class="section-sub reveal">RAG, engenharia reversa de vendas e IA generativa reunidos em 15 Agentes prontos. Integrados ao Anthropic Claude e OpenAI GPT-4o — sem precisar saber programar ou entender de tecnologia.</p>
   </div>
-  <div class="container solutions-grid mt-8" id="solutions-grid"></div>
+  <!-- 15 microtelas interativas (demonstração 100% no navegador · public/low2/demo.js) -->
+  <div class="container dm" id="rycs-demo">
+    <div class="dm-top">
+      <div class="dm-ticket">
+        <p class="dm-ticket-q" id="dm-ticket-q">Quanto vale um novo cliente para sua agência?</p>
+        <div class="dm-ticket-opts" role="group" aria-labelledby="dm-ticket-q" style="display:contents"></div>
+        <span class="dm-custom"><label for="dm-ticket-custom">US$</label><input id="dm-ticket-custom" type="number" min="50" max="1000000" step="50" inputmode="numeric" placeholder="Valor"></span>
+      </div>
+      <div class="dm-panel">
+        <div class="dm-panel-h"><strong>Seu potencial comercial com a RYCS</strong><span>Simulação · valores ilustrativos</span></div>
+        <div class="dm-kpis">
+          <div class="dm-kpi"><small>Receita simulada</small><b class="g" data-g="rev">US$&nbsp;0</b></div>
+          <div class="dm-kpi"><small>Economia simulada</small><b class="g" data-g="sav">US$&nbsp;0</b></div>
+          <div class="dm-kpi"><small>Oportunidades geradas</small><b data-g="opp">0</b></div>
+          <div class="dm-kpi"><small>Ferramentas experimentadas</small><b data-g="tried">0/15</b><div class="dm-prog"><i data-g="prog"></i></div></div>
+        </div>
+        <p class="dm-panel-note">Cada contrato e oportunidade tem ID único: a mesma venda nunca é somada duas vezes. Receita, economia e oportunidades são cenários ilustrativos, não uma previsão de faturamento.</p>
+      </div>
+    </div>
+    <div class="dm-grid"></div>
+    <div class="dm-final" aria-live="polite">
+      <h3>Você acabou de experimentar uma operação comercial completa. <span class="font-serif" style="color:var(--brand-glow)">Agora conheça a RYCS.</span></h3>
+      <a href="#oferta" class="btn-cta">Conhecer a RYCS <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+    </div>
+    <p class="dm-disc"><b>Demonstração interativa — cenário ilustrativo.</b> Perfis, empresas, conversas e valores são fictícios. Os valores são hipotéticos, otimistas e personalizáveis; não representam ganhos reais, previsões garantidas ou resultados comprovados da RYCS. Faturamento não é lucro; economia de custos não é receita; investimento comercial e retorno comercial são mostrados separadamente. Nenhuma interação gera contratação, cobrança, ligação, mensagem, agendamento ou registro real.</p>
+    <div class="dm-hud" aria-hidden="true"><span>Receita <b class="g" data-h="rev">US$&nbsp;0</b></span><span class="hide-s">Economia <b class="g" data-h="sav">US$&nbsp;0</b></span><span>Ferramentas <b data-h="tried">0/15</b></span></div>
+    <div class="dm-toasts" aria-live="polite"></div>
+  </div>
   <div class="container mt-8">
     <div class="cta-wrapper reveal">
       <a href="#oferta" class="btn-cta">Liberar as 15 soluções por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
@@ -1430,34 +1458,6 @@ function checkSVG(color) {
   });
 })();
 
-// Solutions
-(function(){
-  const grid = document.getElementById('solutions-grid');
-  SOLUTIONS.forEach((s,i) => {
-    const el = document.createElement('article');
-    el.className = 'solution-card glass reveal';
-    el.style.transitionDelay = `${(i%3)*80}ms`;
-    const perks = s.perks.map(p => `
-      <li class="solution-perk">
-        <span class="perk-check">${checkSVG('oklch(0.82 0.13 225)')}</span>
-        <span>${p}</span>
-      </li>`).join('');
-    el.innerHTML = `
-      <div class="solution-img-wrap">
-        <img src="${s.img}" alt="${s.name}" loading="lazy" width="944" height="704">
-        <div class="solution-img-fade"></div>
-        <span class="solution-num">${String(i+1).padStart(2,'0')}</span>
-      </div>
-      <div class="solution-body">
-        <h3 class="solution-name">${s.name}</h3>
-        <p class="solution-tagline">${s.tagline}</p>
-        <p class="solution-desc">${s.desc}</p>
-        <ul class="solution-perks">${perks}</ul>
-      </div>`;
-    grid.appendChild(el);
-  });
-})();
-
 // ── Countdown ─────────────────────────────────────────────
 function updateCountdown() {
   const now = new Date();
@@ -1487,5 +1487,6 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 // ── Year ─────────────────────────────────────────────────
 document.getElementById('year').textContent = new Date().getFullYear();
 </script>
+<script src="/low2/demo.js?v=3" defer></script>
 </body>
 </html>
