@@ -138,7 +138,7 @@ const VAZIO = {
 };
 const ETAPAS = ["Dados do colaborador", "Informações profissionais", "Remuneração", "Permissões de acesso"];
 
-function FormColaborador({ membro, etapaInicial = 0, membros, departamentos, equipes, onFechar, onSalvo, onDepartamentoCriado, aviso }) {
+function FormColaborador({ membro, etapaInicial = 0, membros, departamentos, equipes, onFechar, onSalvo, onDepartamentoCriado, onConvite, aviso }) {
   const editando = !!membro?.id;
   const [f, setF] = useState(() => {
     const b = { ...VAZIO, ...(membro || {}) };
@@ -184,7 +184,8 @@ function FormColaborador({ membro, etapaInicial = 0, membros, departamentos, equ
     const id = editando ? membro.id : r.id;
     if (!editando && convidar && f.email) {
       const c = await api(`/gestao/team/${id}/invite`, {});
-      aviso?.(c?.error ? `Colaborador salvo, mas o convite falhou: ${c.error}` : c?.enviado === false ? "Colaborador salvo. O e-mail do convite não saiu; reenvie pela aba Convites." : "Colaborador salvo e convite enviado.");
+      if (c?.error) aviso?.(`Colaborador salvo, mas o convite falhou: ${c.error}`);
+      else onConvite?.({ nome: f.name, email: f.email, link: c.link, enviado: c.enviado });
     } else aviso?.(editando ? "Alterações salvas." : "Colaborador adicionado.");
     setSalvando(false);
     onSalvo(id);
@@ -686,14 +687,15 @@ function AbaEquipes({ equipes, membros, departamentos, custos, mostrarValores, r
 }
 
 // ── Convites ────────────────────────────────────────────────────────────────
-function AbaConvites({ membros, convites, recarregar, aviso }) {
+function AbaConvites({ membros, convites, recarregar, aviso, onConvite }) {
   const [ocupado, setOcupado] = useState(null);
   const acao = async (id, url, ok) => {
     setOcupado(id);
     const r = await api(url, {});
     setOcupado(null);
     if (!r || r.error) aviso?.(r?.error || "Não foi possível concluir.");
-    else aviso?.(r.enviado === false ? "Convite gerado, mas o e-mail não saiu. Tente reenviar." : ok);
+    else if (r.link) { const m = membros.find((x) => x.id === id) || convites.find((x) => x.id === id); onConvite?.({ nome: m?.name, email: m?.email, link: r.link, enviado: r.enviado }); }
+    else aviso?.(ok);
     recarregar();
   };
   const semAcesso = membros.filter((m) => m.status === "active" && ["sem_acesso", "cancelado", "revogado"].includes(m.accessStatus) && !convites.some((c) => c.id === m.id && ["convidado", "expirado"].includes(c.situacao)));
@@ -794,6 +796,27 @@ function CardMembro({ m, mostrarValores, onPerfil, onTarefa, onAcao }) {
   );
 }
 
+function ConviteGerado({ convite, aviso, onFechar }) {
+  const [copiado, setCopiado] = useState(false);
+  return (
+    <Modal titulo={`Convite criado para ${convite.nome}`} onFechar={onFechar} largura={480}
+      rodape={<button type="button" className="vx-btn" style={{ minHeight: 44 }} onClick={onFechar}>Fechar</button>}>
+      <div style={{ fontSize: 13.5 }}>
+        {convite.enviado ? `Enviamos o convite para ${convite.email}. Se preferir, mande também o link pelo WhatsApp.` : "O e-mail não saiu agora. Copie o link e mande para o colaborador pelo WhatsApp."}
+        {" "}Pelo link a pessoa cria a senha (ou entra com a conta que já tem) e acessa só as áreas liberadas. Vale por 7 dias e só uma vez.
+      </div>
+      <Campo label="Link do convite">{(id) => (
+        <div style={{ display: "flex", gap: 8 }}>
+          <input id={id} className="vx-input vx-mono" readOnly value={convite.link || ""} onFocus={(e) => e.target.select()} style={{ flex: 1, minWidth: 0, fontSize: 12, minHeight: 44 }} />
+          <button type="button" className="vx-btn vx-btn-primary" style={{ minHeight: 44 }} onClick={async () => {
+            try { await navigator.clipboard.writeText(convite.link); setCopiado(true); } catch { aviso?.("Não foi possível copiar. Selecione o link e copie."); }
+          }}>{copiado ? "Copiado" : "Copiar"}</button>
+        </div>
+      )}</Campo>
+    </Modal>
+  );
+}
+
 // Vazio só dentro da área da listagem, compacto; a página continua inteira.
 function ListaVazia({ carregando, filtrado, onAdicionar, semBorda }) {
   return (
@@ -826,6 +849,8 @@ export default function MeuTime({ aviso, onIr }) {
   const [perfil, setPerfil] = useState(null);
   const [tarefa, setTarefa] = useState(null);
   const [trocaEquipe, setTrocaEquipe] = useState(null);
+  // Último convite gerado: link para copiar e mandar pelo WhatsApp.
+  const [convite, setConvite] = useState(null);
 
   useEffect(() => { gravarPref("rycs:meutime:view", view); }, [view]);
   useEffect(() => { gravarPref("rycs:meutime:valores", mostrarValores ? "1" : "0"); }, [mostrarValores]);
@@ -860,7 +885,7 @@ export default function MeuTime({ aviso, onIr }) {
     if (k === "permissoes") return setForm({ membro: m, etapa: 3 });
     if (k === "equipe") return setTrocaEquipe(m);
     let r;
-    if (k === "convidar") { r = await api(`/gestao/team/${m.id}/invite`, {}); if (!r?.error) aviso?.(r.enviado === false ? "Convite gerado, mas o e-mail não saiu." : `Convite enviado para ${m.email}.`); }
+    if (k === "convidar") { r = await api(`/gestao/team/${m.id}/invite`, {}); if (r && !r.error) setConvite({ nome: m.name, email: m.email, link: r.link, enviado: r.enviado }); }
     if (k === "desativar") { if (!window.confirm(`Desativar ${m.name}? O acesso à empresa é revogado e o histórico de tarefas, vendas e resultados fica preservado.`)) return; r = await api(`/gestao/team/${m.id}/status`, { status: "deactivated" }); if (!r?.error) aviso?.("Colaborador desativado."); }
     if (k === "reativar") { r = await api(`/gestao/team/${m.id}/status`, { status: "active" }); if (!r?.error) aviso?.("Colaborador reativado."); }
     if (k === "remover") { if (!window.confirm(`Remover o vínculo de ${m.name} com a empresa? Ele perde o acesso e sai das listas. Tarefas, vendas e histórico continuam registrados.`)) return; r = await api(`/gestao/team/${m.id}/remover`, {}); if (!r?.error) aviso?.("Vínculo removido."); }
@@ -961,9 +986,10 @@ export default function MeuTime({ aviso, onIr }) {
       )}
 
       {aba === "equipes" && <AbaEquipes equipes={equipes} membros={membros} departamentos={departamentos} custos={custos} mostrarValores={mostrarValores} recarregar={carregar} aviso={aviso} onTarefa={setTarefa} />}
-      {aba === "convites" && <AbaConvites membros={membros} convites={convites} recarregar={carregar} aviso={aviso} />}
+      {aba === "convites" && <AbaConvites membros={membros} convites={convites} recarregar={carregar} aviso={aviso} onConvite={setConvite} />}
 
-      {form && <FormColaborador key={form.membro?.id || "novo"} membro={form.membro} etapaInicial={form.etapa} membros={membros} departamentos={departamentos} equipes={equipes} aviso={aviso}
+      {convite && <ConviteGerado convite={convite} aviso={aviso} onFechar={() => setConvite(null)} />}
+      {form && <FormColaborador key={form.membro?.id || "novo"} onConvite={setConvite} membro={form.membro} etapaInicial={form.etapa} membros={membros} departamentos={departamentos} equipes={equipes} aviso={aviso}
         onDepartamentoCriado={async () => { const d = await api("/gestao/departments"); setDepartamentos(Array.isArray(d) ? d : []); }}
         onFechar={() => setForm(null)} onSalvo={() => { setForm(null); setPerfil(null); carregar(); }} />}
       {perfil && !form && <Perfil key={perfil} id={perfil} mostrarValores={mostrarValores} onFechar={() => setPerfil(null)} onIr={onIr}

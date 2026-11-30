@@ -25,6 +25,7 @@ const WhatsappPessoal = lazy(() => import("./WhatsappPessoal.jsx"));
 const Conversas = lazy(() => import("./conversas/Conversas.jsx"));
 const Central = lazy(() => import("./conversas/Central.jsx"));
 const AreaColaborador = lazy(() => import("../colaborador/AreaColaborador.jsx"));
+const RoteiroOnboarding = lazy(() => import("../admin/RoteiroOnboarding.jsx"));
 const LojaLeads = lazy(() => import("../empresa/LojaLeads.jsx"));
 const DiscadoraProfissional = lazy(() => import("../voice/DiscadoraProfissional.jsx"));
 const MinhasCampanhas = lazy(() => import("./MinhasCampanhas.jsx"));
@@ -62,6 +63,7 @@ export default function Vendedor({ user, onLogout, db, setDb, up, aviso, aba, se
   // A área do colaborador interno não depende do perfil de profissional.
   if (aba === "agenda-comercial") return <Suspense fallback={ESPERA}><AgendaComercial /></Suspense>;
   if (aba === "colaborador") return <Suspense fallback={ESPERA}><AreaColaborador aviso={aviso} /></Suspense>;
+  if (aba === "roteiro-cs") return <Suspense fallback={ESPERA}><RoteiroOnboarding db={db} admin={false} /></Suspense>;
   if (!eu) {
     if (db.sellers.length === 0)
       return <div className="vx-fade" style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;

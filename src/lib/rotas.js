@@ -64,10 +64,20 @@ export function resolver(caminho = typeof window !== "undefined" ? window.locati
     const token = bruto.slice("/comecar/".length).split("/")[0];
     if (token) return { tipo: "convite-onboarding", token };
   }
+  // Convite da equipe RYCS (CS) para o admin limitado: /equipe/<token>.
+  if (bruto.startsWith("/equipe/")) {
+    const token = bruto.slice("/equipe/".length).split("/")[0];
+    if (token) return { tipo: "convite-equipe", token };
+  }
+  // Equipe interna da empresa (Meu time): convite em /time/<token>, ambiente em /time.
+  if (bruto.startsWith("/time/")) {
+    const token = bruto.slice("/time/".length).split("/")[0];
+    if (token) return { tipo: "equipe", token };
+  }
   // A etapa da URL é só um pedido: quem decide qual abre é o servidor.
   if (p === ROTAS.onboarding || p.startsWith(`${ROTAS.onboarding}/`))
     return { tipo: "onboarding", etapa: p.slice(ROTAS.onboarding.length + 1).split("/")[0] || null };
-  if (p.startsWith("/equipe")) return { tipo: "equipe" };
+  if (p === "/time") return { tipo: "equipe" };
   if (p.startsWith("/plataforma")) return { tipo: "plataforma" };
   if (p === ROTAS.diagnostico) return { tipo: "diagnostico" };
   if (p === ROTAS.cadastroVendedor) return { tipo: "cadastro", role: "vendedor" };

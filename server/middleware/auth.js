@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import db from "../db.js";
+import { equipeAtiva, rotaDaEquipe } from "../routes/equipe.js";
 
 // Em produção o segredo é obrigatório: o fallback abaixo está publicado no
 // GitHub, e quem o conhece forja um token de admin. Melhor não subir do que
@@ -57,10 +58,19 @@ export function authMiddleware(req, res, next) {
 
   try {
     req.user = jwt.verify(token, SECRET);
-    tocarAcesso(req.user.id);
-    next();
   } catch {
     res.clearCookie("sm_token");
     return res.status(401).json({ error: "Sessão expirada" });
   }
+  // Equipe RYCS (papel "cs"): bloqueio por padrão. Só passa o que está na
+  // lista dela (routes/equipe.js); conta suspensa perde a sessão na hora.
+  if (req.user.role === "cs") {
+    if (!equipeAtiva(req.user.id)) {
+      res.clearCookie("sm_token");
+      return res.status(401).json({ error: "Acesso suspenso. Fale com a RYCS." });
+    }
+    if (!rotaDaEquipe(req.path)) return res.status(403).json({ error: "Sem acesso a esta área." });
+  }
+  tocarAcesso(req.user.id);
+  next();
 }

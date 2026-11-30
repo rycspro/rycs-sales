@@ -28,6 +28,18 @@ function checarCriterios(vendedor, empresa, progresso) {
   return falhas;
 }
 
+// Coloca o profissional aprovado em todas as campanhas ativas da empresa.
+export function incluirNasCampanhasAtivas(sellerId, companyId, now = agora()) {
+  const campanhas = db.prepare("SELECT id FROM campaigns WHERE companyId = ? AND status = 'ativa'").all(companyId);
+  for (const c of campanhas) {
+    const existe = db.prepare("SELECT id FROM campaign_applications WHERE campaignId = ? AND sellerId = ?").get(c.id, sellerId);
+    if (!existe) {
+      db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES (?, ?, ?, 'aprovado', ?)")
+        .run(uid(), c.id, sellerId, now);
+    }
+  }
+}
+
 // Empresa convida profissional para campanha específica já publicada.
 // Cria ou atualiza a candidatura para "pendente" (empresa ainda precisa aprovar)
 // e registra qual campanha motivou o contato.
@@ -114,16 +126,7 @@ router.patch("/applications", (req, res) => {
   vals.push(sellerId, companyId);
   db.prepare(`UPDATE applications SET ${sets.join(", ")} WHERE sellerId = ? AND companyId = ?`).run(...vals);
 
-  if (status === "aprovado" && campanhasAutoEfetivo(sellerId, companyId)) {
-    const campanhas = db.prepare("SELECT id FROM campaigns WHERE companyId = ? AND status = 'ativa'").all(companyId);
-    for (const c of campanhas) {
-      const existe = db.prepare("SELECT id FROM campaign_applications WHERE campaignId = ? AND sellerId = ?").get(c.id, sellerId);
-      if (!existe) {
-        db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES (?, ?, ?, 'aprovado', ?)")
-          .run(uid(), c.id, sellerId, now);
-      }
-    }
-  }
+  if (status === "aprovado" && campanhasAutoEfetivo(sellerId, companyId)) incluirNasCampanhasAtivas(sellerId, companyId, now);
 
   const sellerUser = db.prepare("SELECT id FROM users WHERE entityId = ? AND role = 'vendedor'").get(sellerId);
   const company = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId);

@@ -64,7 +64,7 @@ export default function LoginPlataforma({ onEntrar }) {
               <div style={{ position: "relative" }}>
                 <input className="vx-input vx-mono" type={verChave ? "text" : "password"} value={chave}
                   autoComplete="off" onChange={(e) => setChave(e.target.value)}
-                  required style={{ paddingRight: 38 }} />
+                  aria-describedby="plataforma-chave-ajuda" style={{ paddingRight: 38 }} />
                 <button type="button" onClick={() => setVerChave(v => !v)} style={{
                   position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)",
                   background: "none", border: "none", cursor: "pointer", color: "var(--text-2)", padding: 2,
@@ -73,6 +73,9 @@ export default function LoginPlataforma({ onEntrar }) {
                 </button>
               </div>
             </Campo>
+            <p id="plataforma-chave-ajuda" style={{ margin: "-4px 0 12px", fontSize: 12, color: "var(--text-2)" }}>
+              Equipe RYCS (CS): deixe a chave em branco e entre com seu e-mail e senha.
+            </p>
 
             {erro && (
               <div style={{

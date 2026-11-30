@@ -31,7 +31,7 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
     document.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = anterior; document.removeEventListener("keydown", onKey); };
   }, [menuMobile]);
-  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
+  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "roteiro-cs" || role === "admin" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
   const fimKeys = new Set(["outros"]);
   const fimItems = rawItems.filter((item) => fimKeys.has(item.key));
   const allItems = fimItems.length
@@ -253,7 +253,7 @@ function AccountMenu({ user, entity, onSelect, onLogout, dropDown = false }) {
       buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length-1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     }}>
       {company && <button type="button" role="menuitem" onClick={() => choose(() => onSelect('configuracoes'))}><Building2 size={18} />Dados da empresa</button>}
-      {vinculos.length > 0 && <button type="button" role="menuitem" onClick={() => choose(() => navegar("/equipe", { manterQuery: false }))}><Users size={18} />Equipes de empresas</button>}
+      {vinculos.length > 0 && <button type="button" role="menuitem" onClick={() => choose(() => navegar("/time", { manterQuery: false }))}><Users size={18} />Equipes de empresas</button>}
       <button type="button" role="menuitem" className="vx-account-sair" onClick={() => choose(onLogout)}><LogOut size={18} />Sair da conta</button>
     </div>}
     <button type="button" className="vx-account-logo" ref={trigger} aria-haspopup="menu" aria-expanded={open} aria-label={nome} title={nome} onClick={() => setOpen(!open)}>

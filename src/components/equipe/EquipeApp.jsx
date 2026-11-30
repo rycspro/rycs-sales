@@ -41,8 +41,7 @@ function Moldura({ children, largura = 460 }) {
 }
 
 // ── Convite ─────────────────────────────────────────────────────────────────
-function AceitarConvite({ user, onLogin, onLogout, onEntrou }) {
-  const token = new URLSearchParams(window.location.search).get("token") || "";
+function AceitarConvite({ token, user, onLogin, onLogout, onEntrou }) {
   const [convite, setConvite] = useState(null);
   const [erro, setErro] = useState("");
   const [senha, setSenha] = useState("");
@@ -62,7 +61,7 @@ function AceitarConvite({ user, onLogin, onLogout, onEntrou }) {
     const r = await api(`/equipe/convite/${encodeURIComponent(token)}/aceitar`, {});
     setOcupado(false);
     if (!r || r.error) { setErro(r?.error || "Não foi possível aceitar."); return; }
-    navegar(`/equipe?empresa=${encodeURIComponent(r.companyId)}`, { manterQuery: false });
+    navegar(`/time?empresa=${encodeURIComponent(r.companyId)}`, { manterQuery: false });
   };
 
   const entrarEAceitar = async (e) => {
@@ -82,7 +81,7 @@ function AceitarConvite({ user, onLogin, onLogout, onEntrou }) {
     setOcupado(false);
     if (!r || r.error) { setErro(r?.error || "Não foi possível criar o acesso."); return; }
     onEntrou(r);
-    navegar("/equipe", { manterQuery: false });
+    navegar("/time", { manterQuery: false });
   };
 
   if (erro && !convite) return <Moldura><h1 className="vx-disp" style={{ fontSize: 20, margin: 0 }}>Convite indisponível</h1><div className="vx-notice" role="alert">{erro}</div></Moldura>;
@@ -406,9 +405,8 @@ function Remuneracao({ base }) {
   );
 }
 
-export default function EquipeApp({ user, onLogin, onLogout, onEntrou }) {
-  const convite = window.location.pathname.replace(/\/+$/, "").toLowerCase() === "/equipe/convite";
-  if (convite) return <AceitarConvite user={user} onLogin={onLogin} onLogout={onLogout} onEntrou={onEntrou} />;
+export default function EquipeApp({ user, token, onLogin, onLogout, onEntrou }) {
+  if (token) return <AceitarConvite token={token} user={user} onLogin={onLogin} onLogout={onLogout} onEntrou={onEntrou} />;
   if (!user) return <Entrar onLogin={onLogin} />;
   return <Ambiente user={user} onLogout={onLogout} />;
 }

@@ -14,6 +14,7 @@ import { armazenamentoDisponivel, salvar, lerBuffer, remover, ArquivoGrandeDemai
 import { normalizarPedido, totais, editavel } from "../../shared/pedidos.js";
 import { normalizarServicos } from "../../shared/onboarding.js";
 import Anthropic from "@anthropic-ai/sdk";
+import { emailConviteTime } from "../services/email.js";
 
 const router = Router();
 
@@ -319,6 +320,19 @@ try { garantirTabelas(); } catch (e) { console.error("[gestao-interna] erro ao c
 // A sessão da empresa guarda o id dela em `entityId`. Só a empresa acessa a Gestão interna.
 const getCompanyId = (req) => (req.user?.role === "empresa" ? req.user.entityId : null);
 router.use("/gestao", (req, res, next) => (getCompanyId(req) ? next() : res.status(403).json({ error: "Apenas a empresa acessa a Gestão interna." })));
+
+// Colaborador com login: desativar tira o acesso às campanhas da empresa;
+// reativar devolve. Nada é apagado.
+function acessoDoMembro(id, companyId, ativo) {
+  const m = db.prepare("SELECT userId FROM internal_team WHERE id = ? AND companyId = ?").get(id, companyId);
+  if (!m?.userId) return;
+  const u = db.prepare("SELECT entityId FROM users WHERE id = ? AND role = 'vendedor'").get(m.userId);
+  if (!u) return;
+  db.prepare("UPDATE applications SET status = ?, respondidoEm = ? WHERE sellerId = ? AND companyId = ?")
+    .run(ativo ? "aprovado" : "recusado", Date.now(), u.entityId, companyId);
+}
+
+export const VALIDADE_CONVITE_TIME_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ═══════════════════════════════════════════════════════════════
 // DEPARTAMENTOS
@@ -702,16 +716,19 @@ router.post("/gestao/team/:id/status", (req, res) => {
     if (status === "deactivated") {
       db.prepare("UPDATE internal_team SET status = 'deactivated', deactivatedAt = ?, accessStatus = CASE WHEN accessStatus IN ('ativo', 'convidado') THEN 'revogado' ELSE accessStatus END, inviteToken = NULL, updatedAt = ? WHERE id = ?").run(now, now, m.id);
       registrarHistoricoMembro(companyId, m.id, req, "deactivated", "Acesso revogado; histórico preservado");
+      acessoDoMembro(m.id, companyId, false);
     } else {
       db.prepare("UPDATE internal_team SET status = 'active', deactivatedAt = NULL, accessStatus = CASE WHEN userId IS NOT NULL THEN 'ativo' ELSE 'sem_acesso' END, updatedAt = ? WHERE id = ?").run(now, m.id);
       registrarHistoricoMembro(companyId, m.id, req, "reactivated", m.userId ? "Acesso restabelecido" : null);
+      acessoDoMembro(m.id, companyId, true);
     }
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // Remover o vínculo: sai das listas e perde o acesso; registros continuam.
-router.post("/gestao/team/:id/remover", (req, res) => {
+// DELETE é o mesmo: nada de colaborador é apagado de vez.
+function removerVinculo(req, res) {
   try {
     const companyId = getCompanyId(req);
     const m = membroDa(companyId, req.params.id);
@@ -722,14 +739,16 @@ router.post("/gestao/team/:id/remover", (req, res) => {
       db.prepare("UPDATE internal_team SET status = 'removed', removedAt = ?, accessStatus = 'revogado', inviteToken = NULL, updatedAt = ? WHERE id = ?").run(now, now, m.id);
       db.prepare("UPDATE internal_team SET managerId = NULL, updatedAt = ? WHERE managerId = ? AND companyId = ?").run(now, m.id, companyId);
       db.prepare("UPDATE work_teams SET managerId = NULL, updatedAt = ? WHERE managerId = ? AND companyId = ?").run(now, m.id, companyId);
+      acessoDoMembro(m.id, companyId, false);
     })();
     registrarHistoricoMembro(companyId, m.id, req, "removed", "Vínculo com a empresa removido; histórico preservado");
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
-});
+}
+router.post("/gestao/team/:id/remover", removerVinculo);
+router.delete("/gestao/team/:id", removerVinculo);
 
 // ── Convites ─────────────────────────────────────────────────────────────
-const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const URL_APP = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "");
 
 router.post("/gestao/team/:id/invite", async (req, res) => {
@@ -740,23 +759,20 @@ router.post("/gestao/team/:id/invite", async (req, res) => {
     if (m.status !== "active") return res.status(409).json({ error: "Reative o colaborador antes de convidar." });
     if (!m.email) return res.status(400).json({ error: "Cadastre o e-mail do colaborador para enviar o convite." });
     if (m.accessStatus === "ativo" && m.userId) return res.status(409).json({ error: "Este colaborador já tem acesso." });
+    const contaDoEmail = db.prepare("SELECT role FROM users WHERE lower(email) = ?").get(m.email.toLowerCase());
+    if (contaDoEmail && !["vendedor", "membro"].includes(contaDoEmail.role)) return res.status(409).json({ error: "Este e-mail é de uma conta de empresa ou da plataforma. Use outro e-mail para o colaborador." });
     const token = novoToken();
     const now = Date.now();
     db.prepare("UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, inviteCancelledAt = NULL, accessStatus = 'convidado', updatedAt = ? WHERE id = ?")
       .run(hashToken(token), now + 7 * DIA, now, now, m.id);
     const empresa = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId)?.nome || "sua empresa";
-    const link = `${URL_APP()}/equipe/convite?token=${token}`;
-    let enviado = true;
+    const link = `${URL_APP()}/time/${token}`;
+    const contaExiste = !!db.prepare("SELECT 1 FROM users WHERE lower(email) = ?").get(m.email.toLowerCase());
+    let enviado = false;
     try {
-      await sendEmail(m.email, `Convite para a equipe da ${empresa} na RYCS`,
-        `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2937">
-          <h2 style="margin:0 0 12px">Olá, ${escHtml(m.name)}!</h2>
-          <p style="color:#4b5563;line-height:1.6"><b>${escHtml(empresa)}</b> convidou você para a equipe interna na RYCS.</p>
-          <p style="color:#4b5563;line-height:1.6">Se você já tem conta na RYCS, entre com ela para aceitar. Se não tem, crie sua senha em um minuto.</p>
-          <div style="text-align:center;margin:24px 0"><a href="${link}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">Aceitar convite</a></div>
-          <p style="color:#9ca3af;font-size:12px">O convite vale por 7 dias. Se não esperava este e-mail, ignore-o.</p>
-        </div>`);
-    } catch (e) { enviado = false; console.warn("[meu-time] convite:", e.message); }
+      const envio = await emailConviteTime({ nome: m.name, email: m.email, empresa, link, contaExiste });
+      enviado = !!envio?.ok && envio.method !== "log";
+    } catch (e) { console.warn("[meu-time] convite:", e.message); }
     registrarHistoricoMembro(companyId, m.id, req, "invite", `${m.inviteSentAt ? "Convite reenviado" : "Convite enviado"} para ${m.email}${enviado ? "" : " (falha no e-mail)"}`);
     res.json({ success: true, enviado, link });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -2286,9 +2302,8 @@ router.post("/equipe/convite/:token/aceitar", (req, res) => {
     if (m.inviteExpiresAt < Date.now()) return res.status(410).json({ error: "Este convite expirou. Peça um novo à empresa." });
     const u = db.prepare("SELECT id, email, role, entityId FROM users WHERE id = ?").get(req.user?.id);
     if (!u) return res.status(401).json({ error: "Entre com sua conta para aceitar." });
-    if (u.role === "admin") return res.status(403).json({ error: "Contas da plataforma não entram em equipes de empresas." });
+    if (!["vendedor", "membro"].includes(u.role)) return res.status(403).json({ error: "Contas de empresa ou da plataforma não entram em equipes de empresas." });
     if (String(u.email).toLowerCase() !== String(m.email || "").toLowerCase()) return res.status(403).json({ error: `Este convite é para ${m.email}. Entre com essa conta.` });
-    if (u.role === "empresa" && u.entityId === m.companyId) return res.status(409).json({ error: "Esta conta já é a dona da empresa." });
     if (db.prepare("SELECT 1 FROM internal_team WHERE userId = ? AND companyId = ? AND status = 'active' AND accessStatus = 'ativo' AND id != ?").get(u.id, m.companyId, m.id))
       return res.status(409).json({ error: "Esta conta já faz parte da equipe dessa empresa." });
     vincular(m, u.id, req);
