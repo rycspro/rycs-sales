@@ -363,14 +363,14 @@ function Drawer({ item, statusChave, aviso, campanhas, onFechar }) {
 }
 
 // ── Página: Central de Integrações ──────────────────────────────────────────
-export default function Integracoes({ aviso, campanhas = [], onAbrirCanal }) {
+export default function Integracoes({ aviso, campanhas = [], onAbrirCanal, filtroInicial = "todas" }) {
   const [conexao, setConexao] = useState(null);
   const [webhook, setWebhook] = useState(null);
   const [canais, setCanais] = useState([]);
   const [erp, setErp] = useState(null);
   const [gsheets, setGsheets] = useState(null);
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState("todas");
+  const [filtro, setFiltro] = useState(filtroInicial);
   // País do catálogo: começa no idioma logado; os botões no topo alternam.
   const [pais, setPais] = useState(paisDoIdioma);
   const catalogo = useMemo(() => integracoesDoPais(pais), [pais]);

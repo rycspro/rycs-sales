@@ -102,6 +102,9 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
   // "Gerar pedido" nas conversas e na ficha do lead abre a Nova venda em Fechamentos
   // com as fontes já escolhidas; a empresa confere antes de salvar.
   const [vendaInicial, setVendaInicial] = useState(null);
+  // "Conectar ERP" em Fechamentos abre Integrações já no filtro de ERP.
+  const [filtroIntegracoes, setFiltroIntegracoes] = useState("todas");
+  useEffect(() => { if (aba !== "integracoes") setFiltroIntegracoes("todas"); }, [aba]);
   const abrirPedido = (fontes) => { setVendaInicial({ ...fontes, k: Date.now() }); setAba?.("fechamentos"); };
   useEffect(() => {
     const ouvir = (e) => abrirPedido(e.detail || {});
@@ -231,8 +234,8 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
       {aba === "loja-leads" && <LojaLeads aviso={aviso} />}
       {aba === "calendario" && <CalendarioComercial />}
       {aba === "integracoes" && (
-        <Integracoes aviso={aviso} campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
-          onAbrirCanal={(canal) => setAba?.(`leads-${canal}`)} />
+        <Integracoes key={filtroIntegracoes} aviso={aviso} campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
+          onAbrirCanal={(canal) => setAba?.(`leads-${canal}`)} filtroInicial={filtroIntegracoes} />
       )}
       {aba === "meu-time" && <MeuTime aviso={aviso} onIr={(destino) => setAba?.(destino)} />}
       {aba === "metas-desempenho" && <MetasDesempenho aviso={aviso} />}
@@ -241,7 +244,7 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
           time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
           campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
           inicial={vendaInicial} onInicialUsado={() => setVendaInicial(null)}
-          onIrIntegracoes={() => setAba?.("integracoes")} />
+          onIrIntegracoes={() => { setFiltroIntegracoes("erp"); setAba?.("integracoes"); }} />
       )}
       {aba === "gestao-tarefas" && <GestaoTarefas aviso={aviso} />}
       {(aba === "planos" || aba === "pagamentos" || aba === "pagamentos-visibilidade") && (
