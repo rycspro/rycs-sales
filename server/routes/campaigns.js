@@ -1428,10 +1428,10 @@ router.post("/campaigns/:id/recomendacoes", async (req, res) => {
   // Recomendações determinísticas baseadas no diagnóstico
   const recomendacoes = [];
   for (const r of diagnostico.recomendacoes || []) {
-    recomendacoes.push({ tipo: "recomendacao", texto: r, fonte: "diagnostico" });
+    recomendacoes.push({ tipo: "recomendacao", texto: r.msg, fonte: "diagnostico" });
   }
   for (const b of diagnostico.bloqueios || []) {
-    recomendacoes.push({ tipo: "bloqueio", texto: b, fonte: "diagnostico" });
+    recomendacoes.push({ tipo: "bloqueio", texto: b.msg, fonte: "diagnostico" });
   }
 
   // Recomendações adicionais baseadas no estado da campanha

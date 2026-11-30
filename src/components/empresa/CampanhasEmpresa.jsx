@@ -1153,14 +1153,14 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
           {diag.bloqueios.length > 0 && <div style={{ marginTop: 6 }}>
             {diag.bloqueios.map((b, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--red)", marginTop: 3 }}>
-                <AlertCircle size={13} /> {b}
+                <AlertCircle size={13} /> {b.msg}
               </div>
             ))}
           </div>}
           {diag.recomendacoes.length > 0 && <div style={{ marginTop: 6 }}>
             {diag.recomendacoes.map((r, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--amber)", marginTop: 3 }}>
-                <CheckCircle2 size={13} /> {r}
+                <CheckCircle2 size={13} /> {r.msg}
               </div>
             ))}
           </div>}
