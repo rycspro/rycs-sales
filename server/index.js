@@ -79,7 +79,7 @@ import evolutionRoutes, { evolutionPublico } from "./routes/evolution.js";
 import googleSheetsRoutes from "./routes/googleSheets.js";
 import { iniciarWorkerGoogleSheets } from "./services/googleSheets.js";
 import calendarioRoutes from "./routes/calendario.js";
-import gestaoInternaRoutes from "./routes/gestaoInterna.js";
+import gestaoInternaRoutes, { equipePublico } from "./routes/gestaoInterna.js";
 import lojaLeadsRoutes from "./routes/lojaLeads.js";
 import enriquecimentoRoutes from "./routes/enriquecimento.js";
 import planosProfissionalRoutes from "./routes/planosProfissional.js";
@@ -235,6 +235,7 @@ app.use("/api", grupoSuportePublico);
 app.use("/api", canaisPublico);
 // Retorno do login do Bling e entrada do ERP (auth = token na URL).
 app.use("/api", erpPublico);
+app.use("/api", equipePublico);
 // Webhook e retorno do login da Meta: chegam sem cookie de sessão.
 app.use("/api", metaPublico);
 // Webhook do Stripe (pagamento internacional): também chega sem cookie.

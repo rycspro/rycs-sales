@@ -125,7 +125,16 @@ function vinculosPermitidos(req, { companyId, leadId, campaignId }) {
   if (role === "admin") return { companyId: companyId || null, leadId: leadId || null, campaignId: campaignId || null };
   let empresa = null;
   if (role === "empresa") empresa = entityId;
-  else if (role === "vendedor" && companyId) {
+  else if (companyId) {
+    // Colaborador da equipe interna com acesso ao calendário da empresa.
+    let m = null;
+    try { m = db.prepare("SELECT permissions FROM internal_team WHERE userId = ? AND companyId = ? AND status = 'active' AND accessStatus = 'ativo'").get(req.user?.id || "", companyId); }
+    catch { /* tabela da equipe interna ainda não migrada */ }
+    let perms = {};
+    try { perms = JSON.parse(m?.permissions || "{}"); } catch { /* sem permissões */ }
+    if (m && Array.isArray(perms.calendario) && perms.calendario.some((a) => ["criar", "gerenciar"].includes(a))) empresa = companyId;
+  }
+  if (!empresa && role === "vendedor" && companyId) {
     empresa = db.prepare("SELECT 1 FROM applications WHERE sellerId = ? AND companyId = ? AND status = 'aprovado'").get(entityId, companyId) ? companyId : null;
   }
   const lead = leadId ? db.prepare("SELECT companyId, sellerId FROM leads WHERE id = ?").get(leadId) : null;

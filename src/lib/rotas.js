@@ -67,6 +67,7 @@ export function resolver(caminho = typeof window !== "undefined" ? window.locati
   // A etapa da URL é só um pedido: quem decide qual abre é o servidor.
   if (p === ROTAS.onboarding || p.startsWith(`${ROTAS.onboarding}/`))
     return { tipo: "onboarding", etapa: p.slice(ROTAS.onboarding.length + 1).split("/")[0] || null };
+  if (p.startsWith("/equipe")) return { tipo: "equipe" };
   if (p.startsWith("/plataforma")) return { tipo: "plataforma" };
   if (p === ROTAS.diagnostico) return { tipo: "diagnostico" };
   if (p === ROTAS.cadastroVendedor) return { tipo: "cadastro", role: "vendedor" };

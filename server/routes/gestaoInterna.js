@@ -1,6 +1,10 @@
 // Gestão Interna — Meu Time, Metas e Desempenho, Fechamentos.
 import { Router } from "express";
 import db, { uid } from "../db.js";
+import bcrypt from "bcryptjs";
+import { signToken } from "../middleware/auth.js";
+import { hashToken, novoToken } from "../services/onboarding.js";
+import { validarSenhaEmpresa } from "../../shared/onboarding.js";
 import { randomBytes } from "crypto";
 import { sendEmail } from "../services/email.js";
 import { notificar } from "./notifications.js";
@@ -190,6 +194,43 @@ function garantirTabelas() {
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cls_numero ON closings(companyId, numero)`);
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cls_request ON closings(companyId, requestKey) WHERE requestKey IS NOT NULL`);
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cls_pedido ON closings(companyId, pedidoId) WHERE pedidoId IS NOT NULL`);
+  // ── Meu time v2: equipes, acesso separado do vínculo e histórico ──
+  for (const [col, def] of [
+    ["teamId", "INTEGER"], ["availability", "TEXT"], ["bonusValue", "REAL"], ["bonusRules", "TEXT"],
+    ["chargesPercent", "REAL"], ["benefitsValue", "REAL"], ["accessStatus", "TEXT NOT NULL DEFAULT 'sem_acesso'"],
+    ["inviteCancelledAt", "INTEGER"], ["removedAt", "INTEGER"],
+  ]) colunaSeFaltar("internal_team", col, def);
+  colunaSeFaltar("goals", "teamId", "INTEGER");
+  // Antes o convite morava no status; agora o status é o vínculo e o acesso fica à parte.
+  db.exec(`UPDATE internal_team SET accessStatus = 'convidado', status = 'active' WHERE status IN ('pending_invite', 'invited')`);
+  db.exec(`UPDATE internal_team SET accessStatus = 'ativo' WHERE userId IS NOT NULL AND inviteAcceptedAt IS NOT NULL AND accessStatus = 'sem_acesso' AND status = 'active'`);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS work_teams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      companyId TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      managerId INTEGER,
+      isActive INTEGER NOT NULL DEFAULT 1,
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL
+    )
+  `);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_wt_company ON work_teams(companyId)`);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS team_member_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      companyId TEXT NOT NULL,
+      memberId INTEGER NOT NULL,
+      action TEXT NOT NULL,
+      details TEXT,
+      performedById TEXT,
+      performedByName TEXT,
+      createdAt INTEGER NOT NULL
+    )
+  `);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_tmh_member ON team_member_history(memberId)`);
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS closing_settings (
       companyId TEXT PRIMARY KEY,
@@ -324,174 +365,529 @@ router.patch("/gestao/departments/:id", (req, res) => {
 // MEU TIME
 // ═══════════════════════════════════════════════════════════════
 
+const SEMANAS_MES = 4.33;
+const MODELOS_REMUNERACAO = ["fixo", "comissionado", "tarefa", "fixo_comissao", "fixo_bonificacao", "nao_informado", "personalizado"];
+const COM_FIXO = ["fixo", "fixo_comissao", "fixo_bonificacao", "personalizado"];
+const COM_COMISSAO = ["comissionado", "fixo_comissao", "personalizado"];
+export const MODULOS_PERMISSAO = ["leads", "campanhas", "whatsapp", "instagram", "discadora", "calendario", "tarefas", "fechamentos", "propostas", "materiais", "academy", "metas", "financeiro"];
+// Módulos que o ambiente do colaborador já atende com checagem no servidor.
+export const MODULOS_ATIVOS = ["tarefas", "metas", "fechamentos", "calendario", "materiais", "financeiro"];
+export const ACOES_PERMISSAO = ["ver", "criar", "editar", "aprovar", "gerenciar"];
+
+function normalizarPermissoes(p) {
+  const obj = typeof p === "string" ? tryParse(p, {}) : p || {};
+  const out = {};
+  for (const m of MODULOS_PERMISSAO) {
+    const acoes = Array.isArray(obj[m]) ? obj[m].filter((a) => ACOES_PERMISSAO.includes(a)) : [];
+    if (acoes.length) out[m] = [...new Set(acoes.includes("ver") || !acoes.length ? acoes : ["ver", ...acoes])];
+  }
+  return out;
+}
+export const pode = (m, modulo, acao = "ver") => {
+  const acoes = normalizarPermissoes(m?.permissions)[modulo] || [];
+  return acoes.includes("gerenciar") || acoes.includes(acao);
+};
+
+// Custo informativo: nada aqui gera cobrança, pagamento ou desconto.
+export function custoMembro(m) {
+  const salario = COM_FIXO.includes(m.compensationModel) ? Number(m.baseSalary) || 0 : 0;
+  const encargos = r2(salario * (Number(m.chargesPercent) || 0) / 100);
+  const beneficios = r2(Number(m.benefitsValue) || 0);
+  const bonificacao = m.compensationModel === "fixo_bonificacao" ? r2(Number(m.bonusValue) || 0) : 0;
+  const mensal = r2(salario + encargos + beneficios + bonificacao);
+  const horasMes = r2((Number(m.weeklyHours) || 0) * SEMANAS_MES);
+  const hora = horasMes > 0 && mensal > 0 ? r2(mensal / horasMes) : null;
+  return {
+    salario: r2(salario), encargos, beneficios, bonificacao, mensal, horasMes, hora,
+    minuto: hora != null ? Math.round((hora / 60) * 10000) / 10000 : null,
+    porTarefa: m.compensationModel === "tarefa" ? r2(Number(m.taskRate) || 0) : null,
+    comissaoPercentual: COM_COMISSAO.includes(m.compensationModel) ? Number(m.commissionPercent) || 0 : null,
+  };
+}
+
+const inicioDoMes = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+const tarefasDoMembro = (companyId, memberId) => db.prepare(`SELECT * FROM gestao_tarefas WHERE companyId = ?
+  AND EXISTS (SELECT 1 FROM json_each(responsaveis) WHERE value = ?)`).all(companyId, memberId);
+
+// Variável do mês: pagamento por tarefa concluída e comissões das vendas aprovadas.
+function variavelDoMes(companyId, m) {
+  const ini = inicioDoMes();
+  let porTarefa = 0;
+  if (m.compensationModel === "tarefa") {
+    const feitas = tarefasDoMembro(companyId, m.id).filter((t) => t.status === "done" && t.completedAt >= ini).length
+      + (db.prepare("SELECT COUNT(*) AS n FROM team_tasks WHERE memberId = ? AND status = 'done' AND completedAt >= ?").get(m.id, ini)?.n || 0);
+    porTarefa = r2(feitas * (Number(m.taskRate) || 0));
+  }
+  const vendas = db.prepare(`SELECT professionals FROM closings WHERE companyId = ? AND validationStatus = 'confirmed' AND closingDate >= ?`).all(companyId, ini);
+  const comissoes = r2(vendas.reduce((s, c) => s + tryParse(c.professionals, []).filter((p) => p.tipo === "interno" && p.id === m.id).reduce((a, p) => a + (p.comissaoValor || 0), 0), 0));
+  return { porTarefa, comissoes };
+}
+
+function resumoTarefas(companyId, memberId) {
+  const t = tarefasDoMembro(companyId, memberId);
+  const legado = db.prepare("SELECT status, COUNT(*) AS n FROM team_tasks WHERE memberId = ? GROUP BY status").all(memberId);
+  const conta = (s) => t.filter((x) => x.status === s).length + (legado.find((l) => l.status === s)?.n || 0);
+  const agora_ = Date.now();
+  return {
+    emAndamento: conta("in_progress"), concluidas: conta("done"), pendentes: conta("pending") + conta("awaiting_approval"),
+    atrasadas: t.filter((x) => x.dueDate && x.dueDate < agora_ && !["done", "cancelled"].includes(x.status)).length,
+    horasEstimadas: r2(t.filter((x) => x.status === "done").reduce((s, x) => s + (x.estimatedHours || 0), 0)),
+    feitas: t.filter((x) => x.status === "done").length,
+  };
+}
+
+// Metas que valem para o colaborador: dele, da equipe, do departamento ou da empresa.
+function metasDoMembro(companyId, m) {
+  return db.prepare(`SELECT * FROM goals WHERE companyId = ? AND status != 'archived' AND (
+      (scope = 'individual' AND assigneeId = ?) OR (scope = 'team' AND (teamId = ? OR teamId IS NULL)) OR
+      (scope = 'department' AND departmentId = ?) OR scope = 'company')
+    ORDER BY endDate ASC`).all(companyId, m.id, m.teamId || -1, m.departmentId || -1);
+}
+const progressoMedio = (metas) => {
+  const validas = metas.filter((g) => g.targetValue > 0 && g.scope === "individual");
+  return validas.length ? Math.round(validas.reduce((s, g) => s + Math.min(100, ((g.currentValue || 0) / g.targetValue) * 100), 0) / validas.length) : null;
+};
+
+function situacaoConvite(m) {
+  if (m.accessStatus === "convidado" && m.inviteExpiresAt && m.inviteExpiresAt < Date.now()) return "expirado";
+  return m.accessStatus || "sem_acesso";
+}
+
+function serializarMembro(companyId, m, { completo = false } = {}) {
+  const { inviteToken, ...base } = m;
+  const out = { ...base, permissions: normalizarPermissoes(m.permissions), accessStatus: situacaoConvite(m), custo: custoMembro(m) };
+  out.tarefas = resumoTarefas(companyId, m.id);
+  const metas = metasDoMembro(companyId, m);
+  out.metasProgresso = progressoMedio(metas);
+  out.metasAtivas = metas.filter((g) => g.status === "in_progress").length;
+  if (completo) out.variavelMes = variavelDoMes(companyId, m);
+  return out;
+}
+
+function registrarHistoricoMembro(companyId, memberId, req, action, details = null) {
+  db.prepare("INSERT INTO team_member_history (companyId, memberId, action, details, performedById, performedByName, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(companyId, memberId, action, details ? String(details).slice(0, 500) : null, req.user?.id || "system", req.user?.nome || "Empresa", Date.now());
+}
+
+const membroDa = (companyId, id) => db.prepare(`SELECT t.*, d.name AS departmentName, w.name AS teamName FROM internal_team t
+  LEFT JOIN departments d ON d.id = t.departmentId LEFT JOIN work_teams w ON w.id = t.teamId WHERE t.id = ? AND t.companyId = ?`).get(id, companyId);
+
+function idDaEmpresa(companyId, tabela, id) {
+  if (id === null || id === undefined || id === "") return null;
+  return db.prepare(`SELECT id FROM ${tabela} WHERE id = ? AND companyId = ?`).get(Number(id), companyId)?.id ?? null;
+}
+
+// Foto: imagem reduzida no navegador (data URL pequena) ou link https.
+function fotoValida(v) {
+  const f = String(v || "").trim();
+  if (!f) return null;
+  if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f) && f.length <= 200000) return f;
+  if (/^https:\/\/[^\s"'<>]+$/.test(f) && f.length <= 500) return f;
+  return null;
+}
+
+// Valida e normaliza o que vem do formulário. `atual` = registro existente (edição).
+function montarMembro(companyId, b, atual = null) {
+  const pega = (k) => (b[k] !== undefined ? b[k] : atual?.[k]);
+  const name = txt(pega("name"), 120);
+  if (name.length < 2) return { erro: "Informe o nome completo." };
+  const email = txt(pega("email"), 160).toLowerCase() || null;
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { erro: "E-mail inválido." };
+  if (email) {
+    const dup = db.prepare("SELECT id FROM internal_team WHERE companyId = ? AND lower(email) = ? AND status != 'removed' AND id != ?").get(companyId, email, atual?.id || 0);
+    if (dup) return { erro: "Já existe um colaborador com este e-mail." };
+  }
+  const modelo = MODELOS_REMUNERACAO.includes(pega("compensationModel")) ? pega("compensationModel") : "nao_informado";
+  const n = (k) => { const v = pega(k); if (v === null || v === "" || v === undefined) return null; const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : null; };
+  const managerId = idDaEmpresa(companyId, "internal_team", pega("managerId"));
+  if (atual && managerId === atual.id) return { erro: "O colaborador não pode ser gestor de si mesmo." };
+  return {
+    v: {
+      name, email, phone: txt(pega("phone"), 30) || null, photo: fotoValida(pega("photo")),
+      jobTitle: txt(pega("jobTitle"), 60) || null,
+      departmentId: idDaEmpresa(companyId, "departments", pega("departmentId")),
+      teamId: idDaEmpresa(companyId, "work_teams", pega("teamId")),
+      managerId, startDate: dataOuNull(pega("startDate")),
+      weeklyHours: n("weeklyHours") !== null ? Math.min(n("weeklyHours"), 168) : null,
+      availability: txt(pega("availability"), 200) || null,
+      compensationModel: modelo,
+      // Campos que não fazem sentido no modelo escolhido ficam vazios.
+      baseSalary: COM_FIXO.includes(modelo) ? n("baseSalary") : null,
+      commissionPercent: COM_COMISSAO.includes(modelo) ? (n("commissionPercent") !== null ? Math.min(n("commissionPercent"), 100) : null) : null,
+      taskRate: modelo === "tarefa" ? n("taskRate") : null,
+      bonusValue: modelo === "fixo_bonificacao" ? n("bonusValue") : null,
+      bonusRules: ["fixo_bonificacao", "comissionado", "fixo_comissao", "personalizado"].includes(modelo) ? txt(pega("bonusRules"), 1000) || null : null,
+      chargesPercent: n("chargesPercent") !== null ? Math.min(n("chargesPercent"), 300) : null,
+      benefitsValue: n("benefitsValue"),
+      compensationNotes: txt(pega("compensationNotes"), 1000) || null,
+      accessLevel: ["administrador", "gestor", "colaborador", "personalizado"].includes(pega("accessLevel")) ? pega("accessLevel") : "colaborador",
+      permissions: JSON.stringify(normalizarPermissoes(pega("permissions"))),
+    },
+  };
+}
+
 router.get("/gestao/team", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { status, departmentId, role, search } = req.query;
-    let sql = "SELECT t.*, d.name as departmentName FROM internal_team t LEFT JOIN departments d ON t.departmentId = d.id WHERE t.companyId = ?";
+    const { status, departmentId, teamId, role, search, compensationModel } = req.query;
+    let sql = `SELECT t.*, d.name as departmentName, w.name AS teamName FROM internal_team t LEFT JOIN departments d ON t.departmentId = d.id
+      LEFT JOIN work_teams w ON w.id = t.teamId WHERE t.companyId = ?`;
     const params = [companyId];
-    if (status) { sql += " AND t.status = ?"; params.push(status); }
+    if (status) { sql += " AND t.status = ?"; params.push(status); } else sql += " AND t.status != 'removed'";
     if (departmentId) { sql += " AND t.departmentId = ?"; params.push(Number(departmentId)); }
+    if (teamId) { sql += " AND t.teamId = ?"; params.push(Number(teamId)); }
+    if (compensationModel) { sql += " AND t.compensationModel = ?"; params.push(compensationModel); }
     if (role) { sql += " AND t.jobTitle = ?"; params.push(role); }
     if (search) {
       sql += " AND (t.name LIKE '%' || ? || '%' OR t.email LIKE '%' || ? || '%' OR t.jobTitle LIKE '%' || ? || '%')";
       params.push(search, search, search);
     }
     sql += " ORDER BY t.name ASC";
-    const rows = db.prepare(sql).all(...params);
-    res.json(rows);
-  } catch (e) { res.json([]); }
+    res.json(db.prepare(sql).all(...params).map((m) => serializarMembro(companyId, m)));
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get("/gestao/team-stats", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const rows = db.prepare("SELECT status, COUNT(*) as cnt FROM internal_team WHERE companyId = ? GROUP BY status").all(companyId);
-    const stats = { total: 0, active: 0, pending: 0, invited: 0, deactivated: 0, tasksInProgress: 0, tasksDone: 0 };
-    for (const r of rows) {
-      stats.total += r.cnt;
-      if (r.status === "active") stats.active = r.cnt;
-      else if (r.status === "pending_invite" || r.status === "invited") { stats.pending += r.cnt; stats.invited += r.cnt; }
-      else if (r.status === "deactivated") stats.deactivated = r.cnt;
+    const membros = db.prepare("SELECT * FROM internal_team WHERE companyId = ? AND status != 'removed'").all(companyId);
+    const ativos = membros.filter((m) => m.status === "active");
+    let fixo = 0, porTarefa = 0, comissoes = 0, emAndamento = 0;
+    for (const m of ativos) {
+      fixo += custoMembro(m).mensal;
+      const v = variavelDoMes(companyId, m);
+      porTarefa += v.porTarefa; comissoes += v.comissoes;
     }
-    try {
-      const tRows = db.prepare("SELECT status, COUNT(*) as cnt FROM team_tasks WHERE companyId = ? GROUP BY status").all(companyId);
-      for (const r of tRows) {
-        if (r.status === "in_progress") stats.tasksInProgress = r.cnt;
-        if (r.status === "done") stats.tasksDone = r.cnt;
-      }
-    } catch (_) {}
-    res.json(stats);
-  } catch (e) { res.json({ total: 0, active: 0, pending: 0, invited: 0, deactivated: 0, tasksInProgress: 0, tasksDone: 0 }); }
+    for (const m of membros) emAndamento += resumoTarefas(companyId, m.id).emAndamento;
+    res.json({
+      total: membros.length, active: ativos.length, deactivated: membros.filter((m) => m.status === "deactivated").length,
+      pendingInvites: membros.filter((m) => situacaoConvite(m) === "convidado").length,
+      expiredInvites: membros.filter((m) => situacaoConvite(m) === "expirado").length,
+      tasksInProgress: emAndamento,
+      monthlyCost: r2(fixo + porTarefa + comissoes), fixedCost: r2(fixo), variableTasks: r2(porTarefa), variableCommissions: r2(comissoes),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Custo por pessoa e por equipe, mais a referência de custo dos profissionais
+// externos da RYCS (comissões por ação nas campanhas da empresa).
 router.get("/gestao/team-cost", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const members = db.prepare("SELECT * FROM internal_team WHERE companyId = ? AND status = 'active'").all(companyId);
-    const startOfMonth = new Date(); startOfMonth.setDate(1); startOfMonth.setHours(0, 0, 0, 0);
-    let total = 0;
-    const breakdown = members.map((m) => {
-      let cost = 0;
-      if (["fixo", "fixo_comissao", "personalizado"].includes(m.compensationModel)) cost = m.baseSalary || 0;
-      else if (m.compensationModel === "tarefa") {
-        try {
-          const r = db.prepare("SELECT COUNT(*) as cnt FROM team_tasks WHERE memberId = ? AND status = 'done' AND completedAt >= ?").get(m.id, startOfMonth.getTime());
-          cost = (m.taskRate || 0) * (r?.cnt || 0);
-        } catch (_) {}
-      }
-      total += cost;
-      return { id: m.id, name: m.name, cost, model: m.compensationModel };
+    const membros = db.prepare("SELECT t.*, w.name AS teamName FROM internal_team t LEFT JOIN work_teams w ON w.id = t.teamId WHERE t.companyId = ? AND t.status = 'active'").all(companyId);
+    const breakdown = membros.map((m) => {
+      const c = custoMembro(m);
+      const t = resumoTarefas(companyId, m.id);
+      const porTarefaMedia = c.porTarefa ?? (c.hora && t.feitas ? r2((t.horasEstimadas / t.feitas) * c.hora) : null);
+      return { id: m.id, name: m.name, teamId: m.teamId, teamName: m.teamName, model: m.compensationModel, ...c, porTarefaMedia, cost: c.mensal };
     });
-    res.json({ total, breakdown });
-  } catch (e) { res.json({ total: 0, breakdown: [] }); }
+    const equipes = {};
+    for (const b of breakdown) {
+      const k = b.teamId || 0;
+      equipes[k] ||= { teamId: b.teamId, nome: b.teamName || "Sem equipe", pessoas: 0, mensal: 0 };
+      equipes[k].pessoas += 1; equipes[k].mensal = r2(equipes[k].mensal + b.mensal);
+    }
+    const externos = {};
+    for (const c of db.prepare("SELECT comissoes FROM campaigns WHERE companyId = ?").all(companyId)) {
+      for (const [acao, valor] of Object.entries(tryParse(c.comissoes, {}))) {
+        const v = Number(valor) || 0;
+        if (v <= 0) continue;
+        externos[acao] ||= { acao, soma: 0, n: 0 };
+        externos[acao].soma += v; externos[acao].n += 1;
+      }
+    }
+    const horas = breakdown.filter((b) => b.hora);
+    const horaMedia = horas.length ? r2(horas.reduce((s, b) => s + b.hora, 0) / horas.length) : null;
+    res.json({
+      total: r2(breakdown.reduce((s, b) => s + b.mensal, 0)), breakdown, equipes: Object.values(equipes), horaMedia,
+      externos: Object.values(externos).map((e) => ({ acao: e.acao, media: r2(e.soma / e.n), campanhas: e.n, horasInternasEquivalentes: horaMedia ? r2((e.soma / e.n) / horaMedia) : null })),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get("/gestao/team/:id", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const member = db.prepare(
-      "SELECT t.*, d.name as departmentName FROM internal_team t LEFT JOIN departments d ON t.departmentId = d.id WHERE t.id = ? AND t.companyId = ?"
-    ).get(req.params.id, companyId);
-    if (!member) return res.status(404).json({ error: "Colaborador não encontrado." });
-    if (member.managerId) {
-      member.manager = db.prepare("SELECT id, name, jobTitle FROM internal_team WHERE id = ?").get(member.managerId);
-    }
-    res.json(member);
+    const m = membroDa(companyId, req.params.id);
+    if (!m) return res.status(404).json({ error: "Colaborador não encontrado." });
+    const out = serializarMembro(companyId, m, { completo: true });
+    if (m.managerId) out.manager = db.prepare("SELECT id, name, jobTitle FROM internal_team WHERE id = ?").get(m.managerId);
+    res.json(out);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Perfil: reúne o que já existe nas outras páginas, sem duplicar cadastro.
+router.get("/gestao/team/:id/perfil", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const m = membroDa(companyId, req.params.id);
+    if (!m) return res.status(404).json({ error: "Colaborador não encontrado." });
+    const out = serializarMembro(companyId, m, { completo: true });
+    out.manager = m.managerId ? db.prepare("SELECT id, name, jobTitle FROM internal_team WHERE id = ?").get(m.managerId) || null : null;
+    out.subordinados = db.prepare("SELECT id, name, jobTitle FROM internal_team WHERE managerId = ? AND companyId = ? AND status != 'removed'").all(m.id, companyId);
+    out.listaTarefas = tarefasDoMembro(companyId, m.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30)
+      .map((t) => ({ id: t.id, title: t.title, status: t.status, dueDate: t.dueDate, estimatedHours: t.estimatedHours, priority: t.priority }));
+    out.metas = metasDoMembro(companyId, m).map((g) => ({ id: g.id, name: g.name, indicatorType: g.indicatorType, scope: g.scope, targetValue: g.targetValue, currentValue: g.currentValue || 0, endDate: g.endDate, status: g.status }));
+    const vendas = db.prepare(`SELECT id, numero, clientName, totalValue, receivedValue, validationStatus, closingDate, professionals, sellerId FROM closings
+      WHERE companyId = ? AND validationStatus != 'cancelled' AND (sellerId = ? OR EXISTS (SELECT 1 FROM json_each(professionals) WHERE json_extract(value, '$.tipo') = 'interno' AND json_extract(value, '$.id') = ?))
+      ORDER BY closingDate DESC LIMIT 50`).all(companyId, m.id, m.id);
+    const minha = (c) => tryParse(c.professionals, []).find((p) => p.tipo === "interno" && p.id === m.id);
+    out.vendas = vendas.map((c) => ({ id: c.id, numero: c.numero, clientName: c.clientName, totalValue: c.totalValue, validationStatus: c.validationStatus, closingDate: c.closingDate, responsavel: c.sellerId === m.id, comissao: minha(c)?.comissaoValor || 0, comissaoStatus: minha(c)?.comissaoStatus || null }));
+    out.resultado = {
+      vendas: vendas.length, aprovadas: vendas.filter((c) => c.validationStatus === "confirmed").length,
+      valor: r2(vendas.reduce((s, c) => s + (c.totalValue || 0), 0)),
+      comissoesPrevistas: r2(out.vendas.filter((v) => v.comissaoStatus === "prevista").reduce((s, v) => s + v.comissao, 0)),
+      comissoesAprovadas: r2(out.vendas.filter((v) => v.comissaoStatus === "aprovada").reduce((s, v) => s + v.comissao, 0)),
+    };
+    out.agenda = m.userId ? db.prepare("SELECT id, title, startAt, endAt, status FROM calendar_events WHERE createdById = ? AND startAt >= ? ORDER BY startAt ASC LIMIT 10").all(m.userId, Date.now() - DIA) : [];
+    out.historico = db.prepare("SELECT * FROM team_member_history WHERE memberId = ? AND companyId = ? ORDER BY createdAt DESC, id DESC LIMIT 100").all(m.id, companyId);
+    res.json(out);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post("/gestao/team", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { name, email, phone, photo, jobTitle, departmentId, managerId, startDate,
-      weeklyHours, compensationModel, baseSalary, commissionPercent, taskRate,
-      compensationNotes, accessLevel, permissions } = req.body;
-    if (!name) return res.status(400).json({ error: "Nome é obrigatório." });
+    const { v, erro } = montarMembro(companyId, req.body || {});
+    if (erro) return res.status(400).json({ error: erro });
     const now = Date.now();
-    const result = db.prepare(`
-      INSERT INTO internal_team (companyId, name, email, phone, photo, jobTitle, departmentId,
-        managerId, startDate, weeklyHours, compensationModel, baseSalary, commissionPercent,
-        taskRate, compensationNotes, accessLevel, permissions, status, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-    `).run(
-      companyId, name, email || null, phone || null, photo || null,
-      jobTitle || "Vendedor", departmentId || null, managerId || null,
-      startDate || null, weeklyHours || null, compensationModel || "nao_informado",
-      baseSalary || null, commissionPercent || null, taskRate || null,
-      compensationNotes || null, accessLevel || "colaborador",
-      permissions ? JSON.stringify(permissions) : null, now, now
-    );
-    res.json({ success: true, id: Number(result.lastInsertRowid) });
+    const cols = { ...v, companyId, status: "active", accessStatus: "sem_acesso", createdAt: now, updatedAt: now };
+    const keys = Object.keys(cols);
+    const id = Number(db.prepare(`INSERT INTO internal_team (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`).run(...keys.map((k) => cols[k])).lastInsertRowid);
+    registrarHistoricoMembro(companyId, id, req, "created", `Cadastrado como ${v.jobTitle || "colaborador"}`);
+    res.json({ success: true, id });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+const ROTULOS_CAMPO = {
+  name: "nome", email: "e-mail", phone: "telefone", jobTitle: "cargo", departmentId: "departamento", teamId: "equipe",
+  managerId: "gestor", startDate: "data de início", weeklyHours: "carga horária", availability: "disponibilidade",
+  compensationModel: "modelo de remuneração", baseSalary: "salário", commissionPercent: "comissão", taskRate: "valor por tarefa",
+  bonusValue: "bonificação", bonusRules: "regras variáveis", chargesPercent: "encargos", benefitsValue: "benefícios",
+  accessLevel: "nível de acesso", permissions: "permissões", photo: "foto",
+};
 
 router.patch("/gestao/team/:id", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const fields = ["name", "email", "phone", "photo", "jobTitle", "departmentId",
-      "managerId", "startDate", "weeklyHours", "compensationModel", "baseSalary",
-      "commissionPercent", "taskRate", "compensationNotes", "accessLevel"];
-    const sets = []; const params = [];
-    for (const f of fields) {
-      if (req.body[f] !== undefined) { sets.push(`${f} = ?`); params.push(req.body[f]); }
-    }
-    if (req.body.permissions !== undefined) {
-      sets.push("permissions = ?");
-      params.push(JSON.stringify(req.body.permissions));
-    }
-    if (!sets.length) return res.json({ success: true });
-    sets.push("updatedAt = ?"); params.push(Date.now());
-    params.push(req.params.id, companyId);
-    db.prepare(`UPDATE internal_team SET ${sets.join(", ")} WHERE id = ? AND companyId = ?`).run(...params);
+    const atual = membroDa(companyId, req.params.id);
+    if (!atual) return res.status(404).json({ error: "Colaborador não encontrado." });
+    if (atual.status === "removed") return res.status(409).json({ error: "Este colaborador foi removido da empresa." });
+    const { v, erro } = montarMembro(companyId, req.body || {}, atual);
+    if (erro) return res.status(400).json({ error: erro });
+    const mudou = Object.keys(v).filter((k) => String(v[k] ?? "") !== String(k === "permissions" ? JSON.stringify(normalizarPermissoes(atual.permissions)) : atual[k] ?? ""));
+    if (!mudou.length) return res.json({ success: true });
+    db.prepare(`UPDATE internal_team SET ${mudou.map((k) => `${k} = ?`).join(", ")}, updatedAt = ? WHERE id = ? AND companyId = ?`)
+      .run(...mudou.map((k) => v[k]), Date.now(), atual.id, companyId);
+    const remun = ["compensationModel", "baseSalary", "commissionPercent", "taskRate", "bonusValue", "bonusRules", "chargesPercent", "benefitsValue"];
+    if (mudou.includes("permissions") || mudou.includes("accessLevel")) registrarHistoricoMembro(companyId, atual.id, req, "permissions", "Permissões de acesso alteradas");
+    if (mudou.some((k) => remun.includes(k))) registrarHistoricoMembro(companyId, atual.id, req, "compensation", "Remuneração alterada");
+    if (mudou.includes("teamId")) registrarHistoricoMembro(companyId, atual.id, req, "team", `Equipe: ${v.teamId ? db.prepare("SELECT name FROM work_teams WHERE id = ?").get(v.teamId)?.name : "sem equipe"}`);
+    const outros = mudou.filter((k) => !remun.includes(k) && !["permissions", "accessLevel", "teamId"].includes(k));
+    if (outros.length) registrarHistoricoMembro(companyId, atual.id, req, "edited", `Alterado: ${outros.map((k) => ROTULOS_CAMPO[k] || k).join(", ")}`);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Desativar revoga o acesso e preserva tarefas, vendas e resultados.
 router.post("/gestao/team/:id/status", (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const { status } = req.body;
-    if (!status) return res.status(400).json({ error: "Status é obrigatório." });
+    const m = membroDa(companyId, req.params.id);
+    if (!m) return res.status(404).json({ error: "Colaborador não encontrado." });
+    if (m.status === "removed") return res.status(409).json({ error: "Este colaborador foi removido da empresa." });
+    const status = req.body?.status === "deactivated" ? "deactivated" : req.body?.status === "active" ? "active" : null;
+    if (!status) return res.status(400).json({ error: "Status inválido." });
     const now = Date.now();
-    const extra = status === "deactivated" ? ", deactivatedAt = ?" : "";
-    const params = [status, now];
-    if (status === "deactivated") params.push(now);
-    params.push(req.params.id, companyId);
-    db.prepare(`UPDATE internal_team SET status = ?, updatedAt = ?${extra} WHERE id = ? AND companyId = ?`).run(...params);
+    if (status === "deactivated") {
+      db.prepare("UPDATE internal_team SET status = 'deactivated', deactivatedAt = ?, accessStatus = CASE WHEN accessStatus IN ('ativo', 'convidado') THEN 'revogado' ELSE accessStatus END, inviteToken = NULL, updatedAt = ? WHERE id = ?").run(now, now, m.id);
+      registrarHistoricoMembro(companyId, m.id, req, "deactivated", "Acesso revogado; histórico preservado");
+    } else {
+      db.prepare("UPDATE internal_team SET status = 'active', deactivatedAt = NULL, accessStatus = CASE WHEN userId IS NOT NULL THEN 'ativo' ELSE 'sem_acesso' END, updatedAt = ? WHERE id = ?").run(now, m.id);
+      registrarHistoricoMembro(companyId, m.id, req, "reactivated", m.userId ? "Acesso restabelecido" : null);
+    }
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+// Remover o vínculo: sai das listas e perde o acesso; registros continuam.
+router.post("/gestao/team/:id/remover", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const m = membroDa(companyId, req.params.id);
+    if (!m) return res.status(404).json({ error: "Colaborador não encontrado." });
+    if (m.status === "removed") return res.json({ success: true });
+    const now = Date.now();
+    db.transaction(() => {
+      db.prepare("UPDATE internal_team SET status = 'removed', removedAt = ?, accessStatus = 'revogado', inviteToken = NULL, updatedAt = ? WHERE id = ?").run(now, now, m.id);
+      db.prepare("UPDATE internal_team SET managerId = NULL, updatedAt = ? WHERE managerId = ? AND companyId = ?").run(now, m.id, companyId);
+      db.prepare("UPDATE work_teams SET managerId = NULL, updatedAt = ? WHERE managerId = ? AND companyId = ?").run(now, m.id, companyId);
+    })();
+    registrarHistoricoMembro(companyId, m.id, req, "removed", "Vínculo com a empresa removido; histórico preservado");
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Convites ─────────────────────────────────────────────────────────────
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const URL_APP = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "");
 
 router.post("/gestao/team/:id/invite", async (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const member = db.prepare("SELECT * FROM internal_team WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
-    if (!member) return res.status(404).json({ error: "Colaborador não encontrado." });
-    const token = randomBytes(32).toString("hex");
+    const m = membroDa(companyId, req.params.id);
+    if (!m) return res.status(404).json({ error: "Colaborador não encontrado." });
+    if (m.status !== "active") return res.status(409).json({ error: "Reative o colaborador antes de convidar." });
+    if (!m.email) return res.status(400).json({ error: "Cadastre o e-mail do colaborador para enviar o convite." });
+    if (m.accessStatus === "ativo" && m.userId) return res.status(409).json({ error: "Este colaborador já tem acesso." });
+    const token = novoToken();
     const now = Date.now();
-    const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
-    db.prepare(
-      "UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, status = 'pending_invite', updatedAt = ? WHERE id = ? AND companyId = ?"
-    ).run(token, expiresAt, now, now, req.params.id, companyId);
-    if (member.email) {
-      const APP_URL = process.env.FRONTEND_URL || "http://localhost:5173";
-      const link = `${APP_URL}/convite-colaborador?token=${token}`;
-      const companyRow = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId);
-      const companyName = companyRow?.nome || "RYCS";
-      await sendEmail(member.email, `Você foi convidado para a equipe da ${companyName} na RYCS`,
+    db.prepare("UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, inviteCancelledAt = NULL, accessStatus = 'convidado', updatedAt = ? WHERE id = ?")
+      .run(hashToken(token), now + 7 * DIA, now, now, m.id);
+    const empresa = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId)?.nome || "sua empresa";
+    const link = `${URL_APP()}/equipe/convite?token=${token}`;
+    let enviado = true;
+    try {
+      await sendEmail(m.email, `Convite para a equipe da ${empresa} na RYCS`,
         `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2937">
-          <h2 style="margin:0 0 12px">Olá, ${member.name}!</h2>
-          <p style="color:#4b5563;line-height:1.6">Você foi adicionado ao time de <b>${companyName}</b> na plataforma RYCS Sales Machine.</p>
-          <p style="color:#4b5563;line-height:1.6">Clique no botão abaixo para criar sua senha e acessar a plataforma.</p>
-          <div style="text-align:center;margin:24px 0">
-            <a href="${link}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">Aceitar convite</a>
-          </div>
-          <p style="color:#9ca3af;font-size:12px">Este convite expira em 7 dias. Se não esperava este e-mail, ignore-o.</p>
-        </div>`
-      ).catch(() => {});
-    }
-    res.json({ success: true, token });
+          <h2 style="margin:0 0 12px">Olá, ${escHtml(m.name)}!</h2>
+          <p style="color:#4b5563;line-height:1.6"><b>${escHtml(empresa)}</b> convidou você para a equipe interna na RYCS.</p>
+          <p style="color:#4b5563;line-height:1.6">Se você já tem conta na RYCS, entre com ela para aceitar. Se não tem, crie sua senha em um minuto.</p>
+          <div style="text-align:center;margin:24px 0"><a href="${link}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">Aceitar convite</a></div>
+          <p style="color:#9ca3af;font-size:12px">O convite vale por 7 dias. Se não esperava este e-mail, ignore-o.</p>
+        </div>`);
+    } catch (e) { enviado = false; console.warn("[meu-time] convite:", e.message); }
+    registrarHistoricoMembro(companyId, m.id, req, "invite", `${m.inviteSentAt ? "Convite reenviado" : "Convite enviado"} para ${m.email}${enviado ? "" : " (falha no e-mail)"}`);
+    res.json({ success: true, enviado, link });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/gestao/team/:id/invite/cancelar", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const m = membroDa(companyId, req.params.id);
+    if (!m) return res.status(404).json({ error: "Colaborador não encontrado." });
+    if (m.accessStatus !== "convidado") return res.status(409).json({ error: "Não há convite pendente." });
+    db.prepare("UPDATE internal_team SET inviteToken = NULL, inviteCancelledAt = ?, accessStatus = 'cancelado', updatedAt = ? WHERE id = ?").run(Date.now(), Date.now(), m.id);
+    registrarHistoricoMembro(companyId, m.id, req, "invite_cancelled", "Convite cancelado");
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get("/gestao/convites", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const rows = db.prepare(`SELECT id, name, email, jobTitle, status, accessStatus, inviteSentAt, inviteExpiresAt, inviteAcceptedAt, inviteCancelledAt
+      FROM internal_team WHERE companyId = ? AND inviteSentAt IS NOT NULL AND status != 'removed' ORDER BY inviteSentAt DESC`).all(companyId);
+    res.json(rows.map((r) => ({ ...r, situacao: situacaoConvite(r) })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Equipes ──────────────────────────────────────────────────────────────
+router.get("/gestao/equipes", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const equipes = db.prepare("SELECT w.*, m.name AS managerName FROM work_teams w LEFT JOIN internal_team m ON m.id = w.managerId WHERE w.companyId = ? AND w.isActive = 1 ORDER BY w.name").all(companyId);
+    const membros = db.prepare("SELECT * FROM internal_team WHERE companyId = ? AND status != 'removed'").all(companyId);
+    res.json(equipes.map((w) => {
+      const deles = membros.filter((m) => m.teamId === w.id);
+      return {
+        ...w, membros: deles.map((m) => ({ id: m.id, name: m.name, jobTitle: m.jobTitle, status: m.status, photo: m.photo })),
+        custoMensal: r2(deles.filter((m) => m.status === "active").reduce((s, m) => s + custoMembro(m).mensal, 0)),
+        tarefasEmAndamento: deles.reduce((s, m) => s + resumoTarefas(companyId, m.id).emAndamento, 0),
+      };
+    }));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+function salvarMembrosDaEquipe(companyId, teamId, ids, req) {
+  if (!Array.isArray(ids)) return;
+  const validos = new Set(ids.map(Number).filter((id) => idDaEmpresa(companyId, "internal_team", id)));
+  const atuais = db.prepare("SELECT id FROM internal_team WHERE companyId = ? AND teamId = ?").all(companyId, teamId).map((r) => r.id);
+  const nome = db.prepare("SELECT name FROM work_teams WHERE id = ?").get(teamId)?.name;
+  const now = Date.now();
+  for (const id of atuais) if (!validos.has(id)) { db.prepare("UPDATE internal_team SET teamId = NULL, updatedAt = ? WHERE id = ?").run(now, id); registrarHistoricoMembro(companyId, id, req, "team", `Saiu da equipe ${nome}`); }
+  for (const id of validos) if (!atuais.includes(id)) { db.prepare("UPDATE internal_team SET teamId = ?, updatedAt = ? WHERE id = ?").run(teamId, now, id); registrarHistoricoMembro(companyId, id, req, "team", `Entrou na equipe ${nome}`); }
+}
+
+router.post("/gestao/equipes", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const name = txt(req.body?.name, 80);
+    if (!name) return res.status(400).json({ error: "Informe o nome da equipe." });
+    if (db.prepare("SELECT 1 FROM work_teams WHERE companyId = ? AND isActive = 1 AND lower(name) = ?").get(companyId, name.toLowerCase())) return res.status(409).json({ error: "Já existe uma equipe com esse nome." });
+    const now = Date.now();
+    const id = Number(db.prepare("INSERT INTO work_teams (companyId, name, description, managerId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(companyId, name, txt(req.body?.description, 500) || null, idDaEmpresa(companyId, "internal_team", req.body?.managerId), now, now).lastInsertRowid);
+    salvarMembrosDaEquipe(companyId, id, req.body?.memberIds, req);
+    res.json({ success: true, id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.patch("/gestao/equipes/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const w = db.prepare("SELECT * FROM work_teams WHERE id = ? AND companyId = ? AND isActive = 1").get(req.params.id, companyId);
+    if (!w) return res.status(404).json({ error: "Equipe não encontrada." });
+    const b = req.body || {};
+    const name = b.name !== undefined ? txt(b.name, 80) : w.name;
+    if (!name) return res.status(400).json({ error: "Informe o nome da equipe." });
+    if (db.prepare("SELECT 1 FROM work_teams WHERE companyId = ? AND isActive = 1 AND lower(name) = ? AND id != ?").get(companyId, name.toLowerCase(), w.id)) return res.status(409).json({ error: "Já existe uma equipe com esse nome." });
+    db.prepare("UPDATE work_teams SET name = ?, description = ?, managerId = ?, updatedAt = ? WHERE id = ?").run(
+      name, b.description !== undefined ? txt(b.description, 500) || null : w.description,
+      b.managerId !== undefined ? idDaEmpresa(companyId, "internal_team", b.managerId) : w.managerId, Date.now(), w.id);
+    salvarMembrosDaEquipe(companyId, w.id, b.memberIds, req);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Excluir equipe: os colaboradores ficam sem equipe; tarefas e metas continuam.
+router.delete("/gestao/equipes/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const w = db.prepare("SELECT * FROM work_teams WHERE id = ? AND companyId = ? AND isActive = 1").get(req.params.id, companyId);
+    if (!w) return res.status(404).json({ error: "Equipe não encontrada." });
+    salvarMembrosDaEquipe(companyId, w.id, [], req);
+    db.prepare("UPDATE work_teams SET isActive = 0, updatedAt = ? WHERE id = ?").run(Date.now(), w.id);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Uma tarefa para a equipe toda (mesma tarefa da Gestão de tarefas, com todos como responsáveis).
+router.post("/gestao/equipes/:id/tarefa", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const w = db.prepare("SELECT * FROM work_teams WHERE id = ? AND companyId = ? AND isActive = 1").get(req.params.id, companyId);
+    if (!w) return res.status(404).json({ error: "Equipe não encontrada." });
+    const title = txt(req.body?.title, 200);
+    if (!title) return res.status(400).json({ error: "Informe o título da tarefa." });
+    const ids = db.prepare("SELECT id FROM internal_team WHERE companyId = ? AND teamId = ? AND status = 'active'").all(companyId, w.id).map((r) => r.id);
+    if (!ids.length) return res.status(400).json({ error: "A equipe não tem colaboradores ativos." });
+    const now = Date.now();
+    const id = Number(db.prepare(`INSERT INTO gestao_tarefas (companyId, title, description, category, tipo, responsaveis, dueDate, estimatedHours, priority, status, validationType, checklist, vinculo, createdById, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, 'unica', ?, ?, ?, ?, 'pending', ?, '[]', ?, ?, ?, ?)`).run(companyId, title, txt(req.body?.description, 2000) || null, w.name,
+      JSON.stringify(ids), dataOuNull(req.body?.dueDate), Number(req.body?.estimatedHours) || null,
+      ["low", "normal", "high", "urgent"].includes(req.body?.priority) ? req.body.priority : "normal",
+      ["self", "manager", "evidence", "checklist"].includes(req.body?.validationType) ? req.body.validationType : "manager",
+      JSON.stringify({ tipo: "equipe", id: w.id }), req.user?.id || "system", now, now).lastInsertRowid);
+    res.json({ success: true, id, responsaveis: ids.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/gestao/equipes/:id/meta", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const w = db.prepare("SELECT * FROM work_teams WHERE id = ? AND companyId = ? AND isActive = 1").get(req.params.id, companyId);
+    if (!w) return res.status(404).json({ error: "Equipe não encontrada." });
+    const b = req.body || {};
+    const name = txt(b.name, 120);
+    const target = Number(b.targetValue);
+    if (!name || !b.indicatorType || !(target > 0) || !dataOuNull(b.startDate) || !dataOuNull(b.endDate)) return res.status(400).json({ error: "Nome, indicador, valor, início e fim são obrigatórios." });
+    const now = Date.now();
+    const id = Number(db.prepare(`INSERT INTO goals (companyId, name, indicatorType, targetValue, scope, teamId, startDate, endDate, recurrence, createdById, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, 'team', ?, ?, ?, ?, ?, ?, ?)`).run(companyId, name, txt(b.indicatorType, 40), target, w.id, dataOuNull(b.startDate), dataOuNull(b.endDate), txt(b.recurrence, 20) || null, req.user?.id || "system", now, now).lastInsertRowid);
+    if (configDe(companyId).automacoes.registrarMetas) sincronizarMetas(companyId);
+    res.json({ success: true, id });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -979,6 +1375,7 @@ function sincronizarMetas(companyId) {
     const params = [companyId, g.startDate, g.endDate];
     if (g.scope === "individual") { if (!g.assigneeId) continue; where += " AND sellerId = ?"; params.push(g.assigneeId); }
     else if (g.scope === "department") { if (!g.departmentId) continue; where += " AND sellerId IN (SELECT id FROM internal_team WHERE departmentId = ?)"; params.push(g.departmentId); }
+    else if (g.scope === "team" && g.teamId) { where += " AND sellerId IN (SELECT id FROM internal_team WHERE teamId = ?)"; params.push(g.teamId); }
     const r = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(totalValue), 0) AS v FROM closings WHERE ${where}`).get(...params);
     db.prepare("UPDATE goals SET currentValue = ?, updatedAt = ? WHERE id = ?").run(g.indicatorType === "sales" ? r.n : r2(r.v), Date.now(), g.id);
   }
@@ -1820,6 +2217,217 @@ router.post("/gestao/tarefa-modelos", (req, res) => {
     ).run(companyId, titulo, JSON.stringify(dados || {}), now);
     res.json({ success: true, id: Number(result.lastInsertRowid) });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ═══════════════════════════════════════════════════════════════
+// AMBIENTE DO COLABORADOR (equipe interna da empresa)
+// Separado dos profissionais externos das campanhas: o vínculo é a linha em
+// internal_team, não o papel da conta. Toda rota confere vínculo ativo e permissão.
+// ═══════════════════════════════════════════════════════════════
+
+export const equipePublico = Router();
+
+const COOKIE_SESSAO = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 7 * 24 * 60 * 60 * 1000, path: "/" };
+
+function conviteValido(token) {
+  if (!token || String(token).length < 20) return null;
+  const m = db.prepare("SELECT * FROM internal_team WHERE inviteToken = ?").get(hashToken(String(token)));
+  if (!m || m.accessStatus !== "convidado" || m.status !== "active") return null;
+  return m;
+}
+
+equipePublico.get("/equipe/convite/:token", (req, res) => {
+  const m = conviteValido(req.params.token);
+  if (!m) return res.status(404).json({ error: "Convite inválido, cancelado ou já usado." });
+  if (m.inviteExpiresAt < Date.now()) return res.status(410).json({ error: "Este convite expirou. Peça um novo à empresa." });
+  const empresa = db.prepare("SELECT nome FROM companies WHERE id = ?").get(m.companyId)?.nome || "Empresa";
+  const conta = m.email ? db.prepare("SELECT 1 FROM users WHERE lower(email) = ?").get(m.email.toLowerCase()) : null;
+  res.json({ empresa, nome: m.name, email: m.email, cargo: m.jobTitle, contaExiste: !!conta });
+});
+
+function vincular(m, userId, req) {
+  const now = Date.now();
+  db.prepare("UPDATE internal_team SET userId = ?, accessStatus = 'ativo', inviteToken = NULL, inviteAcceptedAt = ?, lastActivityAt = ?, updatedAt = ? WHERE id = ?").run(userId, now, now, now, m.id);
+  db.prepare("INSERT INTO team_member_history (companyId, memberId, action, details, performedById, performedByName, createdAt) VALUES (?, ?, 'invite_accepted', 'Convite aceito; acesso liberado', ?, ?, ?)")
+    .run(m.companyId, m.id, userId, m.name, now);
+}
+
+// Sem conta: cadastro simplificado (nome e senha). A conta criada é de membro de equipe,
+// não de profissional RYCS nem de empresa.
+equipePublico.post("/equipe/convite/:token/cadastro", (req, res) => {
+  try {
+    const m = conviteValido(req.params.token);
+    if (!m) return res.status(404).json({ error: "Convite inválido, cancelado ou já usado." });
+    if (m.inviteExpiresAt < Date.now()) return res.status(410).json({ error: "Este convite expirou. Peça um novo à empresa." });
+    if (!m.email) return res.status(400).json({ error: "O convite não tem e-mail." });
+    const email = m.email.toLowerCase();
+    if (db.prepare("SELECT 1 FROM users WHERE lower(email) = ?").get(email)) return res.status(409).json({ error: "Já existe uma conta com este e-mail. Entre com ela para aceitar." });
+    const senha = String(req.body?.senha || "");
+    const erroSenha = validarSenhaEmpresa(senha);
+    if (erroSenha) return res.status(400).json({ error: erroSenha });
+    if (req.body?.aceitouTermos !== true) return res.status(400).json({ error: "Aceite os termos de uso para continuar." });
+    const userId = uid();
+    db.transaction(() => {
+      db.prepare("INSERT INTO users (id, email, senha, role, entityId, aceitouTermos, criadoEm) VALUES (?, ?, ?, 'membro', NULL, 1, ?)").run(userId, email, bcrypt.hashSync(senha, 10), Date.now());
+      const nome = txt(req.body?.nome, 120);
+      if (nome.length >= 2 && nome !== m.name) db.prepare("UPDATE internal_team SET name = ? WHERE id = ?").run(nome, m.id);
+      vincular(m, userId, req);
+    })();
+    res.cookie("sm_token", signToken({ id: userId, role: "membro", entityId: null }), COOKIE_SESSAO);
+    res.json({ id: userId, email, role: "membro", entityId: null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Com conta: entra com ela e aceita. O e-mail da conta precisa ser o do convite.
+router.post("/equipe/convite/:token/aceitar", (req, res) => {
+  try {
+    const m = conviteValido(req.params.token);
+    if (!m) return res.status(404).json({ error: "Convite inválido, cancelado ou já usado." });
+    if (m.inviteExpiresAt < Date.now()) return res.status(410).json({ error: "Este convite expirou. Peça um novo à empresa." });
+    const u = db.prepare("SELECT id, email, role, entityId FROM users WHERE id = ?").get(req.user?.id);
+    if (!u) return res.status(401).json({ error: "Entre com sua conta para aceitar." });
+    if (u.role === "admin") return res.status(403).json({ error: "Contas da plataforma não entram em equipes de empresas." });
+    if (String(u.email).toLowerCase() !== String(m.email || "").toLowerCase()) return res.status(403).json({ error: `Este convite é para ${m.email}. Entre com essa conta.` });
+    if (u.role === "empresa" && u.entityId === m.companyId) return res.status(409).json({ error: "Esta conta já é a dona da empresa." });
+    if (db.prepare("SELECT 1 FROM internal_team WHERE userId = ? AND companyId = ? AND status = 'active' AND accessStatus = 'ativo' AND id != ?").get(u.id, m.companyId, m.id))
+      return res.status(409).json({ error: "Esta conta já faz parte da equipe dessa empresa." });
+    vincular(m, u.id, req);
+    res.json({ success: true, companyId: m.companyId });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+const vinculoAtivo = (userId, companyId) => db.prepare(
+  "SELECT * FROM internal_team WHERE userId = ? AND companyId = ? AND status = 'active' AND accessStatus = 'ativo'"
+).get(userId, companyId);
+
+router.get("/equipe/vinculos", (req, res) => {
+  const rows = db.prepare(`SELECT t.id, t.companyId, t.name, t.jobTitle, t.permissions, c.nome AS empresa FROM internal_team t JOIN companies c ON c.id = t.companyId
+    WHERE t.userId = ? AND t.status = 'active' AND t.accessStatus = 'ativo' ORDER BY c.nome`).all(req.user?.id || "");
+  res.json(rows.map((r) => ({ ...r, permissions: normalizarPermissoes(r.permissions) })));
+});
+
+// Confere o vínculo e, se pedido, a permissão do módulo.
+const noAmbiente = (modulo = null, acao = "ver") => (req, res, next) => {
+  const m = vinculoAtivo(req.user?.id || "", String(req.params.companyId || ""));
+  if (!m) return res.status(403).json({ error: "Você não tem acesso a esta empresa." });
+  if (modulo && !pode(m, modulo, acao)) return res.status(403).json({ error: "Seu acesso não inclui esta área." });
+  req.membro = m;
+  db.prepare("UPDATE internal_team SET lastActivityAt = ? WHERE id = ?").run(Date.now(), m.id);
+  next();
+};
+
+router.get("/equipe/:companyId/eu", noAmbiente(), (req, res) => {
+  const m = req.membro;
+  const empresa = db.prepare("SELECT nome FROM companies WHERE id = ?").get(m.companyId)?.nome || "";
+  const perms = normalizarPermissoes(m.permissions);
+  res.json({
+    id: m.id, name: m.name, jobTitle: m.jobTitle, empresa, companyId: m.companyId,
+    teamName: m.teamId ? db.prepare("SELECT name FROM work_teams WHERE id = ?").get(m.teamId)?.name : null,
+    departmentName: m.departmentId ? db.prepare("SELECT name FROM departments WHERE id = ?").get(m.departmentId)?.name : null,
+    permissions: perms, modulos: MODULOS_ATIVOS.filter((k) => perms[k]?.length),
+    tarefas: resumoTarefas(m.companyId, m.id),
+  });
+});
+
+router.get("/equipe/:companyId/tarefas", noAmbiente("tarefas"), (req, res) => {
+  const m = req.membro;
+  const todas = pode(m, "tarefas", "gerenciar") && req.query.todas === "1";
+  const rows = todas ? db.prepare("SELECT * FROM gestao_tarefas WHERE companyId = ? ORDER BY dueDate IS NULL, dueDate ASC LIMIT 300").all(m.companyId) : tarefasDoMembro(m.companyId, m.id);
+  const nomes = new Map(db.prepare("SELECT id, name FROM internal_team WHERE companyId = ?").all(m.companyId).map((x) => [x.id, x.name]));
+  res.json(rows.map((t) => ({
+    id: t.id, title: t.title, description: t.description, instructions: t.instructions, status: t.status, priority: t.priority, dueDate: t.dueDate,
+    estimatedHours: t.estimatedHours, validationType: t.validationType, checklist: tryParse(t.checklist, []), criterios: t.criterios,
+    returnedReason: t.returnedReason, responsaveis: tryParse(t.responsaveis, []).map((id) => nomes.get(id) || "—"),
+    minha: tryParse(t.responsaveis, []).includes(m.id),
+  })));
+});
+
+// O colaborador move a própria tarefa; aprovar exige permissão de aprovação.
+router.post("/equipe/:companyId/tarefas/:id/status", noAmbiente("tarefas"), (req, res) => {
+  const m = req.membro;
+  const t = db.prepare("SELECT * FROM gestao_tarefas WHERE id = ? AND companyId = ?").get(req.params.id, m.companyId);
+  if (!t) return res.status(404).json({ error: "Tarefa não encontrada." });
+  const minha = tryParse(t.responsaveis, []).includes(m.id);
+  const status = String(req.body?.status || "");
+  const now = Date.now();
+  if (status === "done" && t.status === "awaiting_approval") {
+    if (!pode(m, "tarefas", "aprovar")) return res.status(403).json({ error: "Você não pode aprovar tarefas." });
+  } else {
+    if (!minha && !pode(m, "tarefas", "gerenciar")) return res.status(403).json({ error: "Esta tarefa não é sua." });
+    const permitido = { pending: ["in_progress"], in_progress: t.validationType === "self" ? ["done"] : ["awaiting_approval"], awaiting_approval: [], done: [] }[t.status] || [];
+    if (!permitido.includes(status)) return res.status(409).json({ error: "Esta mudança de etapa não é permitida." });
+    if (status === "awaiting_approval" && t.validationType === "checklist" && tryParse(t.checklist, []).some((i) => !i.done)) return res.status(409).json({ error: "Conclua todos os itens do checklist." });
+  }
+  db.prepare(`UPDATE gestao_tarefas SET status = ?, completedAt = ?, updatedAt = ? WHERE id = ?`).run(status, status === "done" ? now : t.completedAt, now, t.id);
+  res.json({ success: true });
+});
+
+router.post("/equipe/:companyId/tarefas/:id/checklist", noAmbiente("tarefas"), (req, res) => {
+  const m = req.membro;
+  const t = db.prepare("SELECT * FROM gestao_tarefas WHERE id = ? AND companyId = ?").get(req.params.id, m.companyId);
+  if (!t || !tryParse(t.responsaveis, []).includes(m.id)) return res.status(404).json({ error: "Tarefa não encontrada." });
+  if (["done", "awaiting_approval"].includes(t.status)) return res.status(409).json({ error: "A tarefa já foi enviada." });
+  const lista = tryParse(t.checklist, []);
+  const i = Number(req.body?.indice);
+  if (!lista[i]) return res.status(400).json({ error: "Item inválido." });
+  lista[i] = { ...lista[i], done: !!req.body?.feito };
+  db.prepare("UPDATE gestao_tarefas SET checklist = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(lista), Date.now(), t.id);
+  res.json({ success: true });
+});
+
+router.get("/equipe/:companyId/metas", noAmbiente("metas"), (req, res) => {
+  const m = req.membro;
+  const metas = pode(m, "metas", "gerenciar") ? db.prepare("SELECT * FROM goals WHERE companyId = ? ORDER BY endDate ASC").all(m.companyId) : metasDoMembro(m.companyId, m);
+  res.json(metas.map((g) => ({ id: g.id, name: g.name, indicatorType: g.indicatorType, scope: g.scope, targetValue: g.targetValue, currentValue: g.currentValue || 0, startDate: g.startDate, endDate: g.endDate, status: g.status })));
+});
+
+router.get("/equipe/:companyId/fechamentos", noAmbiente("fechamentos"), (req, res) => {
+  const m = req.membro;
+  const todas = pode(m, "fechamentos", "gerenciar");
+  const rows = db.prepare(`SELECT c.*, s.name AS stageName FROM closings c LEFT JOIN closing_pipeline_stages s ON s.id = c.stageId WHERE c.companyId = ?
+    ${todas ? "" : "AND (c.sellerId = ? OR EXISTS (SELECT 1 FROM json_each(c.professionals) WHERE json_extract(value, '$.tipo') = 'interno' AND json_extract(value, '$.id') = ?))"}
+    ORDER BY c.closingDate DESC LIMIT 200`).all(m.companyId, ...(todas ? [] : [m.id, m.id]));
+  const verFinanceiro = pode(m, "financeiro");
+  res.json(rows.map((c) => {
+    const v = serializarVenda(c);
+    const minha = v.professionals.find((p) => p.tipo === "interno" && p.id === m.id);
+    return {
+      id: v.id, numero: v.numero, clientName: v.clientName, totalValue: v.totalValue, closingDate: v.closingDate, stageName: v.stageName,
+      validationStatus: v.validationStatus, paymentStatus: v.paymentStatus, itens: v.itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade })),
+      minhaComissao: verFinanceiro && minha ? { valor: minha.comissaoValor, status: minha.comissaoStatus } : null,
+    };
+  }));
+});
+
+router.get("/equipe/:companyId/materiais", noAmbiente("materiais"), (req, res) => {
+  const rows = db.prepare("SELECT id, categoria, nome, descricao, url, mimetype, tamanho, chave, atualizadoEm FROM materiais WHERE companyId = ? AND ativo = 1 ORDER BY criadoEm DESC").all(req.membro.companyId);
+  res.json(rows.map(({ chave, ...m }) => ({ ...m, arquivo: !!chave })));
+});
+
+router.get("/equipe/:companyId/materiais/:id/arquivo", noAmbiente("materiais"), async (req, res) => {
+  const mat = db.prepare("SELECT nome, chave, mimetype FROM materiais WHERE id = ? AND companyId = ? AND ativo = 1").get(req.params.id, req.membro.companyId);
+  if (!mat?.chave) return res.status(404).json({ error: "Arquivo não encontrado." });
+  try {
+    const buf = await lerBuffer(mat.chave, 520 * 1024 * 1024);
+    res.setHeader("Content-Type", mat.mimetype || "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(mat.nome)}`);
+    res.send(buf);
+  } catch { res.status(502).json({ error: "Não foi possível baixar o arquivo." }); }
+});
+
+// Informações financeiras do próprio colaborador (remuneração e comissões).
+router.get("/equipe/:companyId/remuneracao", noAmbiente("financeiro"), (req, res) => {
+  const m = req.membro;
+  const vendas = db.prepare(`SELECT numero, clientName, closingDate, validationStatus, professionals FROM closings WHERE companyId = ? AND validationStatus != 'cancelled'
+    AND EXISTS (SELECT 1 FROM json_each(professionals) WHERE json_extract(value, '$.tipo') = 'interno' AND json_extract(value, '$.id') = ?) ORDER BY closingDate DESC LIMIT 100`).all(m.companyId, m.id);
+  res.json({
+    modelo: m.compensationModel, salario: COM_FIXO.includes(m.compensationModel) ? m.baseSalary : null,
+    comissaoPercentual: COM_COMISSAO.includes(m.compensationModel) ? m.commissionPercent : null,
+    valorPorTarefa: m.compensationModel === "tarefa" ? m.taskRate : null,
+    bonificacao: m.compensationModel === "fixo_bonificacao" ? m.bonusValue : null, regras: m.bonusRules,
+    variavelMes: variavelDoMes(m.companyId, m),
+    comissoes: vendas.map((c) => { const p = tryParse(c.professionals, []).find((x) => x.tipo === "interno" && x.id === m.id); return { numero: c.numero, clientName: c.clientName, closingDate: c.closingDate, aprovada: c.validationStatus === "confirmed", valor: p?.comissaoValor || 0, status: p?.comissaoStatus }; }),
+  });
 });
 
 export default router;

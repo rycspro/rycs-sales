@@ -177,10 +177,9 @@ function PriBadge({ priority }) {
   return <span style={s.badge(pr.color)}><Flag size={10} />{pr.label}</span>;
 }
 
-// Custo/hora a partir da remuneração cadastrada em Meu time (≈4,33 semanas/mês).
+// Custo/hora calculado pelo Meu time (remuneração, encargos, benefícios e carga horária).
 function custoHora(m) {
-  if (!m?.baseSalary || !["fixo", "fixo_comissao", "personalizado"].includes(m.compensationModel)) return 0;
-  return m.baseSalary / ((m.weeklyHours || 44) * 4.33);
+  return m?.custo?.hora || 0;
 }
 
 function custoEstimado(task, members) {

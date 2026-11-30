@@ -226,7 +226,7 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
         <Integracoes aviso={aviso} campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
           onAbrirCanal={(canal) => setAba?.(`leads-${canal}`)} />
       )}
-      {aba === "meu-time" && <MeuTime aviso={aviso} />}
+      {aba === "meu-time" && <MeuTime aviso={aviso} onIr={(destino) => setAba?.(destino)} />}
       {aba === "metas-desempenho" && <MetasDesempenho aviso={aviso} />}
       {(aba === "fechamentos" || aba === "gerador-pedidos") && (
         <Fechamentos aviso={aviso}

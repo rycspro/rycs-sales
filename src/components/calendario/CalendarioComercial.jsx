@@ -78,7 +78,7 @@ function getWeekDays(date) {
 
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 7);
 
-export default function CalendarioComercial() {
+export default function CalendarioComercial({ companyId = null } = {}) {
   const [events, setEvents] = useState([]);
   const [stats, setStats] = useState({ scheduled: 0, confirmed: 0, completed: 0, noShow: 0 });
   const [loading, setLoading] = useState(true);
@@ -194,7 +194,7 @@ export default function CalendarioComercial() {
         </>
       )}
 
-      {showCreate && <CreateDrawer onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); loadEvents(); }} />}
+      {showCreate && <CreateDrawer companyId={companyId} onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); loadEvents(); }} />}
       {selectedEvent && <DetailDrawer event={selectedEvent} onClose={() => setSelectedEvent(null)} onUpdated={() => { setSelectedEvent(null); loadEvents(); }} />}
     </div>
   );
@@ -310,7 +310,7 @@ function DayView({ currentDate, eventsForDay, onSelect }) {
   );
 }
 
-function CreateDrawer({ onClose, onCreated }) {
+function CreateDrawer({ companyId, onClose, onCreated }) {
   const [form, setForm] = useState({
     title: "", meetingType: "custom", platform: "google_meet",
     date: new Date().toISOString().slice(0, 10), startTime: "09:00", duration: 30,
@@ -332,7 +332,7 @@ function CreateDrawer({ onClose, onCreated }) {
     const r = await api("/calendario", {
       title: form.title, description: form.description, meetingType: form.meetingType,
       platform: form.platform, startAt: start, endAt: end,
-      enableAiAnalysis: form.enableAiAnalysis, participants,
+      enableAiAnalysis: form.enableAiAnalysis, participants, ...(companyId ? { companyId } : {}),
     });
     setSaving(false);
     if (!r || r.error) return setError(r?.error || "Erro ao criar reunião.");
