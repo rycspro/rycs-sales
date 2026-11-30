@@ -774,6 +774,14 @@ ul, ol { list-style: none; }
 @media (min-width: 640px) { .offer-title { font-size: 2.5rem; } }
 .offer-list { max-width: 28rem; margin: 2rem auto 0; display: grid; gap: .5rem; text-align: left; font-size: .875rem; }
 .offer-list-item { display: flex; align-items: center; gap: .75rem; }
+.offer-tools { max-width: 28rem; margin: 1.5rem auto 0; text-align: left; border: 1px solid var(--border); border-radius: 1rem; background: oklch(1 0 0 / 3%); padding: 1rem 1.1rem; }
+.offer-tools-h { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--brand-glow); margin-bottom: .6rem; }
+.offer-tools-h span { font-size: .7rem; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--muted-fg); }
+.offer-tools-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .15rem; font-size: .85rem; }
+.offer-tools-list li { display: grid; grid-template-columns: 1.6rem 1fr auto; align-items: baseline; gap: .5rem; padding: .3rem 0; border-bottom: 1px dashed oklch(0.85 0.05 250 / 10%); }
+.offer-tools-list li:last-child { border-bottom: 0; }
+.offer-tools-list .n { font-size: .7rem; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.offer-tools-list s { color: var(--muted-fg); text-decoration-color: var(--destructive); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .offer-price { margin-top: 2.5rem; }
 .offer-from { color: var(--muted-fg); }
 .offer-price-row { display: flex; align-items: flex-start; justify-content: center; gap: .25rem; font-weight: 600; letter-spacing: -.04em; margin-top: .25rem; }
@@ -1310,13 +1318,32 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
       <span class="offer-badge">Black Friday estendida · até 07/12</span>
       <h2 class="offer-title">15 Ferramentas. <br><span class="font-serif" style="color:var(--brand-glow)">Um único acesso.</span></h2>
       <ul class="offer-list">
-        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>15 Ferramentas prontas (RAG + <s style="text-decoration-color:var(--destructive);opacity:.7">GPT-4o + Claude</s>)</li>
+        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>15 Ferramentas prontas com RAG</li>
         <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg><span style="border:1px solid var(--border);border-radius:.375rem;padding:.1rem .5rem;font-size:.8rem;background:oklch(1 0 0 / 5%)">Aplicação Rapida em 1h tudo funcionando</span></li>
         <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>+170 vendedores globais SDR + Closers</li>
         <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Venda em dólar, euro e libra</li>
         <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Engenharia reversa de vendas com IA</li>
-        <li class="offer-list-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.78 0.17 155)" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Powered by HiggsFields</li>
       </ul>
+      <div class="offer-tools">
+        <p class="offer-tools-h">As 15 ferramentas incluídas <span>valor avulso no mercado</span></p>
+        <ol class="offer-tools-list">
+          <li><span class="n">01</span><span>Global Sales Marketplace</span><s>$299/mês</s></li>
+          <li><span class="n">02</span><span>Sales Campaign Builder</span><s>$79/mês</s></li>
+          <li><span class="n">03</span><span>Performance Sales</span><s>$39/mês</s></li>
+          <li><span class="n">04</span><span>Lead Finder</span><s>$97/vez</s></li>
+          <li><span class="n">05</span><span>Sales Dialer</span><s>$49/mês</s></li>
+          <li><span class="n">06</span><span>Conversation Hub</span><s>$59/mês</s></li>
+          <li><span class="n">07</span><span>Smart CRM</span><s>$59/mês</s></li>
+          <li><span class="n">08</span><span>Sales Intelligence</span><s>$119/mês</s></li>
+          <li><span class="n">09</span><span>Business Automation</span><s>$89/mês</s></li>
+          <li><span class="n">10</span><span>Team Manager</span><s>$29/mês</s></li>
+          <li><span class="n">11</span><span>Performance Tracker</span><s>$47/mês</s></li>
+          <li><span class="n">12</span><span>Business Academy</span><s>$39/mês</s></li>
+          <li><span class="n">13</span><span>Business Calendar</span><s>$19/mês</s></li>
+          <li><span class="n">14</span><span>Smart Booking</span><s>$19/mês</s></li>
+          <li><span class="n">15</span><span>Sales Verification</span><s>$29/mês</s></li>
+        </ol>
+      </div>
       <div class="offer-price">
         <p class="offer-from">De <s style="text-decoration-color:var(--destructive);text-decoration-thickness:2px">R$ 197,90</s> por</p>
         <div class="offer-price-row">
