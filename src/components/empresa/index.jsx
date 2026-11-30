@@ -25,6 +25,7 @@ const SuporteEmpresa = lazy(() => import("./SuporteEmpresa.jsx"));
 const LeadsEmpresa = lazy(() => import("./LeadsEmpresa.jsx"));
 const Integracoes = lazy(() => import("./integracoes/Integracoes.jsx"));
 const CaixaCanal = lazy(() => import("./leads/CaixaCanal.jsx"));
+const RedesSociais = lazy(() => import("./redesSociais/RedesSociais.jsx"));
 const Pedidos = lazy(() => import("./Pedidos.jsx"));
 const LojaLeads = lazy(() => import("./LojaLeads.jsx"));
 const MateriaisEmpresa = lazy(() => import("./MateriaisEmpresa.jsx"));
@@ -197,8 +198,14 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
       {aba === "info-empresa" && <MateriaisEmpresa emp={emp} db={db} aviso={aviso} secao="informacoes" />}
       {aba === "biblioteca" && <MateriaisEmpresa emp={emp} db={db} aviso={aviso} secao="biblioteca" />}
       {aba === "academy-empresa" && <AcademyEmpresa emp={emp} db={db} aviso={aviso} onIrParaMateriais={() => setAba?.("biblioteca")} />}
-      {(aba === "leads-whatsapp" || aba === "leads-instagram") && (
-        <CaixaCanal key={aba} canal={aba === "leads-instagram" ? "instagram" : "whatsapp"} aviso={aviso}
+      {aba === "leads-whatsapp" && (
+        <CaixaCanal key="leads-whatsapp" canal="whatsapp" aviso={aviso}
+          time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
+          campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
+          onGerarPedido={abrirPedido} onAbrirPipeline={() => setAba?.("integracoes")} />
+      )}
+      {aba === "leads-instagram" && (
+        <RedesSociais aviso={aviso}
           time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
           campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
           onGerarPedido={abrirPedido} onAbrirPipeline={() => setAba?.("integracoes")} />

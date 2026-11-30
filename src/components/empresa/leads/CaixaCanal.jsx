@@ -36,14 +36,14 @@ function Avatar({ nome, tam = 42 }) {
   return <span aria-hidden="true" style={{ width: tam, height: tam, borderRadius: "50%", background: "var(--brand-100)", color: "var(--brand)", display: "grid", placeItems: "center", fontWeight: 600, fontSize: tam * 0.36, flexShrink: 0 }}>{iniciais(nome)}</span>;
 }
 
-export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [], campanhas = [], onGerarPedido, onAbrirPipeline }) {
+export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [], campanhas = [], onGerarPedido, onAbrirPipeline, tipoInicial = "" }) {
   const id = useId();
   const largura = useLargura();
   const largo = largura >= 900;
   const [info, setInfo] = useState(null);
   const [contas, setContas] = useState(false);
   const [novaConta, setNovaConta] = useState(false);
-  const [tipo, setTipo] = useState("");
+  const [tipo, setTipo] = useState(tipoInicial);
   const [busca, setBusca] = useState("");
   const [lista, setLista] = useState(null);
   const [aberta, setAberta] = useState("");
