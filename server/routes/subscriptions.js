@@ -1360,8 +1360,10 @@ export function marcarInadimplencia(asaasSubscriptionId, motivo = "") {
   console.warn(`[assinatura] inadimplente: empresa ${sub.companyId} — ${motivo}`);
 }
 
-export function ativarAssinatura(asaasSubscriptionId) {
-  const sub = db.prepare("SELECT * FROM subscriptions WHERE asaasId = ?").get(asaasSubscriptionId);
+export function ativarAssinatura(asaasSubscriptionId, { gateway = "asaas" } = {}) {
+  const sub = gateway === "mundpay"
+    ? db.prepare("SELECT * FROM subscriptions WHERE id = ? AND gateway = 'mundpay'").get(asaasSubscriptionId)
+    : db.prepare("SELECT * FROM subscriptions WHERE asaasId = ?").get(asaasSubscriptionId);
   if (!sub || sub.status === "ativa" || sub.status === "cancelada") return;
 
   db.transaction(() => {
@@ -1383,7 +1385,7 @@ export function ativarAssinatura(asaasSubscriptionId) {
     qualificarIndicacao(user.id, sub.plano);
     const empresa = db.prepare("SELECT nome FROM companies WHERE id = ?").get(sub.companyId);
     const valor = Number(sub.valor) || valorCobradoNoCiclo(sub.plano, sub.ciclo);
-    try { emailComprovantePagamento({ nome: empresa?.nome, email: user.email, tipo: "plano", valor, nomePlano: planoDe(sub.plano).nome }); }
+    try { if (!sub.moeda || sub.moeda === "BRL") emailComprovantePagamento({ nome: empresa?.nome, email: user.email, tipo: "plano", valor, nomePlano: planoDe(sub.plano).nome }); }
     catch (e) { console.warn("[assinatura] comprovante e-mail:", e.message); }
   }
 }

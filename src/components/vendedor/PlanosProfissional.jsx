@@ -1,3 +1,4 @@
+import MundpayCheckout from "../MundpayCheckout.jsx";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
@@ -308,6 +309,7 @@ export default function PlanosProfissional({ aviso }) {
               </label>
             )}
 
+            <MundpayCheckout kind="profissional" product={selecionado.chave} cycle={selecionado.ciclo} aviso={aviso} />
             <div className="vx-eyebrow" style={{ marginBottom: 10 }}>Forma de pagamento</div>
             <div className="vx-mut" style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 4 }}>
               <QrCode size={15} style={{ verticalAlign: "middle", marginRight: 6 }} />
