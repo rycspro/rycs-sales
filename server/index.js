@@ -384,10 +384,11 @@ if (isProd) {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.sendFile(join(__dirname, "../dist/low/index.html"));
   };
-  // /agencias → LP das 15 ferramentas (antes /low2 e /agency).
-  const sendAgencias = (res) => {
+  // /agencias → LP das 15 ferramentas em português (antes /low2).
+  // /agency   → mesma LP em inglês.
+  const sendStatic = (file) => (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.sendFile(join(__dirname, "../dist/agencias/index.html"));
+    res.sendFile(join(__dirname, "../dist/" + file));
   };
   // Endereços antigos redirecionam mantendo a query (UTMs dos anúncios).
   const redirectAgencias = (req, res) => {
@@ -396,9 +397,9 @@ if (isProd) {
   };
   app.get("/low", (req, res) => sendLP(res));
   app.get("/low/", (req, res) => sendLP(res));
-  app.get("/agencias", (req, res) => sendAgencias(res));
-  app.get("/agencias/", (req, res) => sendAgencias(res));
-  app.get(["/low2", "/low2/", "/agency", "/agency/"], redirectAgencias);
+  app.get(["/agencias", "/agencias/"], sendStatic("agencias/index.html"));
+  app.get(["/agency", "/agency/"], sendStatic("agency/index.html"));
+  app.get(["/low2", "/low2/"], redirectAgencias);
   // Assets com hash no nome → cache longo (1 ano). HTML sempre sem cache.
   app.use("/assets", express.static(join(__dirname, "../dist/assets"), { maxAge: "1y", immutable: true }));
   app.use(express.static(join(__dirname, "../dist"), {
