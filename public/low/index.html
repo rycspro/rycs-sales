@@ -445,9 +445,9 @@ ul, ol { list-style: none; }
   margin-inline: -5%;
   rotate: -2deg;
   overflow: hidden;
-  background: linear-gradient(90deg, var(--brand), var(--brand-glow), var(--brand));
+  background: linear-gradient(90deg, #c0392b, #e74c3c, #c0392b);
   padding: 1rem 0;
-  box-shadow: 0 0 60px -20px var(--brand);
+  box-shadow: 0 0 60px -20px #e74c3c;
 }
 .ticker-band-2 {
   margin-inline: -5%;
@@ -1153,11 +1153,11 @@ function checkSVG(color) {
   const sTrack = document.getElementById('ticker-solutions');
   const bTrack = document.getElementById('ticker-benefits');
   const sparkSVG = `<svg class="sparkle-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287z"/></svg>`;
-  // doubled for seamless loop
-  [...SOLUTIONS,...SOLUTIONS].forEach(s => {
+  const NATAL = ['🎄 Desconto de Natal','87% OFF','Oferta por tempo limitado','🎁 Acesso imediato','Aplique ainda hoje','🎅 Natal de 7 Dígitos','Desconto de Natal','87% OFF','Oferta por tempo limitado','🎁 Acesso imediato','Aplique ainda hoje','🎅 Natal de 7 Dígitos'];
+  NATAL.forEach(t => {
     const el = document.createElement('span');
     el.className = 'ticker-item';
-    el.innerHTML = `${s.name}${sparkSVG}`;
+    el.innerHTML = `${t}${sparkSVG}`;
     sTrack.appendChild(el);
   });
   const benefitItems = [...BENEFITS,...BENEFITS,...BENEFITS];
