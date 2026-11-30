@@ -2,7 +2,7 @@ import {
   Video, Send, ClipboardList, Users, Banknote,
   CheckCircle2, Clock, AlertTriangle, XCircle, Sparkles,
   Building2, Wallet, User as UserIcon, SlidersHorizontal,
-  BarChart3, ShieldCheck, MessageSquare, UserCheck, GraduationCap, Sparkles as SparklesIcon, Gift, Megaphone, ContactRound, CreditCard, UserRoundSearch, RotateCcw, Mail, Link2, Target, Home, Settings, Ticket, Headphones, FolderOpen, Menu, Trophy, Route, Crown, Handshake, BriefcaseBusiness, Store, Smartphone, CalendarDays, Landmark, Phone, CircleDollarSign, ShoppingBag, Briefcase, Wrench, TrendingUp } from "lucide-react";
+  BarChart3, ShieldCheck, MessageSquare, UserCheck, GraduationCap, Sparkles as SparklesIcon, Gift, Megaphone, ContactRound, CreditCard, UserRoundSearch, RotateCcw, Mail, Link2, Target, Home, Settings, Ticket, Headphones, FolderOpen, Menu, Trophy, Route, Crown, Handshake, BriefcaseBusiness, Store, Smartphone, CalendarDays, Landmark, Phone, CircleDollarSign, ShoppingBag, Briefcase, Wrench, TrendingUp, ClipboardCheck } from "lucide-react";
 
 // Re-export shared constants (used by both frontend and backend)
 export { CAMPOS, ORDEM_ACOES, TAXA } from "../../shared/acoes.js";
@@ -133,6 +133,7 @@ export const NAV = {
     { key: "colaboradores", label: "Colaboradores", Icon: BriefcaseBusiness },
     { key: "triagem", label: "Triagem", Icon: ShieldCheck },
     { key: "onboarding", label: "Links de onboarding", Icon: Link2 },
+    { key: "roteiro-cs", label: "Roteiro de onboarding", Icon: ClipboardCheck },
     { section: "Financeiro" },
     { key: "liberar", label: "Liberar", Icon: Banknote },
     { key: "planos", label: "Planos", Icon: Crown },
