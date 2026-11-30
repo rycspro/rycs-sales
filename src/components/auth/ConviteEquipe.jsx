@@ -14,6 +14,7 @@ export default function ConviteEquipe({ token, onLogin }) {
   const [convite, setConvite] = useState(null);
   const [erroConvite, setErroConvite] = useState("");
   const [senha, setSenha] = useState("");
+  const [email, setEmail] = useState("");
   const [aceitouTermos, setAceitouTermos] = useState(false);
   const [verTermos, setVerTermos] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -29,10 +30,11 @@ export default function ConviteEquipe({ token, onLogin }) {
   const aceitar = async (e) => {
     e.preventDefault();
     setErro("");
+    if (convite.pedeEmail && !email.trim()) return setErro("Informe seu e-mail.");
     if (senha.length < 8) return setErro("A senha precisa ter pelo menos 8 caracteres.");
     if (!aceitouTermos) return setErro("Aceite os termos de uso para continuar.");
     setEnviando(true);
-    const r = await api(`/auth/convite-equipe/${encodeURIComponent(token)}`, { senha, aceitouTermos });
+    const r = await api(`/auth/convite-equipe/${encodeURIComponent(token)}`, { senha, aceitouTermos, ...(convite.pedeEmail ? { email } : {}) });
     if (r?.id) return onLogin(r);
     setEnviando(false);
     setErro(r?.error || "Não foi possível aceitar o convite. Tente de novo.");
@@ -61,7 +63,10 @@ export default function ConviteEquipe({ token, onLogin }) {
       <form onSubmit={aceitar} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div>
           <label className="vx-label" htmlFor={`${id}-email`}>E-mail</label>
-          <input id={`${id}-email`} className="vx-input" type="email" value={convite.email} readOnly style={{ minHeight: 44 }} />
+          {convite.pedeEmail
+            ? <input id={`${id}-email`} className="vx-input" type="email" autoComplete="email" required value={email}
+                onChange={(e) => setEmail(e.target.value)} style={{ minHeight: 44 }} />
+            : <input id={`${id}-email`} className="vx-input" type="email" value={convite.email} readOnly style={{ minHeight: 44 }} />}
         </div>
         <div>
           <label className="vx-label" htmlFor={`${id}-senha`}>Crie uma senha</label>
