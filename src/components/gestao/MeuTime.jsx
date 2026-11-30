@@ -253,6 +253,21 @@ export default function MeuTime() {
             <UserPlus size={18} /> Adicionar primeiro colaborador
           </button>
         </div>
+        {drawerOpen && (
+          <DrawerForm
+            form={form} setForm={setForm} saving={saving}
+            editingId={editingId} departments={departments} members={members}
+            onSave={save} onClose={() => setDrawerOpen(false)}
+            onAddDept={async (name) => {
+              const r = await api("/gestao/departments", { name });
+              if (r && !r.error) {
+                const deptsRes = await api("/gestao/departments");
+                if (Array.isArray(deptsRes)) setDepartments(deptsRes);
+                else if (deptsRes?.departments) setDepartments(deptsRes.departments);
+              }
+            }}
+          />
+        )}
       </div>
     );
   }
