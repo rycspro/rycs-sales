@@ -482,25 +482,41 @@ ul, ol { list-style: none; }
 @media (min-width: 640px) { .problems { padding: 5rem 1rem; } }
 .problems-grid { margin-top: 4rem; display: grid; gap: 1.25rem; }
 @media (min-width: 1024px) { .problems-grid { grid-template-columns: 1fr 1fr; } }
+
+@keyframes border-spin { to { transform: rotate(360deg); } }
+
 .problem-card {
   position: relative;
   border-radius: 1.5rem;
-  border: 1px solid oklch(0 0 0 / 10%);
+  background: oklch(0.22 0.04 258 / 50%);
+  padding: 1.5px;
+  overflow: hidden;
+  transition: box-shadow .25s;
+}
+.problem-card:hover { box-shadow: 0 4px 32px oklch(0.62 0.21 258 / 18%); }
+
+.problem-light {
+  pointer-events: none;
+  position: absolute;
+  top: 50%; left: 50%;
+  margin-top: -100%; margin-left: -100%;
+  width: 200%;
+  aspect-ratio: 1;
+  background: conic-gradient(from 0deg, transparent 0 58%, #74b3ff 76%, #3b7cf4 84%, transparent 96%);
+  animation: border-spin 4.5s linear infinite;
+  animation-play-state: paused;
+}
+.problem-card.in .problem-light { animation-play-state: running; }
+@media (prefers-reduced-motion: reduce) { .problem-light { animation: none !important; } }
+
+.problem-inner {
+  position: relative;
   background: #ffffff;
   color: oklch(0.15 0.018 264);
-  transition: border-color .25s, box-shadow .25s;
+  border-radius: calc(1.5rem - 1.5px);
   overflow: hidden;
 }
-.problem-card:hover { border-color: oklch(0.62 0.21 258 / 35%); box-shadow: 0 4px 24px oklch(0.62 0.21 258 / 12%); }
-.problem-card-glow {
-  position: absolute;
-  top: -6rem; right: -6rem;
-  width: 12rem; height: 12rem;
-  border-radius: 9999px;
-  background: oklch(0.62 0.21 258 / 8%);
-  filter: blur(3rem);
-  pointer-events: none;
-}
+
 .problem-header {
   display: flex;
   align-items: center;
@@ -1224,19 +1240,21 @@ function checkSVG(color) {
         <span class="problem-cell">${checkSVG('oklch(0.78 0.17 155)')}<span>${s}</span></span>
       </li>`).join('');
     el.innerHTML = `
-      <div class="problem-card-glow"></div>
-      <header class="problem-header">
-        <span class="problem-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${block.svg}</svg></span>
-        <h3 class="problem-title">${block.title}</h3>
-        ${chevronSVG}
-      </header>
-      <div class="problem-body">
-        <div class="problem-body-inner">
-          <div class="problem-cols">
-            <span style="color:var(--destructive)">Problema</span>
-            <span style="color:var(--success)">Solução</span>
+      <span class="problem-light" aria-hidden="true"></span>
+      <div class="problem-inner">
+        <header class="problem-header">
+          <span class="problem-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${block.svg}</svg></span>
+          <h3 class="problem-title">${block.title}</h3>
+          ${chevronSVG}
+        </header>
+        <div class="problem-body">
+          <div class="problem-body-inner">
+            <div class="problem-cols">
+              <span style="color:var(--destructive)">Problema</span>
+              <span style="color:var(--success)">Solução</span>
+            </div>
+            <ul>${rows}</ul>
           </div>
-          <ul>${rows}</ul>
         </div>
       </div>`;
     el.querySelector('.problem-header').addEventListener('click', () => {
