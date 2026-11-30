@@ -219,6 +219,8 @@ app.use("/api/auth/reset-password", authLimiter);
 app.use("/api/auth/change-password", authLimiter);
 app.use("/api/onboarding/convites", authLimiter);
 app.use("/api/parceiros/inscricao", authLimiter);
+// Botão de compra das landing pages avulsas: cada clique cria uma sessão na Stripe.
+app.use("/api/lp/checkout", rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false }));
 app.use("/api", apiLimiter);
 app.use("/api/webhooks/meta", rateLimit({ windowMs: 60 * 1000, max: 3000, standardHeaders: true, legacyHeaders: false }));
 app.use("/api/webhooks/evolution", rateLimit({ windowMs: 60 * 1000, max: 1000, standardHeaders: true, legacyHeaders: false }));

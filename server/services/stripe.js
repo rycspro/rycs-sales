@@ -30,6 +30,8 @@ import { registrarMovimento } from "./financeiro.js";
 import { qualificarIndicacao } from "./indicacoes.js";
 import { aoPagarPlano } from "./grupoSuporte.js";
 import { concluir as concluirEtapaOnboarding } from "./onboarding.js";
+import { OFERTAS_LP } from "../../shared/ofertasLP.js";
+import { registrarCompraLPMeta } from "./metaConversoes.js";
 
 const API = "https://api.stripe.com/v1";
 
@@ -43,6 +45,24 @@ adicionarColuna("subscriptions", "stripeSessionId", "TEXT");
 adicionarColuna("subscriptions", "stripeSubscriptionId", "TEXT");
 adicionarColuna("companies", "stripeCustomerId", "TEXT");
 db.exec("CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe ON subscriptions(stripeSubscriptionId)");
+// Compras das landing pages avulsas (ex.: /agency). metaDados guarda só o que
+// a Meta precisa para casar a compra com o anúncio (id do visitante, IP,
+// navegador, fbp/fbc), e só de quem aceitou cookies; é apagado após 30 dias.
+db.exec(`CREATE TABLE IF NOT EXISTS lp_checkouts (
+  sessionId TEXT PRIMARY KEY,
+  oferta TEXT NOT NULL,
+  valor REAL NOT NULL,
+  moeda TEXT NOT NULL,
+  eventId TEXT,
+  visitanteId TEXT,
+  metaDados TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'aberto',
+  email TEXT,
+  nome TEXT,
+  pais TEXT,
+  criadoEm INTEGER NOT NULL,
+  pagoEm INTEGER
+)`);
 
 let fetchImpl = (...a) => fetch(...a);
 export function usarFetch(f) { fetchImpl = f; }
@@ -260,6 +280,71 @@ export async function criarCheckoutDeposito({ empresa, email, depositId, valor, 
   return { url: sessao.url || null, sessionId: sessao.id, valor: bruto, moeda: cur };
 }
 
+// Landing page avulsa (ex.: /agency): pagamento único, sem conta na RYCS. O
+// Checkout coleta o e-mail; a compra só vale quando o webhook confirma.
+const URL_BASE = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "");
+
+export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaDados = "" }) {
+  const o = OFERTAS_LP[oferta];
+  if (!o) throw new ErroStripe("Oferta inválida.", { status: 400 });
+  const metadados = { type: "lp", oferta, eventId, visitanteId };
+  const pagina = `${URL_BASE()}${o.pagina}`;
+  const sessao = await stripe("/checkout/sessions", {
+    method: "POST",
+    idempotencia: `lp-${oferta}-${eventId}`,
+    body: {
+      mode: "payment",
+      locale: o.idioma || "auto",
+      customer_creation: "always",
+      client_reference_id: eventId,
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: o.moeda.toLowerCase(),
+          unit_amount: paraMenorUnidade(o.valor, o.moeda),
+          product_data: { name: o.nome },
+        },
+      }],
+      payment_intent_data: { description: o.nome, metadata: metadados },
+      metadata: metadados,
+      success_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${pagina}?checkout=cancel#offer`,
+    },
+  });
+  const t = agora();
+  db.prepare(`INSERT OR IGNORE INTO lp_checkouts (sessionId, oferta, valor, moeda, eventId, visitanteId, metaDados, criadoEm)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(sessao.id, oferta, o.valor, o.moeda, eventId, visitanteId, metaDados, t);
+  db.prepare("UPDATE lp_checkouts SET metaDados = '' WHERE metaDados != '' AND criadoEm < ?").run(t - 30 * 24 * 60 * 60 * 1000);
+  return { url: sessao.url || null, sessionId: sessao.id, valor: o.valor, moeda: o.moeda };
+}
+
+function concluirCompraLP(s) {
+  const oferta = s.metadata?.oferta;
+  const o = OFERTAS_LP[oferta];
+  if (!o) return console.warn("[lp] checkout de oferta desconhecida:", s.id);
+  let linha = db.prepare("SELECT * FROM lp_checkouts WHERE sessionId = ?").get(s.id);
+  if (!linha) {
+    db.prepare(`INSERT INTO lp_checkouts (sessionId, oferta, valor, moeda, eventId, visitanteId, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(s.id, oferta, o.valor, o.moeda, s.metadata?.eventId || "", s.metadata?.visitanteId || "", agora());
+    linha = db.prepare("SELECT * FROM lp_checkouts WHERE sessionId = ?").get(s.id);
+  }
+  if (s.payment_status !== "paid") {
+    db.prepare("UPDATE lp_checkouts SET status = ? WHERE sessionId = ?").run(String(s.payment_status || "pendente"), s.id);
+    return;
+  }
+  const cd = s.customer_details || {};
+  const moeda = String(s.currency || o.moeda).toUpperCase();
+  const valor = Number(s.amount_total) > 0 ? Number(s.amount_total) / 100 : o.valor;
+  db.prepare("UPDATE lp_checkouts SET status = 'pago', email = ?, nome = ?, pais = ?, valor = ?, moeda = ?, pagoEm = ? WHERE sessionId = ?")
+    .run(cd.email || null, cd.name || null, cd.address?.country || null, valor, moeda, agora(), s.id);
+  console.log(`[lp] compra confirmada: ${oferta} ${valor} ${moeda} (${s.id})`);
+  registrarCompraLPMeta({
+    sessionId: s.id, eventId: linha.eventId, metaDados: linha.metaDados, oferta, valor, moeda,
+    email: cd.email, nome: cd.name, telefone: cd.phone, pais: cd.address?.country, cidade: cd.address?.city,
+    url: `${URL_BASE()}${o.pagina}`,
+  });
+}
+
 // Crédito do depósito pago pelo Stripe. Idempotente de fato pelo dedupe de
 // eventos (gateway_events) em processarEvento; o saldo entra na moeda da empresa.
 function creditarDepositoStripe(session) {
@@ -386,6 +471,8 @@ async function tratarEvento(evento) {
   const o = evento?.data?.object || {};
   switch (evento.type) {
     case "checkout.session.completed": {
+      // Compra de landing page avulsa (pagamento único, sem conta).
+      if (o.mode === "payment" && o.metadata?.type === "lp") return concluirCompraLP(o);
       // Depósito de caixa (cobrança one-time), não assinatura.
       if (o.mode === "payment" && o.metadata?.type === "deposit") return creditarDepositoStripe(o);
       if (o.mode !== "subscription") return;

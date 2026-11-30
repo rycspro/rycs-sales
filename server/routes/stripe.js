@@ -6,8 +6,10 @@ import { trialDoOnboarding } from "../services/onboarding.js";
 import { asaas, asaasAtivo } from "../services/asaas.js";
 import {
   stripeAtivo, modoStripe, chavePublicaStripe, assinaturaValida, processarEvento, criarCheckoutAssinatura,
-  encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe,
+  encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe, criarCheckoutLP,
 } from "../services/stripe.js";
+import { OFERTAS_LP } from "../../shared/ofertasLP.js";
+import { sinaisCheckoutLP, registrarInicioCheckoutLPMeta } from "../services/metaConversoes.js";
 import { validarVoucher, calcularVoucher } from "../services/vouchers.js";
 
 // Mesmo prazo de teste do checkout em reais (server/routes/subscriptions.js).
@@ -25,6 +27,30 @@ stripePublico.post("/webhooks/stripe", async (req, res) => {
   } catch (e) {
     console.error("[stripe] webhook:", req.body?.type, e.message);
     res.status(500).json({ error: "Falha ao processar; o Stripe tenta de novo." });
+  }
+});
+
+// --- Sem login: botão de compra das landing pages avulsas (ex.: /agency) ---
+// Cria a Checkout Session de pagamento único e devolve a URL da Stripe. A
+// compra só vale pelo webhook (checkout.session.completed).
+const ID_LP = /^[A-Za-z0-9_-]{8,64}$/;
+stripePublico.post("/lp/checkout", async (req, res) => {
+  const corpo = req.body || {};
+  const oferta = String(corpo.oferta || "");
+  const o = OFERTAS_LP[oferta];
+  if (!o) return res.status(400).json({ error: "Invalid offer." });
+  const eventId = ID_LP.test(String(corpo.eventId || "")) ? String(corpo.eventId) : uid();
+  const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
+  const metaDados = sinaisCheckoutLP(req, corpo);
+  try {
+    const r = await criarCheckoutLP({ oferta, eventId, visitanteId, metaDados });
+    if (!r.url) throw new ErroStripe("Checkout sem URL", { status: 502 });
+    registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}` });
+    res.json({ url: r.url });
+  } catch (e) {
+    console.error("[lp] checkout:", oferta, e?.message);
+    const status = e instanceof ErroStripe && e.status === 503 ? 503 : 502;
+    res.status(status).json({ error: "Checkout is temporarily unavailable. Please try again in a moment." });
   }
 });
 

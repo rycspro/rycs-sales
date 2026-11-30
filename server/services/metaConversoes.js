@@ -210,6 +210,55 @@ export function registrarAgendamentoMeta(req, reunioId, contato = {}) {
   }
 }
 
+// Landing pages avulsas pagas pela Stripe (ex.: /agency). No clique em
+// comprar: InitiateCheckout; com o pagamento confirmado pelo webhook:
+// Purchase, com e-mail, nome, telefone e país que a Stripe coletou. Os dois
+// usam o event_id do pixel, então a Meta junta navegador e servidor.
+//
+// sinaisCheckoutLP guarda, no clique, o que só o navegador tem (IP, user
+// agent, fbp/fbc, id do visitante). Sem aceite de cookies volta vazio e
+// nenhum evento sai pelo servidor.
+export function sinaisCheckoutLP(req, corpo = {}) {
+  try {
+    const meta = metaDoCorpo(corpo);
+    if (!consentiu(req, meta)) return "";
+    const visitanteId = ID_VISITANTE.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
+    return JSON.stringify({ visitanteId, sinais: sinaisNavegador(req, meta, fbcDoClique(corpo.origem, visitanteId, agora())) });
+  } catch {
+    return "";
+  }
+}
+
+function dadosLP(metaDados, extra = {}) {
+  const m = json(metaDados);
+  return { ...dadosCorrespondencia({ visitanteId: m.visitanteId, ...extra }), ...(m.sinais || {}) };
+}
+
+export function registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor, moeda, url }) {
+  try {
+    if (!capiAtiva() || !metaDados || !ID_EVENTO.test(String(eventId || ""))) return;
+    enviarUmaVez({ userId: `lp:${eventId}`, dados: { userData: dadosLP(metaDados), url } }, "InitiateCheckout", {
+      eventId, tempoMs: agora(),
+      customData: { value: valor, currency: moeda, content_name: `LP ${oferta}`, content_type: "product", content_ids: [`lp_${oferta}`], num_items: 1 },
+    }).catch(() => null);
+  } catch (e) {
+    console.error("[meta-capi] lp checkout:", e?.message);
+  }
+}
+
+export function registrarCompraLPMeta({ sessionId, eventId, metaDados, oferta, valor, moeda, email, nome, telefone, pais, cidade, url }) {
+  try {
+    if (!capiAtiva() || !metaDados || !sessionId) return;
+    const userData = dadosLP(metaDados, { email, nome, telefone, pais, cidade });
+    enviarUmaVez({ userId: `lp:${sessionId}`, dados: { userData, url } }, "Purchase", {
+      eventId: ID_EVENTO.test(String(eventId || "")) ? eventId : undefined, tempoMs: agora(),
+      customData: { value: valor, currency: moeda, content_name: `LP ${oferta}`, content_type: "product", content_ids: [`lp_${oferta}`], num_items: 1 },
+    }).catch(() => null);
+  } catch (e) {
+    console.error("[meta-capi] lp compra:", e?.message);
+  }
+}
+
 // Chamado logo depois de criar a conta (e de vincularVisitante).
 export function registrarCadastroMeta(req, userId, papel) {
   try {
