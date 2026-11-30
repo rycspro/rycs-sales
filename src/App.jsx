@@ -13,6 +13,7 @@ import { useRota, guardarConvite, guardarConviteOnboarding, lerConviteOnboarding
 import EtapaAcesso from "./components/onboarding/EtapaAcesso.jsx";
 import EntradaEmpresa from "./components/auth/EntradaEmpresa.jsx";
 import ConfirmarEmail from "./components/auth/ConfirmarEmail.jsx";
+import ConviteTime from "./components/auth/ConviteTime.jsx";
 import ConfirmarContato from "./components/auth/ConfirmarContato.jsx";
 const LandingPage = lazy(() => import("./components/LandingPage.jsx"));
 const Vendedor = lazy(() => import("./components/vendedor/index.jsx"));
@@ -348,7 +349,7 @@ export default function App() {
   // respeitar a URL mesmo com uma sessão ativa: abrir /cadastro/profissional
   // logado deixava de mostrar a página e jogava direto no dashboard.
   const rotaLoginExplicita = /^\/(entrar|login)\/?$/i.test(window.location.pathname);
-  const rotaCadastro = rota.tipo === "cadastro" || rota.tipo === "escolha" || rotaLoginExplicita;
+  const rotaCadastro = rota.tipo === "cadastro" || rota.tipo === "escolha" || rota.tipo === "convite-time" || rotaLoginExplicita;
   if (!user || rotaCadastro) {
     if (rota.tipo === "landing") return <div className="vx-app"><style>{CSS}</style><Suspense fallback={<div className="vx-onb-estado" role="status">Carregando…</div>}><LandingPage /></Suspense><AvisoCookies /></div>;
     return (
@@ -365,6 +366,12 @@ export default function App() {
                 onRegister={(d) => registrar(d, { silencioso: true })} onLogin={(e, s) => login(e, s, { silencioso: true })} />
           : rota.tipo === "confirmar-contato" ? <ConfirmarContato token={rota.token} />
           : rota.tipo === "confirmar-email" ? <ConfirmarEmail token={rota.token} onLogin={loginDireto} />
+          : rota.tipo === "convite-time" ? <ConviteTime token={rota.token} onLogin={async (u) => {
+              // loginDireto troca a URL para "/" sem avisar a rota; sem o aviso a
+              // tela do convite continuaria na frente do painel.
+              await loginDireto(u);
+              window.dispatchEvent(new PopStateEvent("popstate"));
+            }} />
           : <Login onLogin={login} beta={environment === "beta"} />}
         <AvisoCookies />
         {toast && (

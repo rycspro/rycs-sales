@@ -64,6 +64,11 @@ export function resolver(caminho = typeof window !== "undefined" ? window.locati
     const token = bruto.slice("/comecar/".length).split("/")[0];
     if (token) return { tipo: "convite-onboarding", token };
   }
+  // Convite do time interno da empresa (Meu time): /time/<token>.
+  if (bruto.startsWith("/time/")) {
+    const token = bruto.slice("/time/".length).split("/")[0];
+    if (token) return { tipo: "convite-time", token };
+  }
   // A etapa da URL é só um pedido: quem decide qual abre é o servidor.
   if (p === ROTAS.onboarding || p.startsWith(`${ROTAS.onboarding}/`))
     return { tipo: "onboarding", etapa: p.slice(ROTAS.onboarding.length + 1).split("/")[0] || null };

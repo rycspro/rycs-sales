@@ -1,8 +1,8 @@
 // Gestão Interna — Meu Time, Metas e Desempenho, Fechamentos.
 import { Router } from "express";
 import db from "../db.js";
-import { randomBytes } from "crypto";
-import { sendEmail } from "../services/email.js";
+import { hashToken, novoToken } from "../services/onboarding.js";
+import { emailConviteTime, urlApp } from "../services/email.js";
 
 const router = Router();
 
@@ -181,7 +181,29 @@ function garantirTabelas() {
 
 try { garantirTabelas(); } catch (e) { console.error("[gestao-interna] erro ao criar tabelas:", e.message); }
 
-const getCompanyId = (req) => req.user?.companyId || req.user?.empresa;
+// A sessão da empresa guarda o id dela em entityId (ver signToken em auth.js).
+// Antes esta função lia companyId/empresa, que a sessão não tem: tudo caía em
+// companyId nulo e Meu time, Metas e Fechamentos não salvavam nada.
+const getCompanyId = (req) => (req.user?.role === "empresa" ? req.user.entityId : null);
+
+// Gestão interna é só da conta da empresa.
+router.use("/gestao", (req, res, next) => {
+  if (!getCompanyId(req)) return res.status(403).json({ error: "Só a conta da empresa acessa a gestão interna." });
+  next();
+});
+
+// Colaborador com login: desativar tira o acesso às campanhas da empresa;
+// reativar devolve. Nada é apagado.
+function acessoDoMembro(id, companyId, ativo) {
+  const m = db.prepare("SELECT userId FROM internal_team WHERE id = ? AND companyId = ?").get(id, companyId);
+  if (!m?.userId) return;
+  const u = db.prepare("SELECT entityId FROM users WHERE id = ? AND role = 'vendedor'").get(m.userId);
+  if (!u) return;
+  db.prepare("UPDATE applications SET status = ?, respondidoEm = ? WHERE sellerId = ? AND companyId = ?")
+    .run(ativo ? "aprovado" : "recusado", Date.now(), u.entityId, companyId);
+}
+
+export const VALIDADE_CONVITE_TIME_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ═══════════════════════════════════════════════════════════════
 // DEPARTAMENTOS
@@ -234,7 +256,9 @@ router.get("/gestao/team", (req, res) => {
     const { status, departmentId, role, search } = req.query;
     let sql = "SELECT t.*, d.name as departmentName FROM internal_team t LEFT JOIN departments d ON t.departmentId = d.id WHERE t.companyId = ?";
     const params = [companyId];
-    if (status) { sql += " AND t.status = ?"; params.push(status); }
+    // "invited" inclui o nome antigo do status ("pending_invite").
+    if (status === "invited") sql += " AND t.status IN ('invited', 'pending_invite')";
+    else if (status) { sql += " AND t.status = ?"; params.push(status); }
     if (departmentId) { sql += " AND t.departmentId = ?"; params.push(Number(departmentId)); }
     if (role) { sql += " AND t.jobTitle = ?"; params.push(role); }
     if (search) {
@@ -363,39 +387,54 @@ router.post("/gestao/team/:id/status", (req, res) => {
     if (status === "deactivated") params.push(now);
     params.push(req.params.id, companyId);
     db.prepare(`UPDATE internal_team SET status = ?, updatedAt = ?${extra} WHERE id = ? AND companyId = ?`).run(...params);
+    acessoDoMembro(req.params.id, companyId, status === "active");
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Excluir tira o acesso às campanhas da empresa (se tinha login) e solta quem
+// tinha esta pessoa como gestor. Metas e fechamentos antigos guardam o nome.
+router.delete("/gestao/team/:id", (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const membro = db.prepare("SELECT id FROM internal_team WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
+    if (!membro) return res.status(404).json({ error: "Colaborador não encontrado." });
+    db.transaction(() => {
+      acessoDoMembro(membro.id, companyId, false);
+      db.prepare("UPDATE internal_team SET managerId = NULL, updatedAt = ? WHERE managerId = ? AND companyId = ?").run(Date.now(), membro.id, companyId);
+      db.prepare("DELETE FROM internal_team WHERE id = ? AND companyId = ?").run(membro.id, companyId);
+    })();
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Convite de acesso: o colaborador recebe um link, cria a senha (ou entra com
+// a conta de profissional que já tem) e passa a trabalhar nas campanhas da
+// empresa. O token fica guardado só como hash; o link volta para a empresa
+// também poder mandar pelo WhatsApp.
 router.post("/gestao/team/:id/invite", async (req, res) => {
   try {
     const companyId = getCompanyId(req);
-    const member = db.prepare("SELECT * FROM internal_team WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
-    if (!member) return res.status(404).json({ error: "Colaborador não encontrado." });
-    const token = randomBytes(32).toString("hex");
+    const membro = db.prepare("SELECT * FROM internal_team WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
+    if (!membro) return res.status(404).json({ error: "Colaborador não encontrado." });
+    if (membro.userId) return res.status(409).json({ error: "Este colaborador já tem acesso à plataforma." });
+    if (membro.status === "deactivated") return res.status(409).json({ error: "Reative o colaborador antes de convidar." });
+    const email = String(membro.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Cadastre um e-mail válido para o colaborador antes de convidar." });
+    const outro = db.prepare("SELECT role FROM users WHERE email = ?").get(email);
+    if (outro && outro.role !== "vendedor") return res.status(409).json({ error: "Este e-mail já é de uma conta de empresa. Use outro e-mail para o colaborador." });
+
+    const token = novoToken();
     const now = Date.now();
-    const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
     db.prepare(
-      "UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, status = 'pending_invite', updatedAt = ? WHERE id = ? AND companyId = ?"
-    ).run(token, expiresAt, now, now, req.params.id, companyId);
-    if (member.email) {
-      const APP_URL = process.env.FRONTEND_URL || "http://localhost:5173";
-      const link = `${APP_URL}/convite-colaborador?token=${token}`;
-      const companyRow = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId);
-      const companyName = companyRow?.nome || "RYCS";
-      await sendEmail(member.email, `Você foi convidado para a equipe da ${companyName} na RYCS`,
-        `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2937">
-          <h2 style="margin:0 0 12px">Olá, ${member.name}!</h2>
-          <p style="color:#4b5563;line-height:1.6">Você foi adicionado ao time de <b>${companyName}</b> na plataforma RYCS Sales Machine.</p>
-          <p style="color:#4b5563;line-height:1.6">Clique no botão abaixo para criar sua senha e acessar a plataforma.</p>
-          <div style="text-align:center;margin:24px 0">
-            <a href="${link}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">Aceitar convite</a>
-          </div>
-          <p style="color:#9ca3af;font-size:12px">Este convite expira em 7 dias. Se não esperava este e-mail, ignore-o.</p>
-        </div>`
-      ).catch(() => {});
-    }
-    res.json({ success: true, token });
+      "UPDATE internal_team SET inviteToken = ?, inviteExpiresAt = ?, inviteSentAt = ?, status = 'invited', updatedAt = ? WHERE id = ? AND companyId = ?"
+    ).run(hashToken(token), now + VALIDADE_CONVITE_TIME_MS, now, now, membro.id, companyId);
+
+    const link = `${urlApp()}/time/${token}`;
+    const empresa = db.prepare("SELECT nome FROM companies WHERE id = ?").get(companyId);
+    const envio = await emailConviteTime({ nome: membro.name, email, empresa: empresa?.nome || "sua empresa", link, contaExiste: !!outro })
+      .catch((e) => ({ ok: false, error: e?.message }));
+    res.json({ success: true, link, emailEnviado: !!envio?.ok && envio.method !== "log" });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

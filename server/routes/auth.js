@@ -1,4 +1,5 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { randomBytes, timingSafeEqual } from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -13,6 +14,8 @@ import { validarSenhaEmpresa, normalizarWhatsapp, conviteServeParaEmail, MOTIVOS
 import { normalizarTelefoneIntl, PAISES } from "../../shared/localidades.js";
 import { avaliarFoto } from "../../shared/fotoPerfil.js";
 import { criarOnboarding, hashToken, novoToken } from "../services/onboarding.js";
+import { notificar } from "./notifications.js";
+import { incluirNasCampanhasAtivas } from "./applications.js";
 
 const router = Router();
 const FRONTEND = process.env.FRONTEND_URL || "http://localhost:5173";
@@ -242,6 +245,82 @@ router.post("/auth/register", async (req, res) => {
   const token = signToken({ id: userId, role, entityId });
   res.cookie("sm_token", token, COOKIE_OPTS);
   res.json({ id: userId, email: emailNorm, role, entityId });
+});
+
+// ── Convite do time interno (Gestão interna › Meu time) ──────────────────
+// O colaborador abre /time/<token>: cria a senha (conta nova de profissional)
+// ou entra com a conta de profissional que já tem. Ao aceitar, fica aprovado
+// na empresa e entra nas campanhas ativas dela.
+function conviteTime(token) {
+  if (!token || !/^[a-f0-9]{64}$/i.test(token)) return { erro: [404, "Convite inválido ou já usado."] };
+  const m = db.prepare("SELECT * FROM internal_team WHERE inviteToken = ?").get(hashToken(token));
+  if (!m || !["invited", "pending_invite"].includes(m.status) || m.userId) return { erro: [404, "Convite inválido ou já usado."] };
+  if (!m.inviteExpiresAt || m.inviteExpiresAt < Date.now()) return { erro: [410, "Este convite expirou. Peça um novo para a empresa."] };
+  const empresa = db.prepare("SELECT id, nome FROM companies WHERE id = ?").get(m.companyId);
+  if (!empresa) return { erro: [404, "Convite inválido ou já usado."] };
+  const email = String(m.email || "").trim().toLowerCase();
+  const conta = email ? db.prepare("SELECT * FROM users WHERE email = ?").get(email) : null;
+  return { m, empresa, email, conta };
+}
+
+// Mesmo limite do login: o aceite confere a senha de quem já tem conta.
+const limiteConviteTime = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: { error: "Muitas tentativas. Aguarde 15 minutos." }, standardHeaders: true, legacyHeaders: false });
+
+router.get("/auth/convite-time/:token", limiteConviteTime, (req, res) => {
+  const c = conviteTime(req.params.token);
+  if (c.erro) return res.status(c.erro[0]).json({ error: c.erro[1] });
+  if (c.conta && c.conta.role !== "vendedor")
+    return res.status(409).json({ error: "Este e-mail já é de uma conta de empresa. Peça para a empresa usar outro e-mail." });
+  res.json({ nome: c.m.name, email: c.email, empresa: c.empresa.nome, contaExiste: !!c.conta });
+});
+
+router.post("/auth/convite-time/:token", limiteConviteTime, (req, res) => {
+  const c = conviteTime(req.params.token);
+  if (c.erro) return res.status(c.erro[0]).json({ error: c.erro[1] });
+  const { m, empresa, email, conta } = c;
+  const senha = String(req.body?.senha || "");
+  if (conta && conta.role !== "vendedor")
+    return res.status(409).json({ error: "Este e-mail já é de uma conta de empresa. Peça para a empresa usar outro e-mail." });
+  if (conta && !bcrypt.compareSync(senha, conta.senha))
+    return res.status(401).json({ error: "Senha incorreta. Use a senha da sua conta RYCS.", campo: "senha" });
+  if (!conta && senha.length < 6)
+    return res.status(400).json({ error: "A senha precisa ter pelo menos 6 caracteres.", campo: "senha" });
+  if (!conta && !req.body?.aceitouTermos)
+    return res.status(400).json({ error: "Aceite os termos de uso para continuar.", campo: "termos" });
+
+  const agoraMs = agora();
+  let userId = conta?.id, sellerId = conta?.entityId, aceito = false;
+  db.transaction(() => {
+    // Marca o convite primeiro: dois cliques simultâneos, só um passa.
+    const marca = db.prepare("UPDATE internal_team SET inviteToken = NULL, inviteAcceptedAt = ?, status = 'active', updatedAt = ? WHERE id = ? AND inviteToken = ?")
+      .run(agoraMs, agoraMs, m.id, hashToken(req.params.token));
+    if (!marca.changes) return;
+    if (!conta) {
+      userId = uid(); sellerId = uid();
+      // Mesmos padrões do cadastro de profissional: entra liberado, perfil completa depois em "Meu perfil".
+      db.prepare(`
+        INSERT INTO sellers (id, nome, email, whats, pais, estado, cidade, dataNascimento, genero, perfil, experiencia, status, nota, nivel, pix, disponivel, pendente, sacado, respostas, video, foto, fotoScore, curriculo, curriculoNome, perfilComercial, onboardingEtapa, criadoEm)
+        VALUES (?, ?, ?, ?, 'Brasil', '', '', '', '', 'sdr', '', 'aprovado', 100, 'starter', '', 0, 0, 0, '[]', '', '', 0, '', '', '{}', 'concluido', ?)
+      `).run(sellerId, String(m.name || "").trim().slice(0, 120), email, m.phone || "", agoraMs);
+      db.prepare("INSERT INTO users (id, email, senha, role, entityId, aceitouTermos, criadoEm) VALUES (?, ?, ?, 'vendedor', ?, 1, ?)")
+        .run(userId, email, bcrypt.hashSync(senha, 10), sellerId, agoraMs);
+    }
+    db.prepare("UPDATE internal_team SET userId = ? WHERE id = ?").run(userId, m.id);
+    db.prepare(`INSERT INTO applications (sellerId, companyId, status, mensagem, criadoEm, respondidoEm, campanhasAuto)
+      VALUES (?, ?, 'aprovado', 'Time interno', ?, ?, 1)
+      ON CONFLICT(sellerId, companyId) DO UPDATE SET status = 'aprovado', respondidoEm = excluded.respondidoEm, campanhasAuto = 1`)
+      .run(sellerId, empresa.id, agoraMs, agoraMs);
+    incluirNasCampanhasAtivas(sellerId, empresa.id, agoraMs);
+    aceito = true;
+  })();
+  if (!aceito) return res.status(404).json({ error: "Convite inválido ou já usado." });
+
+  const dono = db.prepare("SELECT id FROM users WHERE entityId = ? AND role = 'empresa'").get(empresa.id);
+  if (dono) notificar(dono.id, "candidatura", `${m.name} aceitou o convite e entrou no seu time.`);
+
+  const token = signToken({ id: userId, role: "vendedor", entityId: sellerId });
+  res.cookie("sm_token", token, COOKIE_OPTS);
+  res.json({ id: userId, email, role: "vendedor", entityId: sellerId });
 });
 
 router.post("/auth/forgot-password", async (req, res) => {

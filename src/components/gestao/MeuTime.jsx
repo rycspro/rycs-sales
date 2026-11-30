@@ -79,7 +79,9 @@ const EMPTY_FORM = {
 
 const STEPS = ["Dados pessoais", "Função", "Remuneração", "Permissões"];
 
-export default function MeuTime() {
+export default function MeuTime({ aviso }) {
+  // Resultado do último convite enviado: link para copiar e mandar pelo WhatsApp.
+  const [convite, setConvite] = useState(null);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({ total: 0, active: 0, pending: 0, tasksInProgress: 0 });
@@ -206,7 +208,7 @@ export default function MeuTime() {
       memberId = r?.id;
     }
     if (!editingId && form.sendInvite && form.email && memberId) {
-      await api("/gestao/team/" + memberId + "/invite", {});
+      await gerarConvite({ id: memberId, name: form.name, email: form.email });
     }
     setSaving(false);
     setDrawerOpen(false);
@@ -231,10 +233,23 @@ export default function MeuTime() {
     loadTasks();
   };
 
+  // O convite cria o acesso do colaborador: pelo link ele define a senha e já
+  // entra aprovado nas campanhas da empresa.
+  const gerarConvite = async (m) => {
+    const r = await api("/gestao/team/" + m.id + "/invite", {});
+    if (!r || r.error) { aviso?.(r?.error || "Não foi possível gerar o convite."); return; }
+    setConvite({ nome: m.name, email: m.email, link: r.link, emailEnviado: r.emailEnviado, copiado: false });
+  };
+
   const sendInviteFor = async (m) => {
-    await api("/gestao/team/" + m.id + "/invite", {});
     setMenuOpen(null);
+    await gerarConvite(m);
     loadAll();
+  };
+
+  const copiarConvite = async () => {
+    try { await navigator.clipboard.writeText(convite.link); setConvite((c) => ({ ...c, copiado: true })); }
+    catch { aviso?.("Não foi possível copiar. Selecione o link e copie."); }
   };
 
   const getDeptName = (id) => departments.find((d) => d.id === id)?.name || "—";
@@ -340,7 +355,7 @@ export default function MeuTime() {
         <select className="vx-input" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ height: 36, width: "auto", minWidth: 120 }}>
           <option value="">Status</option>
           <option value="active">Ativo</option>
-          <option value="pending_invite">Convite enviado</option>
+          <option value="invited">Convite enviado</option>
           <option value="deactivated">Desativado</option>
         </select>
         <select className="vx-input" value={filterRole} onChange={(e) => setFilterRole(e.target.value)} style={{ height: 36, width: "auto", minWidth: 120 }}>
@@ -409,8 +424,8 @@ export default function MeuTime() {
                         {menuOpen === m.id && (
                           <div style={{ position: "absolute", right: 0, top: 28, background: "#fff", border: `1px solid ${BORDA}`, borderRadius: 10, padding: 4, minWidth: 160, zIndex: 20, boxShadow: "0 8px 24px rgba(0,0,0,.1)" }}>
                             <MenuBtn icon={Pencil} label="Editar" onClick={(e) => { e.stopPropagation(); openEdit(m); }} />
-                            {m.status !== "deactivated" && m.email && (
-                              <MenuBtn icon={Mail} label="Reenviar convite" onClick={(e) => { e.stopPropagation(); sendInviteFor(m); }} />
+                            {m.status !== "deactivated" && m.email && !m.userId && (
+                              <MenuBtn icon={Mail} label={m.status === "active" ? "Convidar para a plataforma" : "Reenviar convite de acesso"} onClick={(e) => { e.stopPropagation(); sendInviteFor(m); }} />
                             )}
                             <MenuBtn icon={CheckSquare} label="Adicionar tarefa" onClick={(e) => { e.stopPropagation(); setMenuOpen(null); setTaskModal(m.id); }} />
                             <MenuBtn icon={m.status === "active" ? UserMinus : UserPlus}
@@ -505,8 +520,8 @@ export default function MeuTime() {
                             {menuOpen === m.id && (
                               <div style={{ position: "absolute", right: 0, top: 28, background: "#fff", border: `1px solid ${BORDA}`, borderRadius: 10, padding: 4, minWidth: 160, zIndex: 20, boxShadow: "0 8px 24px rgba(0,0,0,.1)" }}>
                                 <MenuBtn icon={Pencil} label="Editar" onClick={(e) => { e.stopPropagation(); openEdit(m); }} />
-                                {m.status !== "deactivated" && m.email && (
-                                  <MenuBtn icon={Mail} label="Reenviar convite" onClick={(e) => { e.stopPropagation(); sendInviteFor(m); }} />
+                                {m.status !== "deactivated" && m.email && !m.userId && (
+                                  <MenuBtn icon={Mail} label={m.status === "active" ? "Convidar para a plataforma" : "Reenviar convite de acesso"} onClick={(e) => { e.stopPropagation(); sendInviteFor(m); }} />
                                 )}
                                 <MenuBtn icon={CheckSquare} label="Adicionar tarefa" onClick={(e) => { e.stopPropagation(); setMenuOpen(null); setTaskModal(m.id); }} />
                                 <MenuBtn icon={m.status === "active" ? UserMinus : UserPlus}
@@ -551,6 +566,33 @@ export default function MeuTime() {
           />
         )}
       </div>
+
+      {/* Convite de acesso gerado */}
+      {convite && (
+        <div role="dialog" aria-modal="true" aria-labelledby="convite-time-titulo"
+          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.45)", zIndex: 60, display: "grid", placeItems: "center", padding: 16 }}
+          onClick={() => setConvite(null)}>
+          <div className="vx-card" style={{ width: "100%", maxWidth: 460, padding: 20, display: "flex", flexDirection: "column", gap: 12 }}
+            onClick={(e) => e.stopPropagation()}>
+            <h2 id="convite-time-titulo" className="vx-disp" style={{ fontSize: 18, margin: 0 }}>Convite criado para {convite.nome}</h2>
+            <p style={{ margin: 0, fontSize: 14, color: "var(--ink-2)" }}>
+              {convite.emailEnviado
+                ? `Enviamos o convite para ${convite.email}. Se preferir, mande também o link pelo WhatsApp.`
+                : "Copie o link e mande para o colaborador pelo WhatsApp."}
+              {" "}Pelo link a pessoa cria a senha e já entra aprovada nas campanhas da empresa. Vale por 7 dias e só uma vez.
+            </p>
+            <label className="vx-label" htmlFor="convite-time-link">Link do convite</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input id="convite-time-link" className="vx-input vx-mono" readOnly value={convite.link} onFocus={(e) => e.target.select()}
+                style={{ flex: 1, minWidth: 0, fontSize: 12, minHeight: 44 }} />
+              <button type="button" className="vx-btn vx-btn-primary" style={{ minHeight: 44 }} onClick={copiarConvite}>
+                {convite.copiado ? "Copiado" : "Copiar"}
+              </button>
+            </div>
+            <button type="button" className="vx-btn" style={{ minHeight: 44 }} onClick={() => setConvite(null)}>Fechar</button>
+          </div>
+        </div>
+      )}
 
       {/* Drawer */}
       {drawerOpen && (
