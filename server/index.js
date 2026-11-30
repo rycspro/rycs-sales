@@ -384,14 +384,22 @@ if (isProd) {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.sendFile(join(__dirname, "../dist/low/index.html"));
   };
-  const sendLP2 = (res) => {
+  // /agency → LP das 15 ferramentas (antiga /low2).
+  const sendAgency = (res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.sendFile(join(__dirname, "../dist/low2/index.html"));
+    res.sendFile(join(__dirname, "../dist/agency/index.html"));
+  };
+  // /low2 virou /agency: redireciona mantendo a query (UTMs dos anúncios).
+  const redirectLow2 = (req, res) => {
+    const qs = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+    res.redirect(301, "/agency" + qs);
   };
   app.get("/low", (req, res) => sendLP(res));
   app.get("/low/", (req, res) => sendLP(res));
-  app.get("/low2", (req, res) => sendLP2(res));
-  app.get("/low2/", (req, res) => sendLP2(res));
+  app.get("/agency", (req, res) => sendAgency(res));
+  app.get("/agency/", (req, res) => sendAgency(res));
+  app.get("/low2", redirectLow2);
+  app.get("/low2/", redirectLow2);
   // Assets com hash no nome → cache longo (1 ano). HTML sempre sem cache.
   app.use("/assets", express.static(join(__dirname, "../dist/assets"), { maxAge: "1y", immutable: true }));
   app.use(express.static(join(__dirname, "../dist"), {
