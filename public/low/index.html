@@ -1047,8 +1047,9 @@ function checkSVG(color) {
 
 // AnySize bars
 (function(){
-  const sizes = [['Freelancer',32],['Pequena',52],['Média',72],['Grande',92]];
   const container = document.getElementById('anysize-bars');
+  if(!container) return;
+  const sizes = [['Freelancer',32],['Pequena',52],['Média',72],['Grande',92]];
   sizes.forEach(([label,h],i) => {
     const wrap = document.createElement('div');
     wrap.className = 'anysize-bar';
@@ -1059,9 +1060,10 @@ function checkSVG(color) {
 
 // Cost chart
 (function(){
+  const container = document.getElementById('cost-chart');
+  if(!container) return;
   const fixed = [40,55,68,80,92,100];
   const flex  = [14,18,22,26,30,34];
-  const container = document.getElementById('cost-chart');
   fixed.forEach((f,i) => {
     const col = document.createElement('div');
     col.className = 'chart-col';
