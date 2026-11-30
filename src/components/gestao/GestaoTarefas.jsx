@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { api, apiPatch, apiDelete } from "../../lib/api.js";
+import TaskDrawer from "./TarefaForm.jsx";
 import {
   Plus, Search, Filter, LayoutList, LayoutGrid, CalendarDays,
   ChevronDown, ChevronRight, MoreVertical, Clock, User, Flag,
@@ -35,21 +36,6 @@ const KANBAN_COLS = [
   { key: "in_progress",       label: "Em andamento" },
   { key: "awaiting_approval", label: "Aguard. aprovação" },
   { key: "done",              label: "Concluídas" },
-];
-
-const TEMPLATES = [
-  { id: "visita",       titulo: "Visita comercial",    category: "Comercial",    estimatedHours: 2 },
-  { id: "proposta",     titulo: "Envio de proposta",   category: "Comercial",    estimatedHours: 1 },
-  { id: "followup",     titulo: "Follow-up de lead",   category: "Comercial",    estimatedHours: 0.5 },
-  { id: "onboarding",   titulo: "Onboarding de cliente",category:"Pós-venda",    estimatedHours: 3 },
-  { id: "relatorio",    titulo: "Relatório semanal",   category: "Administrativo",estimatedHours: 1 },
-  { id: "reuniao",      titulo: "Reunião de equipe",   category: "Interno",      estimatedHours: 1 },
-  { id: "treinamento",  titulo: "Treinamento",         category: "Capacitação",  estimatedHours: 4 },
-  { id: "ligacao",      titulo: "Ligação de prospecção",category:"Comercial",    estimatedHours: 0.5 },
-  { id: "entrega",      titulo: "Entrega de produto",  category: "Operacional",  estimatedHours: 2 },
-  { id: "manutencao",   titulo: "Manutenção técnica",  category: "Operacional",  estimatedHours: 3 },
-  { id: "marketing",    titulo: "Publicação de conteúdo",category:"Marketing",   estimatedHours: 1 },
-  { id: "financeiro",   titulo: "Conciliação financeira",category:"Financeiro",  estimatedHours: 2 },
 ];
 
 const s = {
@@ -223,317 +209,6 @@ function ChecklistBar({ items }) {
   );
 }
 
-// ── Drawer de criação/edição ────────────────────────────────────────────────
-
-function TaskDrawer({ task, members, onClose, onSaved, aviso }) {
-  const editing = !!task?.id;
-  const [step, setStep] = useState(0); // 0=base, 1=config, 2=checklist, 3=ai
-  const [form, setForm] = useState({
-    title: "", description: "", instructions: "", category: "",
-    tipo: "unica", priority: "normal", validationType: "self",
-    responsaveis: [], startDate: "", dueDate: "", estimatedHours: "",
-    checklist: [], criterios: "", bonificacao: "",
-    templateId: null,
-    ...(task || {}),
-    startDate: task?.startDate ? new Date(task.startDate).toISOString().split("T")[0] : "",
-    dueDate: task?.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : "",
-  });
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiLoading, setAiLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [checkInput, setCheckInput] = useState("");
-
-  const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
-
-  async function gerarComIA() {
-    if (!aiPrompt.trim()) return;
-    setAiLoading(true);
-    try {
-      const data = await api.post("/gestao/tarefas/ia", { prompt: aiPrompt });
-      if (data.tarefa) setForm((p) => ({ ...p, ...data.tarefa, templateId: null }));
-      setStep(0);
-      aviso?.("Rascunho gerado pela IA. Revise antes de salvar.");
-    } catch (e) { aviso?.(e.message || "Erro ao gerar com IA."); }
-    setAiLoading(false);
-  }
-
-  async function salvar() {
-    if (!form.title.trim()) { aviso?.("Título é obrigatório."); return; }
-    setSaving(true);
-    try {
-      const payload = {
-        ...form,
-        startDate: form.startDate ? new Date(form.startDate).getTime() : null,
-        dueDate: form.dueDate ? new Date(form.dueDate).getTime() : null,
-        estimatedHours: form.estimatedHours ? parseFloat(form.estimatedHours) : null,
-        bonificacao: form.bonificacao ? parseFloat(form.bonificacao) : null,
-      };
-      if (editing) await api.patch(`/gestao/tarefas/${task.id}`, payload);
-      else await api.post("/gestao/tarefas", payload);
-      onSaved?.();
-      onClose();
-    } catch (e) { aviso?.(e.message); }
-    setSaving(false);
-  }
-
-  function addCheck() {
-    if (!checkInput.trim()) return;
-    set("checklist", [...form.checklist, { text: checkInput.trim(), done: false }]);
-    setCheckInput("");
-  }
-
-  function toggleCheck(i) {
-    const c = [...form.checklist];
-    c[i] = { ...c[i], done: !c[i].done };
-    set("checklist", c);
-  }
-
-  function removeCheck(i) {
-    set("checklist", form.checklist.filter((_, idx) => idx !== i));
-  }
-
-  const steps = ["Base", "Config.", "Checklist", "IA"];
-
-  return (
-    <div style={s.overlay} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div style={s.drawer}>
-        <div style={s.drawerHead}>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)" }}>
-              {editing ? "Editar tarefa" : "Nova tarefa"}
-            </div>
-            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-              {steps.map((lbl, i) => (
-                <button
-                  key={i}
-                  onClick={() => setStep(i)}
-                  style={{
-                    padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600,
-                    border: "none", cursor: "pointer",
-                    background: step === i ? "var(--brand)" : "var(--surface-2)",
-                    color: step === i ? "#fff" : "var(--muted)",
-                  }}
-                >{lbl}</button>
-              ))}
-            </div>
-          </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)" }}>
-            <X size={18} />
-          </button>
-        </div>
-
-        <div style={s.drawerBody}>
-          {step === 0 && (
-            <>
-              {!editing && (
-                <div>
-                  <div style={s.label}>Modelo de tarefa</div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {TEMPLATES.map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() => setForm((p) => ({
-                          ...p, title: t.titulo, category: t.category,
-                          estimatedHours: t.estimatedHours, templateId: t.id,
-                        }))}
-                        style={{
-                          padding: "4px 10px", borderRadius: 20, fontSize: 11,
-                          cursor: "pointer",
-                          background: form.templateId === t.id ? "var(--brand)" : "var(--surface-2)",
-                          border: `1px solid ${form.templateId === t.id ? "var(--brand)" : "var(--border)"}`,
-                          color: form.templateId === t.id ? "#fff" : "var(--ink)",
-                        }}
-                      >{t.titulo}</button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div>
-                <div style={s.label}>Título *</div>
-                <input style={s.input} value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Nome da tarefa" />
-              </div>
-              <div>
-                <div style={s.label}>Descrição</div>
-                <textarea style={s.textarea} value={form.description} onChange={(e) => set("description", e.target.value)} placeholder="O que precisa ser feito" />
-              </div>
-              <div style={s.row2}>
-                <div>
-                  <div style={s.label}>Categoria</div>
-                  <input style={s.input} value={form.category} onChange={(e) => set("category", e.target.value)} placeholder="Ex: Comercial" />
-                </div>
-                <div>
-                  <div style={s.label}>Tipo</div>
-                  <select style={s.input} value={form.tipo} onChange={(e) => set("tipo", e.target.value)}>
-                    {Object.entries(TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div style={s.row2}>
-                <div>
-                  <div style={s.label}>Início</div>
-                  <input type="date" style={s.input} value={form.startDate} onChange={(e) => set("startDate", e.target.value)} />
-                </div>
-                <div>
-                  <div style={s.label}>Prazo</div>
-                  <input type="date" style={s.input} value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} />
-                </div>
-              </div>
-            </>
-          )}
-
-          {step === 1 && (
-            <>
-              <div>
-                <div style={s.label}>Responsáveis</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-                  {members.map((m) => {
-                    const sel = form.responsaveis.includes(m.id);
-                    return (
-                      <button
-                        key={m.id}
-                        onClick={() => set("responsaveis", sel
-                          ? form.responsaveis.filter((r) => r !== m.id)
-                          : [...form.responsaveis, m.id]
-                        )}
-                        style={{
-                          display: "flex", alignItems: "center", gap: 6,
-                          padding: "4px 10px", borderRadius: 20, fontSize: 12,
-                          cursor: "pointer",
-                          background: sel ? "var(--brand)" : "var(--surface-2)",
-                          border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`,
-                          color: sel ? "#fff" : "var(--ink)",
-                        }}
-                      >
-                        <User size={12} />{m.name}
-                      </button>
-                    );
-                  })}
-                  {!members.length && <span style={{ fontSize: 12, color: "var(--muted)" }}>Nenhum membro cadastrado.</span>}
-                </div>
-              </div>
-              <div style={s.row2}>
-                <div>
-                  <div style={s.label}>Prioridade</div>
-                  <select style={s.input} value={form.priority} onChange={(e) => set("priority", e.target.value)}>
-                    {Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <div style={s.label}>Horas estimadas</div>
-                  <input type="number" style={s.input} value={form.estimatedHours} onChange={(e) => set("estimatedHours", e.target.value)} placeholder="0.0" step="0.5" />
-                </div>
-              </div>
-              {custoEstimado(form, members) != null && (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--brand-50)", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "var(--ink)" }}>
-                  <Zap size={14} style={{ color: "var(--brand)" }} />
-                  Custo estimado com base na remuneração do time: <b>{fmtBRL(custoEstimado(form, members))}</b>
-                </div>
-              )}
-              {form.tipo === "quantidade" && (
-                <div>
-                  <div style={s.label}>Meta de quantidade</div>
-                  <input type="number" style={s.input} value={form.quantidadeMeta || ""} onChange={(e) => set("quantidadeMeta", e.target.value ? parseInt(e.target.value, 10) : null)} placeholder="Ex: 30 ligações" />
-                </div>
-              )}
-              {form.tipo === "recorrente" && (
-                <div>
-                  <div style={s.label}>Frequência</div>
-                  <select style={s.input} value={form.recorrencia?.frequencia || "semanal"} onChange={(e) => set("recorrencia", { ...(form.recorrencia || {}), frequencia: e.target.value })}>
-                    <option value="diaria">Diária</option>
-                    <option value="semanal">Semanal</option>
-                    <option value="quinzenal">Quinzenal</option>
-                    <option value="mensal">Mensal</option>
-                  </select>
-                </div>
-              )}
-              <div>
-                <div style={s.label}>Tipo de validação</div>
-                <select style={s.input} value={form.validationType} onChange={(e) => set("validationType", e.target.value)}>
-                  <option value="self">Auto-avaliação</option>
-                  <option value="manager">Aprovação do gestor</option>
-                  <option value="evidence">Envio de evidência</option>
-                  <option value="checklist">Checklist completo</option>
-                </select>
-              </div>
-              <div>
-                <div style={s.label}>Instruções detalhadas</div>
-                <textarea style={s.textarea} value={form.instructions} onChange={(e) => set("instructions", e.target.value)} placeholder="Passo a passo, links, referências..." />
-              </div>
-              <div>
-                <div style={s.label}>Critérios de aceitação</div>
-                <textarea style={{ ...s.textarea, minHeight: 56 }} value={form.criterios} onChange={(e) => set("criterios", e.target.value)} placeholder="O que define que a tarefa está pronta?" />
-              </div>
-              <div>
-                <div style={s.label}>Bonificação (R$)</div>
-                <input type="number" style={s.input} value={form.bonificacao} onChange={(e) => set("bonificacao", e.target.value)} placeholder="0.00" step="0.01" />
-              </div>
-            </>
-          )}
-
-          {step === 2 && (
-            <>
-              <div>
-                <div style={s.label}>Itens do checklist</div>
-                <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-                  <input
-                    style={{ ...s.input }}
-                    value={checkInput}
-                    onChange={(e) => setCheckInput(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && addCheck()}
-                    placeholder="Adicionar item e pressionar Enter"
-                  />
-                  <button onClick={addCheck} style={{ ...s.btn, padding: "0 12px" }}><Plus size={15} /></button>
-                </div>
-                {form.checklist.map((item, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
-                    <button onClick={() => toggleCheck(i)} style={{ background: "none", border: "none", cursor: "pointer", color: item.done ? "var(--brand)" : "var(--muted)" }}>
-                      {item.done ? <CheckCircle2 size={16} /> : <Circle size={16} />}
-                    </button>
-                    <span style={{ flex: 1, fontSize: 13, color: "var(--ink)", textDecoration: item.done ? "line-through" : "none" }}>{item.text}</span>
-                    <button onClick={() => removeCheck(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)" }}><X size={14} /></button>
-                  </div>
-                ))}
-                {!form.checklist.length && <div style={{ fontSize: 12, color: "var(--muted)", padding: "8px 0" }}>Nenhum item adicionado.</div>}
-              </div>
-            </>
-          )}
-
-          {step === 3 && (
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-                <Sparkles size={18} style={{ color: "var(--brand)" }} />
-                <span style={{ fontWeight: 700, color: "var(--ink)" }}>Gerar tarefa com IA</span>
-              </div>
-              <div style={s.label}>Descreva o que precisa ser feito</div>
-              <textarea
-                style={{ ...s.textarea, minHeight: 100 }}
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Ex: Criar uma rotina de follow-up para leads que não responderam em 3 dias..."
-              />
-              <button
-                onClick={gerarComIA}
-                disabled={aiLoading}
-                style={{ ...s.btn, marginTop: 12, opacity: aiLoading ? 0.6 : 1 }}
-              >
-                {aiLoading ? <RefreshCw size={14} style={{ animation: "spin 1s linear infinite" }} /> : <Sparkles size={14} />}
-                {aiLoading ? "Gerando..." : "Gerar com IA"}
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div style={s.drawerFoot}>
-          <button onClick={onClose} style={s.outBtn}>Cancelar</button>
-          <button onClick={salvar} disabled={saving} style={{ ...s.btn, flex: 1, justifyContent: "center", opacity: saving ? 0.7 : 1 }}>
-            {saving ? "Salvando..." : (editing ? "Salvar alterações" : "Criar tarefa")}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Painel de detalhe da tarefa ─────────────────────────────────────────────
 
 function TaskDetail({ task: t, members, onClose, onRefresh, aviso }) {
@@ -635,6 +310,23 @@ function TaskDetail({ task: t, members, onClose, onRefresh, aviso }) {
             <div>
               <div style={s.label}>Descrição</div>
               <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.5 }}>{t.description}</div>
+            </div>
+          )}
+
+          {t.instructions && (
+            <div>
+              <div style={s.label}>Instruções</div>
+              <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.5, whiteSpace: "pre-line" }}>{t.instructions}</div>
+            </div>
+          )}
+
+          {(t.materiais?.length > 0 || t.vinculos?.length > 0) && (
+            <div>
+              <div style={s.label}>Materiais e vínculos</div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(t.materiais || []).map((m) => <span key={`m-${m.id}`} style={s.badge("var(--brand)")}><Paperclip size={10} />{m.nome}</span>)}
+                {(t.vinculos || []).map((v) => <span key={`${v.tipo}-${v.id}`} style={s.badge("var(--muted)")}><Link2 size={10} />{v.nome}</span>)}
+              </div>
             </div>
           )}
 
