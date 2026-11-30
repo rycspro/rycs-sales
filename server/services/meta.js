@@ -102,7 +102,10 @@ export function assinaturaValida(corpoBruto, cabecalho, segredo = process.env.ME
 // ── Graph API ─────────────────────────────────────────────────────────
 // fetch injetável para os testes.
 
-let _fetch = (...a) => fetch(...a);
+// Sem limite de tempo, uma Meta lenta segura a requisição até o proxy cortar
+// com 502 e a tela fica carregando para sempre.
+const LIMITE_MS = Number(process.env.META_TIMEOUT_MS) || 20000;
+let _fetch = (url, opcoes = {}) => fetch(url, { signal: AbortSignal.timeout(LIMITE_MS), ...opcoes });
 export function usarFetch(f) { _fetch = f; }
 // Chamada crua (formulário, download de mídia): passa pelo mesmo fetch dos testes.
 export const buscar = (...a) => _fetch(...a);
@@ -118,9 +121,15 @@ export async function graph(caminho, { token, params = {}, metodo = "GET", dados
   const url = new URL(caminho.startsWith("http") ? caminho : `${GRAPH()}${caminho}`);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
   if (token) url.searchParams.set("access_token", token);
-  const r = await _fetch(url.toString(), dados === undefined
-    ? { method: metodo }
-    : { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(dados) });
+  let r;
+  try {
+    r = await _fetch(url.toString(), dados === undefined
+      ? { method: metodo }
+      : { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(dados) });
+  } catch (e) {
+    const tempo = e?.name === "TimeoutError" || e?.name === "AbortError";
+    throw new ErroMeta(tempo ? "A Meta não respondeu a tempo. Tente de novo em instantes." : "Não foi possível falar com a Meta agora. Verifique a conexão e tente de novo.", tempo ? "timeout" : "rede", 0);
+  }
   const corpo = await r.json().catch(() => ({}));
   if (!r.ok || corpo?.error) {
     const e = corpo?.error || {};

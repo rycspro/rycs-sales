@@ -371,7 +371,7 @@ const COM_FIXO = ["fixo", "fixo_comissao", "fixo_bonificacao", "personalizado"];
 const COM_COMISSAO = ["comissionado", "fixo_comissao", "personalizado"];
 export const MODULOS_PERMISSAO = ["leads", "campanhas", "whatsapp", "instagram", "discadora", "calendario", "tarefas", "fechamentos", "propostas", "materiais", "academy", "metas", "financeiro"];
 // Módulos que o ambiente do colaborador já atende com checagem no servidor.
-export const MODULOS_ATIVOS = ["tarefas", "metas", "fechamentos", "calendario", "materiais", "financeiro"];
+export const MODULOS_ATIVOS = ["tarefas", "metas", "fechamentos", "calendario", "materiais", "financeiro", "instagram"];
 export const ACOES_PERMISSAO = ["ver", "criar", "editar", "aprovar", "gerenciar"];
 
 function normalizarPermissoes(p) {

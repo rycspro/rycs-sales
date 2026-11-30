@@ -80,17 +80,25 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
     } else if (volta === "cancelado") aviso?.("Pagamento internacional não concluído.");
   }, []);
 
-  // Volta do login do Instagram (?instagram=) e do Bling (?erp=).
+  // Volta do login do Bling (?erp=).
+  useEffect(() => {
+    const erp = new URLSearchParams(window.location.search).get("erp");
+    if (!erp) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    setAba?.("integracoes");
+    const avisos = { conectado: "ERP conectado.", cancelado: "Conexão com o ERP cancelada.", sessao: "A sessão de conexão expirou. Tente de novo." };
+    aviso?.(avisos[erp] || "Não foi possível conectar o ERP. Tente de novo.");
+  }, []);
+  // Volta do login da Meta (Instagram/Facebook): a tela de Redes sociais lê o resultado.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    const instagram = q.get("instagram"), erp = q.get("erp");
-    if (!instagram && !erp) return;
+    const instagram = q.get("instagram"), messenger = q.get("messenger");
+    if (!instagram && !messenger) return;
+    try { sessionStorage.setItem("rycs:retorno-redes", JSON.stringify({ instagram, messenger, pendente: q.get("pendente") })); } catch { /* sem armazenamento */ }
     window.history.replaceState(null, "", window.location.pathname);
-    setAba?.(instagram ? "leads-instagram" : "integracoes");
-    const nome = instagram ? "Instagram" : "ERP";
-    const avisos = { conectado: `${nome} conectado.`, cancelado: `Conexão com o ${nome} cancelada.`, sessao: "A sessão de conexão expirou. Tente de novo.", em_uso: "Este Instagram já está conectado em outra empresa." };
-    aviso?.(avisos[instagram || erp] || `Não foi possível conectar o ${nome}. Tente de novo.`);
+    setAba?.("leads-instagram");
   }, []);
+
   // "Gerar pedido" nas conversas e na ficha do lead abre a Nova venda em Fechamentos
   // com as fontes já escolhidas; a empresa confere antes de salvar.
   const [vendaInicial, setVendaInicial] = useState(null);
@@ -213,10 +221,10 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
           onGerarPedido={abrirPedido} onAbrirPipeline={() => setAba?.("integracoes")} />
       )}
       {aba === "leads-instagram" && (
-        <RedesSociais aviso={aviso}
+        <RedesSociais aviso={aviso} papel="empresa"
           time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
           campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
-          onGerarPedido={abrirPedido} onAbrirPipeline={() => setAba?.("integracoes")} />
+          onGerarPedido={abrirPedido} onIr={(destino) => setAba?.(destino)} />
       )}
       {aba === "discadora" && <DiscadoraEmpresa emp={emp} aviso={aviso}
         time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")} />}

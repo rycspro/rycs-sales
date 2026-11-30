@@ -47,6 +47,7 @@ export const NAV = {
     { key: "trabalho", label: "Trabalho", Icon: Briefcase, children: [
       { key: "minhas-campanhas", label: "Minhas Campanhas" },
       { key: "whatsapp-direto", label: "WhatsApp" },
+      { key: "redes-sociais", label: "Redes sociais" },
     ] },
     { key: "ferramentas", label: "Ferramentas", Icon: Wrench, children: [
       { key: "discadora", label: "Discadora" },

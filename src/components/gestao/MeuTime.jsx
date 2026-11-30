@@ -36,13 +36,13 @@ const ACESSO = { sem_acesso: ["Sem acesso", "muted"], convidado: ["Convite envia
 
 const MODULOS = [
   { key: "leads", label: "Leads" }, { key: "campanhas", label: "Campanhas autorizadas" }, { key: "whatsapp", label: "WhatsApp" },
-  { key: "instagram", label: "Instagram" }, { key: "discadora", label: "Discadora" }, { key: "calendario", label: "Calendário" },
+  { key: "instagram", label: "Instagram e Facebook" }, { key: "discadora", label: "Discadora" }, { key: "calendario", label: "Calendário" },
   { key: "tarefas", label: "Gestão de tarefas" }, { key: "fechamentos", label: "Fechamentos" }, { key: "propostas", label: "Propostas e contratos" },
   { key: "materiais", label: "Materiais" }, { key: "academy", label: "Academy" }, { key: "metas", label: "Metas e desempenho" },
   { key: "financeiro", label: "Informações financeiras" },
 ];
 // Áreas que o ambiente do colaborador já atende, com checagem no servidor.
-const MODULOS_ATIVOS = ["tarefas", "metas", "fechamentos", "calendario", "materiais", "financeiro"];
+const MODULOS_ATIVOS = ["tarefas", "metas", "fechamentos", "calendario", "materiais", "financeiro", "instagram"];
 const ACOES = [{ key: "ver", label: "Ver" }, { key: "criar", label: "Criar" }, { key: "editar", label: "Editar" }, { key: "aprovar", label: "Aprovar" }, { key: "gerenciar", label: "Gerenciar" }];
 const NIVEIS = {
   colaborador: { label: "Colaborador", desc: "Vê e trabalha nas próprias tarefas, metas e vendas.", perms: { tarefas: ["ver", "editar"], metas: ["ver"], fechamentos: ["ver"], calendario: ["ver", "criar"], materiais: ["ver"] } },

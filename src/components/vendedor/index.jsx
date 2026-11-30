@@ -29,6 +29,7 @@ const LojaLeads = lazy(() => import("../empresa/LojaLeads.jsx"));
 const DiscadoraProfissional = lazy(() => import("../voice/DiscadoraProfissional.jsx"));
 const MinhasCampanhas = lazy(() => import("./MinhasCampanhas.jsx"));
 const CalendarioComercial = lazy(() => import("../calendario/CalendarioComercial.jsx"));
+const RedesSociais = lazy(() => import("../empresa/redesSociais/RedesSociais.jsx"));
 
 const ESPERA = <div className="vx-fade" style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
 
@@ -48,6 +49,16 @@ export default function Vendedor({ user, onLogout, db, setDb, up, aviso, aba, se
   useEffect(() => {
     if (aba !== "oportunidades") { setAbertaId(null); setCampanhaAbertaId(null); }
   }, [aba]);
+  // Volta do login da Meta (Instagram/Facebook): a tela de Redes sociais lê o resultado.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const instagram = q.get("instagram"), messenger = q.get("messenger");
+    if (!instagram && !messenger) return;
+    try { sessionStorage.setItem("rycs:retorno-redes", JSON.stringify({ instagram, messenger, pendente: q.get("pendente") })); } catch { /* sem armazenamento */ }
+    window.history.replaceState(null, "", window.location.pathname);
+    setAba?.("redes-sociais");
+  }, []);
+
   // A área do colaborador interno não depende do perfil de profissional.
   if (aba === "agenda-comercial") return <Suspense fallback={ESPERA}><AgendaComercial /></Suspense>;
   if (aba === "colaborador") return <Suspense fallback={ESPERA}><AreaColaborador aviso={aviso} /></Suspense>;
@@ -121,6 +132,7 @@ export default function Vendedor({ user, onLogout, db, setDb, up, aviso, aba, se
       {aba === "whatsapp-direto" && <Conversas aviso={aviso} />}
       {aba === "minhas-campanhas" && <MinhasCampanhas eu={eu} db={db} aviso={aviso} abrirCampanha={(c) => { setAbertaId(c.companyId); setCampanhaAbertaId(c.id); }} />}
       {aba === "calendario" && <CalendarioComercial />}
+      {aba === "redes-sociais" && <RedesSociais aviso={aviso} papel="vendedor" />}
       {aba === "discadora" && <DiscadoraProfissional aviso={aviso} />}
       {aba === "carteira" && <Carteira eu={eu} db={db} setDb={setDb} up={up} aviso={aviso} recarregar={recarregar} setAba={setAba} />}
       {aba === "indicar" && <Indicacoes aviso={aviso} />}

@@ -1,12 +1,13 @@
 // Equipe interna das empresas: aceite de convite e ambiente do colaborador.
 // O colaborador só vê as áreas que a empresa liberou; o servidor confere cada acesso.
 import { lazy, Suspense, useCallback, useEffect, useId, useState } from "react";
-import { Building2, CheckCircle2, Circle, Download, FileText, Link2, ListChecks, LogOut, Play, Send, Target, Wallet, ReceiptText, CalendarDays, FolderOpen, ArrowLeft, Home } from "lucide-react";
+import { MessageCircle, Building2, CheckCircle2, Circle, Download, FileText, Link2, ListChecks, LogOut, Play, Send, Target, Wallet, ReceiptText, CalendarDays, FolderOpen, ArrowLeft, Home } from "lucide-react";
 import { api, API_URL } from "../../lib/api.js";
 import { navegar } from "../../lib/rotas.js";
 import { SENHA_MIN_EMPRESA } from "../../../shared/onboarding.js";
 
 const CalendarioComercial = lazy(() => import("../calendario/CalendarioComercial.jsx"));
+const RedesSociais = lazy(() => import("../empresa/redesSociais/RedesSociais.jsx"));
 
 const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const data = (ts) => (ts ? new Date(ts).toLocaleDateString("pt-BR") : "—");
@@ -19,6 +20,7 @@ const AREAS = {
   calendario: { label: "Calendário", Icon: CalendarDays },
   materiais: { label: "Materiais", Icon: FolderOpen },
   financeiro: { label: "Remuneração", Icon: Wallet },
+  instagram: { label: "Redes sociais", Icon: MessageCircle },
 };
 const STATUS_TAREFA = { pending: ["Aguardando", "muted"], in_progress: ["Em andamento", "indigo"], awaiting_approval: ["Aguardando aprovação", "amber"], done: ["Concluída", "brand"], cancelled: ["Cancelada", "red"] };
 
@@ -214,6 +216,7 @@ function Ambiente({ user, onLogout }) {
             {area === "calendario" && <Suspense fallback={<div className="vx-spinner" />}><CalendarioComercial companyId={cid} /></Suspense>}
             {area === "materiais" && <Materiais base={base} />}
             {area === "financeiro" && <Remuneracao base={base} />}
+            {area === "instagram" && <Suspense fallback={<div className="vx-spinner" />}><RedesSociais papel="membro" empresaEquipe={cid} aviso={(t) => setErro(t)} /></Suspense>}
           </>
         )}
       </div>

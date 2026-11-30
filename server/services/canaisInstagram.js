@@ -10,7 +10,7 @@ import db, { agora } from "../db.js";
 import { graph, buscar, cifrar, decifrar, versaoGraph, ErroMeta } from "./meta.js";
 import { notificar } from "../routes/notifications.js";
 import {
-  conexaoPorId, salvarConexao, marcarErroConexao, encerrarConexao, apagarConexao, registrarMensagem, conversaDoUsuario, erroCanal, ler,
+  conexaoPorId, salvarConexao, marcarErroConexao, encerrarConexao, apagarConexao, registrarMensagem, atualizarStatus, conversaDoUsuario, erroCanal, ler,
 } from "./canais.js";
 import { janelaAberta, bytes, LIMITE_TEXTO } from "../../shared/canais.js";
 
@@ -46,16 +46,19 @@ async function tokenCurto(code) {
   return d;
 }
 
-export async function concluirLogin({ companyId, userId, code }) {
+export async function concluirLogin({ companyId, sellerId = null, userId, code }) {
   const curto = await tokenCurto(code);
+  const permissoes = (Array.isArray(curto.permissions) ? curto.permissions : String(curto.permissions || "").split(",")).map((x) => String(x).trim()).filter(Boolean);
   const longo = await graph("https://graph.instagram.com/access_token", { params: { grant_type: "ig_exchange_token", client_secret: process.env.INSTAGRAM_APP_SECRET, access_token: curto.access_token } });
   const token = longo.access_token;
   const eu = await graph(`${API()}/me`, { token, params: { fields: "user_id,id,username,name,profile_picture_url" } });
   const contaId = String(eu.user_id || curto.user_id || eu.id || "");
   if (!contaId) throw new ErroMeta("O Instagram não informou a conta.");
+  const anterior = db.prepare("SELECT dados FROM canais_conexoes WHERE canal = 'instagram' AND externoId = ? AND companyId = ?").get(contaId, companyId);
   const conexao = salvarConexao({
-    companyId, canal: "instagram", externoId: contaId, contaId: String(eu.id || ""), nome: eu.username || "", foto: eu.profile_picture_url || "",
-    token: cifrar(token), tokenExpiraEm: longo.expires_in ? agora() + Number(longo.expires_in) * 1000 : null, userId, dados: { nomePerfil: eu.name || "" },
+    companyId, sellerId, canal: "instagram", externoId: contaId, contaId: String(eu.id || ""), nome: eu.username || "", foto: eu.profile_picture_url || "",
+    token: cifrar(token), tokenExpiraEm: longo.expires_in ? agora() + Number(longo.expires_in) * 1000 : null, userId,
+    dados: { nomePerfil: eu.name || "", permissoes: permissoes.length ? permissoes : ESCOPOS, autorizados: ler(anterior?.dados, {}).autorizados || [] },
   });
   try {
     await assinar(contaId, token);
@@ -131,6 +134,14 @@ const ANEXO = { image: "imagem", video: "video", audio: "audio", file: "document
 const ROTULO_ANEXO = { story_mention: "Mencionou você nos stories", share: "Compartilhou uma publicação", ig_reel: "Enviou um reel", reel: "Enviou um reel" };
 
 function tratarDirect(c, e) {
+  // Visualizado: marca como lidas as mensagens enviadas até a indicada.
+  if (e.read?.mid) {
+    const alvo = db.prepare(`SELECT m.em, v.id AS conv FROM canais_mensagens m JOIN canais_conversas v ON v.id = m.conversaId WHERE v.conexaoId = ? AND m.externoId = ?`).get(c.id, String(e.read.mid));
+    if (!alvo) return false;
+    let mudou = false;
+    for (const l of db.prepare("SELECT externoId FROM canais_mensagens WHERE conversaId = ? AND direcao = 'enviada' AND em <= ?").all(alvo.conv, alvo.em)) mudou = atualizarStatus(c, l.externoId, "read") || mudou;
+    return mudou;
+  }
   const m = e.message || (e.postback ? { mid: e.postback.mid, text: e.postback.title } : null);
   if (!m?.mid) return false;
   if (m.is_deleted) {
@@ -140,10 +151,11 @@ function tratarDirect(c, e) {
   const contato = String((minha ? e.recipient?.id : e.sender?.id) || "");
   if (!contato || ehMinha(c, contato)) return false;
   const anexo = (m.attachments || [])[0];
+  const respostaA = m.reply_to?.mid ? resumoDe(c, m.reply_to.mid) : null;
   const r = registrarMensagem(c, {
     contato, externoId: m.mid, direcao: minha ? "enviada" : "recebida", origem: minha ? "celular" : "cliente", em: Number(e.timestamp) || agora(), status: minha ? "sent" : "",
     tipo: anexo ? ANEXO[anexo.type] || "outro" : "texto", texto: m.text || (anexo ? ROTULO_ANEXO[anexo.type] || "" : ""),
-    dados: anexo?.payload?.url ? { url: anexo.payload.url } : {},
+    dados: { ...(anexo?.payload?.url ? { url: anexo.payload.url } : {}), ...(respostaA ? { respostaA } : {}) },
   });
   if (r?.nova) buscarPerfil(c, r.conversaId, contato).catch(() => null);
   return !!r?.nova;
@@ -163,29 +175,48 @@ function tratarComentario(c, { field, value: v = {} }) {
   }
   const contato = String(v.from?.id || v.from?.username || "");
   if (!contato) return false;
-  return !!registrarMensagem(c, {
+  const r = registrarMensagem(c, {
     conversaTipo: "comentario", contato, usuario: v.from?.username || "", midiaId: dados.midiaPublicacao, externoId: comentarioId,
     direcao: "recebida", origem: "cliente", texto: v.text || "", dados, em: agora(),
-  })?.nova;
+  });
+  if (r?.nova) buscarPublicacao(c, r.conversaId, dados.midiaPublicacao).catch(() => null);
+  return !!r?.nova;
+}
+
+const resumoDe = (c, mid) => {
+  const m = db.prepare(`SELECT m.externoId, m.texto, m.tipo FROM canais_mensagens m JOIN canais_conversas v ON v.id = m.conversaId WHERE v.conexaoId = ? AND m.externoId = ?`).get(c.id, String(mid));
+  return m ? { externoId: m.externoId, texto: (m.texto || "").slice(0, 140), tipo: m.tipo } : { externoId: String(mid), texto: "" };
+};
+
+// Publicação do comentário (miniatura, legenda e link).
+async function buscarPublicacao(c, conversaId, midiaId) {
+  if (!midiaId) return;
+  const v = db.prepare("SELECT midiaInfo FROM canais_conversas WHERE id = ?").get(conversaId);
+  if (ler(v?.midiaInfo, {}).id === midiaId) return;
+  const p = await graph(`${API()}/${midiaId}`, { token: decifrar(c.token), params: { fields: "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp" } });
+  db.prepare("UPDATE canais_conversas SET midiaInfo = ? WHERE id = ?").run(JSON.stringify({
+    id: p.id, legenda: String(p.caption || "").slice(0, 300), link: p.permalink || "", imagem: p.media_type === "VIDEO" ? p.thumbnail_url || "" : p.media_url || p.thumbnail_url || "", em: Date.parse(p.timestamp) || null,
+  }), conversaId);
 }
 
 // Nome e @ de quem mandou o direct (o aviso só traz o id).
 async function buscarPerfil(c, conversaId, igsid) {
   const v = db.prepare("SELECT usuario FROM canais_conversas WHERE id = ?").get(conversaId);
   if (!v || v.usuario) return;
-  const p = await graph(`${API()}/${igsid}`, { token: decifrar(c.token), params: { fields: "name,username" } });
-  if (p?.username || p?.name) db.prepare("UPDATE canais_conversas SET usuario = ?, nome = CASE WHEN nome = '' THEN ? ELSE nome END WHERE id = ?").run(p.username || "", p.name || "", conversaId);
+  const p = await graph(`${API()}/${igsid}`, { token: decifrar(c.token), params: { fields: "name,username,profile_pic" } });
+  if (p?.username || p?.name) db.prepare("UPDATE canais_conversas SET usuario = ?, nome = CASE WHEN nome = '' THEN ? ELSE nome END, foto = CASE WHEN ? != '' THEN ? ELSE foto END WHERE id = ?").run(p.username || "", p.name || "", p.profile_pic || "", p.profile_pic || "", conversaId);
 }
 
 // ── Responder ─────────────────────────────────────────────────────────────
 
 // Direct: dentro de 24h da última mensagem da pessoa. Comentário: resposta
 // pública, ou uma única mensagem privada em até 7 dias (regra da Meta).
-export async function responder(user, conversaId, { texto, comentarioId = "", privado = false }) {
+export async function responder(user, conversaId, { texto, comentarioId = "", privado = false, respostaA = "", anexo = null }) {
   const v = conversaDoUsuario(user, conversaId);
   if (!v || v.canal !== "instagram") throw erroCanal("Conversa não encontrada.", 404);
   const t = String(texto || "").trim();
-  if (!t) throw erroCanal("Escreva a mensagem.");
+  if (!t && !anexo) throw erroCanal("Escreva a mensagem.");
+  if (anexo && v.tipo === "comentario") throw erroCanal("Comentários aceitam só texto.");
   if (bytes(t) > LIMITE_TEXTO.instagram) throw erroCanal("Mensagem muito longa para o Instagram (máximo 1000 caracteres).");
   const c = conexaoPorId(v.conexaoId);
   if (c?.status !== "ativa") throw erroCanal("Este Instagram está desconectado. Conecte de novo para responder.", 409);
@@ -207,13 +238,30 @@ export async function responder(user, conversaId, { texto, comentarioId = "", pr
       registrarMensagem(c, { conversaTipo: "comentario", contato: v.contatoExterno, externoId: r.id, direcao: "enviada", origem: "rycs", texto: t, status: "sent", autorUserId: user.id, em: agora(), dados: { comentarioId: r.id } });
       return { id: r.id };
     }
-    if (!janelaAberta(v.ultimaRecebidaEm)) throw erroCanal("Passaram 24h desde a última mensagem da pessoa. Responda pelo aplicativo do Instagram: a mensagem aparece aqui.", 409);
-    const r = await graph(`${API()}/${c.externoId}/messages`, { token, metodo: "POST", dados: { recipient: { id: v.contatoExterno }, message: { text: t } } });
-    registrarMensagem(c, { contato: v.contatoExterno, externoId: r.message_id, direcao: "enviada", origem: "rycs", texto: t, status: "sent", autorUserId: user.id, em: agora() });
+    if (!janelaAberta(v.ultimaRecebidaEm)) throw erroCanal("Passaram 24h desde a última mensagem da pessoa. Pela regra da Meta, responda pelo aplicativo do Instagram: a mensagem aparece aqui.", 409);
+    const mensagem = anexo ? { attachment: { type: anexo.tipoMeta, payload: { url: anexo.url } } } : { text: t };
+    const r = await graph(`${API()}/${c.externoId}/messages`, { token, metodo: "POST", dados: { recipient: { id: v.contatoExterno }, message: mensagem, ...(respostaA ? { reply_to: { mid: respostaA } } : {}) } });
+    const resumo = respostaA ? resumoDe(c, respostaA) : null;
+    registrarMensagem(c, {
+      contato: v.contatoExterno, externoId: r.message_id, direcao: "enviada", origem: "rycs", texto: anexo ? anexo.nome : t, status: "sent", autorUserId: user.id, em: agora(),
+      tipo: anexo ? anexo.tipo : "texto", dados: { ...(anexo ? { arquivoId: anexo.arquivoId, nomeArquivo: anexo.nome } : {}), ...(resumo ? { respostaA: resumo } : {}) },
+    });
     return { id: r.message_id };
   } catch (e) {
     if (e instanceof ErroMeta && e.codigo === 190) marcarErroConexao(c.id, e.message, { expirou: true });
     throw e;
+  }
+}
+
+// Confere se o token ainda vale (botão "Verificar conexão").
+export async function verificar(conexao) {
+  try {
+    await graph(`${API()}/me`, { token: decifrar(conexao.token), params: { fields: "user_id,username" } });
+    db.prepare("UPDATE canais_conexoes SET ultimoErro = '', status = 'ativa', atualizadoEm = ? WHERE id = ?").run(agora(), conexao.id);
+    return { ok: true };
+  } catch (e) {
+    marcarErroConexao(conexao.id, e.message, { expirou: e instanceof ErroMeta && e.codigo === 190 });
+    return { ok: false, erro: e.message };
   }
 }
 

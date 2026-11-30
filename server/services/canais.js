@@ -102,6 +102,29 @@ db.exec(`
 if (!db.prepare("PRAGMA table_info(canais_conexoes)").all().some((c) => c.name === "apelido")) {
   db.exec("ALTER TABLE canais_conexoes ADD COLUMN apelido TEXT DEFAULT ''");
 }
+// Gestão do atendimento (aditivo): situação, responsável, etiquetas, foto e publicação.
+for (const [col, def] of [
+  ["atendimento", "TEXT NOT NULL DEFAULT 'aberta'"], ["responsavelTipo", "TEXT"], ["responsavelId", "TEXT"],
+  ["etiquetas", "TEXT NOT NULL DEFAULT '[]'"], ["foto", "TEXT NOT NULL DEFAULT ''"], ["midiaInfo", "TEXT NOT NULL DEFAULT '{}'"], ["finalizadaEm", "INTEGER"],
+]) if (!db.prepare("PRAGMA table_info(canais_conversas)").all().some((c) => c.name === col)) db.exec(`ALTER TABLE canais_conversas ADD COLUMN ${col} ${def}`);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS canais_notas (
+    id TEXT PRIMARY KEY, conversaId TEXT NOT NULL, companyId TEXT NOT NULL, autorUserId TEXT NOT NULL, autorNome TEXT NOT NULL DEFAULT '',
+    texto TEXT NOT NULL, criadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_canais_notas_conversa ON canais_notas(conversaId, criadoEm);
+  CREATE TABLE IF NOT EXISTS canais_respostas (
+    id TEXT PRIMARY KEY, companyId TEXT, sellerId TEXT, titulo TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_canais_respostas_dono ON canais_respostas(companyId, sellerId);
+  CREATE TABLE IF NOT EXISTS canais_arquivos (
+    id TEXT PRIMARY KEY, companyId TEXT NOT NULL, chave TEXT NOT NULL, mime TEXT NOT NULL, nome TEXT NOT NULL, tamanho INTEGER NOT NULL, criadoEm INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS canais_pendentes (
+    id TEXT PRIMARY KEY, canal TEXT NOT NULL, companyId TEXT NOT NULL, sellerId TEXT, userId TEXT NOT NULL,
+    token TEXT NOT NULL, opcoes TEXT NOT NULL DEFAULT '[]', permissoes TEXT NOT NULL DEFAULT '[]', expiraEm INTEGER NOT NULL, criadoEm INTEGER NOT NULL
+  );
+`);
 
 export const erroCanal = (msg, status = 400) => Object.assign(new Error(msg), { validacao: true, http: status });
 
@@ -115,7 +138,7 @@ export function salvarConexao(c) {
   const t = agora();
   const existe = conexaoPorExterno(c.canal, c.externoId);
   if (existe && (existe.companyId !== c.companyId || (existe.sellerId || null) !== (c.sellerId || null))) {
-    if (existe.status !== "desconectada") throw erroCanal(c.canal === "whatsapp" ? "Este número já está conectado em outra conta da RYCS." : "Este Instagram já está conectado em outra conta da RYCS.", 409);
+    if (existe.status !== "desconectada") throw erroCanal({ whatsapp: "Este número já está conectado em outra conta da RYCS.", messenger: "Esta Página do Facebook já está conectada em outra conta da RYCS." }[c.canal] || "Este Instagram já está conectado em outra conta da RYCS.", 409);
     // Número que mudou de dono: a conexão antiga fica guardada com o histórico
     // de quem a fez, e a nova começa do zero.
     db.prepare("UPDATE canais_conexoes SET externoId = externoId || '#' || id, atualizadoEm = ? WHERE id = ?").run(t, existe.id);
@@ -154,10 +177,15 @@ export function apagarConexao(id) {
   })();
 }
 
-const resumo = (c) => ({
-  id: c.id, canal: c.canal, status: c.status, nome: c.nome, numero: c.numero, foto: c.foto, coexistencia: !!c.coexistencia,
-  auditoriaIA: !!c.auditoriaIA, sellerId: c.sellerId, vendedor: c.vendedor || "", ultimoEventoEm: c.ultimoEventoEm, ultimoErro: c.ultimoErro, criadoEm: c.criadoEm,
-});
+const resumo = (c) => {
+  const d = ler(c.dados, {});
+  return {
+    id: c.id, canal: c.canal, status: c.status, nome: c.nome, numero: c.numero, foto: c.foto, coexistencia: !!c.coexistencia,
+    auditoriaIA: !!c.auditoriaIA, sellerId: c.sellerId, vendedor: c.vendedor || "", ultimoEventoEm: c.ultimoEventoEm, ultimoErro: c.ultimoErro, criadoEm: c.criadoEm,
+    tokenExpiraEm: c.tokenExpiraEm || null, permissoes: Array.isArray(d.permissoes) ? d.permissoes : null, autorizados: Array.isArray(d.autorizados) ? d.autorizados : [],
+    nomePerfil: d.nomePerfil || "", instagramVinculado: d.instagramVinculado || null,
+  };
+};
 export function listarConexoes({ companyId, canal, sellerId = undefined }) {
   const cond = ["c.companyId = ?", "c.status != 'desconectada'"], args = [companyId];
   if (canal) { cond.push("c.canal = ?"); args.push(canal); }
@@ -217,16 +245,18 @@ export function registrarMensagem(conexao, m) {
     let conv = db.prepare(`SELECT * FROM canais_conversas WHERE conexaoId = ? AND tipo = ? AND (contatoExterno = ?
       OR (? != '' AND (contatoAlternativo = ? OR contatoExterno = ?)))`).get(conexao.id, tipo, contato, m.contatoAlternativo || "", m.contatoAlternativo || "", m.contatoAlternativo || "");
     // WhatsApp pessoal do vendedor: só guarda conversa com lead de empresa onde atende.
-    if (conexao.sellerId && !lead && !conv?.leadId) return null;
+    // Redes sociais do profissional não têm telefone para cruzar: ficam guardadas,
+    // mas só ele enxerga (a empresa vê apenas as ligadas a lead dela).
+    if (conexao.sellerId && ["whatsapp", "evolution"].includes(conexao.canal) && !lead && !conv?.leadId) return null;
     // A conversa/mensagem pertencem à empresa do lead (no multi-empresa); nos
     // demais canais, à empresa da conexão. Conversa existente mantém a sua.
     const companyIdMsg = conv?.companyId || lead?.companyId || conexao.companyId || "";
     const t = agora();
     if (!conv) {
       const id = uid();
-      db.prepare(`INSERT INTO canais_conversas (id, conexaoId, companyId, sellerId, canal, tipo, contatoExterno, contatoAlternativo, nome, usuario, telefone, leadId, midiaId, criadoEm)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, conexao.id, companyIdMsg, conexao.sellerId || null, conexao.canal, tipo, contato, m.contatoAlternativo || "", m.nome || "", m.usuario || "", telefone, lead?.id || null, m.midiaId || "", t);
+      db.prepare(`INSERT INTO canais_conversas (id, conexaoId, companyId, sellerId, canal, tipo, contatoExterno, contatoAlternativo, nome, usuario, telefone, leadId, midiaId, foto, criadoEm)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, conexao.id, companyIdMsg, conexao.sellerId || null, conexao.canal, tipo, contato, m.contatoAlternativo || "", m.nome || "", m.usuario || "", telefone, lead?.id || null, m.midiaId || "", m.foto || "", t);
       conv = db.prepare("SELECT * FROM canais_conversas WHERE id = ?").get(id);
     } else {
       db.prepare(`UPDATE canais_conversas SET nome = CASE WHEN ? != '' THEN ? ELSE nome END, usuario = CASE WHEN ? != '' THEN ? ELSE usuario END,
@@ -246,9 +276,13 @@ export function registrarMensagem(conexao, m) {
         ultimaTexto = CASE WHEN ? >= ultimaEm THEN ? ELSE ultimaTexto END, ultimaDirecao = CASE WHEN ? >= ultimaEm THEN ? ELSE ultimaDirecao END,
         ultimaEm = MAX(ultimaEm, ?),
         ultimaRecebidaEm = CASE WHEN ? THEN MAX(COALESCE(ultimaRecebidaEm, 0), ?) ELSE ultimaRecebidaEm END,
-        naoLidas = CASE WHEN ? THEN naoLidas + 1 WHEN ? THEN 0 ELSE naoLidas END WHERE id = ?`)
+        naoLidas = CASE WHEN ? THEN naoLidas + 1 WHEN ? THEN 0 ELSE naoLidas END,
+        atendimento = CASE WHEN ? AND atendimento = 'finalizada' THEN 'aberta' WHEN ? AND atendimento = 'aberta' THEN 'em_atendimento' ELSE atendimento END,
+        finalizadaEm = CASE WHEN ? AND atendimento = 'finalizada' THEN NULL ELSE finalizadaEm END WHERE id = ?`)
       .run(em, rotulo(m), em, m.direcao, em, m.direcao === "recebida" && !historico ? 1 : 0, em,
-        m.direcao === "recebida" && !historico ? 1 : 0, m.direcao === "enviada" && !historico ? 1 : 0, conv.id);
+        m.direcao === "recebida" && !historico ? 1 : 0, m.direcao === "enviada" && !historico ? 1 : 0,
+        m.direcao === "recebida" && !historico ? 1 : 0, m.direcao === "enviada" && m.origem === "rycs" ? 1 : 0,
+        m.direcao === "recebida" && !historico ? 1 : 0, conv.id);
     db.prepare("UPDATE canais_conexoes SET ultimoEventoEm = ? WHERE id = ?").run(t, conexao.id);
     return { conversaId: conv.id, nova: true };
   })();
@@ -272,9 +306,26 @@ export function atualizarStatus(conexao, externoId, status, erro = "") {
 // Empresa: conversas dos números e do Instagram dela, e as dos vendedores com
 // leads dela. Vendedor: só as do próprio número.
 
+// Colaborador interno (equipe da empresa): as rotas montam `user.ctx` depois de
+// conferir o vínculo ativo; sem permissão de gerenciar, vê só o que é dele.
+// Profissional externo: as contas dele e as conversas das contas da empresa que
+// foram atribuídas a ele, enquanto estiver aprovado e autorizado naquela conta.
+const AUTORIZADO_EXTERNO = `EXISTS (SELECT 1 FROM canais_conexoes ax, json_each(ax.dados, '$.autorizados') aj WHERE ax.id = v.conexaoId
+  AND json_extract(aj.value, '$.tipo') = 'externo' AND json_extract(aj.value, '$.id') = ?)`;
 function filtroUsuario(user) {
+  if (user?.ctx?.tipo === "membro") {
+    return user.ctx.gerenciar
+      ? { sql: "v.companyId = ? AND v.sellerId IS NULL AND v.canal IN ('instagram', 'messenger')", args: [user.ctx.companyId] }
+      : { sql: "v.companyId = ? AND v.sellerId IS NULL AND v.canal IN ('instagram', 'messenger') AND v.responsavelTipo = 'interno' AND v.responsavelId = ?", args: [user.ctx.companyId, String(user.ctx.memberId)] };
+  }
   if (user?.role === "empresa" && user.entityId) return { sql: "v.companyId = ? AND (v.sellerId IS NULL OR EXISTS (SELECT 1 FROM leads lx WHERE lx.id = v.leadId AND lx.companyId = v.companyId))", args: [user.entityId] };
-  if (user?.role === "vendedor" && user.entityId) return { sql: "v.sellerId = ?", args: [user.entityId] };
+  if (user?.role === "vendedor" && user.entityId) {
+    return {
+      sql: `(v.sellerId = ? OR (v.sellerId IS NULL AND v.responsavelTipo = 'externo' AND v.responsavelId = ?
+        AND EXISTS (SELECT 1 FROM applications ap WHERE ap.sellerId = ? AND ap.companyId = v.companyId AND ap.status = 'aprovado') AND ${AUTORIZADO_EXTERNO}))`,
+      args: [user.entityId, user.entityId, user.entityId, user.entityId],
+    };
+  }
   throw erroCanal("Sem permissão", 403);
 }
 
@@ -283,10 +334,19 @@ export function conversaDoUsuario(user, id) {
   return db.prepare(`SELECT v.* FROM canais_conversas v WHERE v.id = ? AND ${f.sql}`).get(id, ...f.args) || null;
 }
 
-export function listarConversas(user, { canal, tipo = "", busca = "", conexaoId = "", limite = 200, agoraMs = agora() } = {}) {
+export function listarConversas(user, { canal, tipo = "", busca = "", conexaoId = "", situacao = "", responsavel = "", etiqueta = "", limite = 200, agoraMs = agora() } = {}) {
   const f = filtroUsuario(user);
   const cond = [f.sql], args = [...f.args];
-  if (canal) { cond.push("v.canal = ?"); args.push(canal); }
+  const listaCanais = String(canal || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (listaCanais.length) { cond.push(`v.canal IN (${listaCanais.map(() => "?").join(",")})`); args.push(...listaCanais); }
+  if (situacao === "nao_lidas") cond.push("v.naoLidas > 0");
+  else if (situacao === "aguardando") cond.push("v.ultimaDirecao = 'recebida' AND v.atendimento != 'finalizada'");
+  else if (situacao === "em_atendimento") cond.push("v.atendimento = 'em_atendimento'");
+  else if (situacao === "finalizadas") cond.push("v.atendimento = 'finalizada'");
+  else if (situacao === "abertas") cond.push("v.atendimento != 'finalizada'");
+  if (responsavel === "nenhum") cond.push("v.responsavelId IS NULL");
+  else if (responsavel) { const [rt, ri] = String(responsavel).split(":"); cond.push("v.responsavelTipo = ? AND v.responsavelId = ?"); args.push(rt, ri || ""); }
+  if (etiqueta) { cond.push("EXISTS (SELECT 1 FROM json_each(v.etiquetas) WHERE value = ?)"); args.push(String(etiqueta)); }
   if (tipo) { cond.push("v.tipo = ?"); args.push(tipo); }
   if (conexaoId) { cond.push("v.conexaoId = ?"); args.push(conexaoId); }
   const termo = String(busca || "").trim().toLowerCase();
@@ -295,11 +355,15 @@ export function listarConversas(user, { canal, tipo = "", busca = "", conexaoId 
     cond.push(`(lower(v.nome) LIKE ? OR lower(v.usuario) LIKE ? OR lower(COALESCE(l.nome, '')) LIKE ?${numeros.length >= 4 ? " OR v.telefone LIKE ?" : ""})`);
     args.push(`%${termo}%`, `%${termo}%`, `%${termo}%`, ...(numeros.length >= 4 ? [`%${numeros}%`] : []));
   }
-  return db.prepare(`SELECT v.*, l.nome AS leadNome, l.etapa AS leadEtapa, s.nome AS vendedor, x.nome AS contaNome, x.numero AS contaNumero
+  return db.prepare(`SELECT v.*, l.nome AS leadNome, l.etapa AS leadEtapa, s.nome AS vendedor, x.nome AS contaNome, x.numero AS contaNumero, ${RESPONSAVEL_SQL}
     FROM canais_conversas v JOIN canais_conexoes x ON x.id = v.conexaoId
-    LEFT JOIN leads l ON l.id = v.leadId LEFT JOIN sellers s ON s.id = v.sellerId
+    LEFT JOIN leads l ON l.id = v.leadId LEFT JOIN sellers s ON s.id = v.sellerId ${RESPONSAVEL_JOIN}
     WHERE ${cond.join(" AND ")} ORDER BY v.ultimaEm DESC LIMIT ?`).all(...args, Math.min(500, limite)).map((v) => apresentar(v, agoraMs));
 }
+
+const RESPONSAVEL_SQL = "COALESCE(it.name, rs.nome) AS responsavelNome";
+const RESPONSAVEL_JOIN = `LEFT JOIN internal_team it ON v.responsavelTipo = 'interno' AND it.id = CAST(v.responsavelId AS INTEGER)
+  LEFT JOIN sellers rs ON v.responsavelTipo = 'externo' AND rs.id = v.responsavelId`;
 
 function apresentar(v, agoraMs) {
   return {
@@ -309,6 +373,9 @@ function apresentar(v, agoraMs) {
     naoLidas: v.naoLidas, ultima: { em: v.ultimaEm, texto: v.ultimaTexto, direcao: v.ultimaDirecao },
     janelaAte: janelaAberta(v.ultimaRecebidaEm, agoraMs),
     esperandoDesde: v.ultimaDirecao === "recebida" ? v.ultimaEm : null,
+    foto: v.foto || "", atendimento: v.atendimento || "aberta", etiquetas: ler(v.etiquetas, []), contatoExterno: v.contatoExterno,
+    responsavel: v.responsavelId ? { tipo: v.responsavelTipo, id: v.responsavelId, nome: v.responsavelNome || "" } : null,
+    publicacao: v.tipo === "comentario" ? ler(v.midiaInfo, {}) : null, propria: !!v.sellerId,
   };
 }
 
@@ -316,14 +383,79 @@ export function abrirConversa(user, id, { marcarLida = true, agoraMs = agora() }
   const v = conversaDoUsuario(user, id);
   if (!v) return null;
   if (marcarLida && v.naoLidas) db.prepare("UPDATE canais_conversas SET naoLidas = 0 WHERE id = ?").run(id);
-  const linha = db.prepare(`SELECT v.*, l.nome AS leadNome, l.etapa AS leadEtapa, s.nome AS vendedor, x.nome AS contaNome, x.numero AS contaNumero, x.status AS contaStatus
-    FROM canais_conversas v JOIN canais_conexoes x ON x.id = v.conexaoId LEFT JOIN leads l ON l.id = v.leadId LEFT JOIN sellers s ON s.id = v.sellerId WHERE v.id = ?`).get(id);
-  const mensagens = db.prepare("SELECT id, direcao, origem, tipo, texto, dados, status, erro, em FROM (SELECT * FROM canais_mensagens WHERE conversaId = ? ORDER BY em DESC LIMIT 500) ORDER BY em").all(id)
-    .map((m) => { const d = ler(m.dados, {}); return { ...m, dados: undefined, midia: !!(d.midiaId || d.url), comentarioId: d.comentarioId || null, linkMidia: d.permalink || null }; });
+  const linha = db.prepare(`SELECT v.*, l.nome AS leadNome, l.etapa AS leadEtapa, s.nome AS vendedor, x.nome AS contaNome, x.numero AS contaNumero, x.status AS contaStatus, ${RESPONSAVEL_SQL}
+    FROM canais_conversas v JOIN canais_conexoes x ON x.id = v.conexaoId LEFT JOIN leads l ON l.id = v.leadId LEFT JOIN sellers s ON s.id = v.sellerId ${RESPONSAVEL_JOIN} WHERE v.id = ?`).get(id);
+  const mensagens = db.prepare("SELECT id, externoId, direcao, origem, tipo, texto, dados, status, erro, autorUserId, em FROM (SELECT * FROM canais_mensagens WHERE conversaId = ? ORDER BY em DESC LIMIT 500) ORDER BY em").all(id)
+    .map((m) => {
+      const d = ler(m.dados, {});
+      return { ...m, dados: undefined, autorUserId: undefined, midia: !!(d.midiaId || d.url || d.arquivoId), comentarioId: d.comentarioId || null, linkMidia: d.permalink || null,
+        nomeArquivo: d.nomeArquivo || null, respostaA: d.respostaA || null, privadaEm: d.privadaEm || null };
+    });
   return { ...apresentar(linha, agoraMs), conectada: linha.contaStatus === "ativa", mensagens };
 }
 
 export const ler = (json, padrao) => { try { return JSON.parse(json || "") ?? padrao; } catch { return padrao; } };
+
+// ── Gestão do atendimento ─────────────────────────────────────────────────
+
+const ETIQUETA_MAX = 30;
+export function atualizarAtendimento(user, id, { atendimento, responsavel, etiquetas } = {}) {
+  const v = conversaDoUsuario(user, id);
+  if (!v) throw erroCanal("Conversa não encontrada.", 404);
+  const sets = [], args = [];
+  if (atendimento !== undefined) {
+    if (!["aberta", "em_atendimento", "finalizada"].includes(atendimento)) throw erroCanal("Situação inválida.");
+    sets.push("atendimento = ?", "finalizadaEm = ?"); args.push(atendimento, atendimento === "finalizada" ? agora() : null);
+  }
+  if (etiquetas !== undefined) {
+    const lista = [...new Set((Array.isArray(etiquetas) ? etiquetas : []).map((e) => String(e || "").trim().slice(0, ETIQUETA_MAX)).filter(Boolean))].slice(0, 15);
+    sets.push("etiquetas = ?"); args.push(JSON.stringify(lista));
+  }
+  if (responsavel !== undefined) {
+    // Só a empresa (ou colaborador que gerencia) distribui, e só nas contas dela.
+    const podeDistribuir = (user.role === "empresa" && !user.ctx) || (user.ctx?.tipo === "membro" && user.ctx.gerenciar);
+    if (!podeDistribuir) throw erroCanal("Só a empresa distribui os atendimentos.", 403);
+    if (v.sellerId) throw erroCanal("Conversas da conta pessoal de um profissional não podem ser transferidas.", 409);
+    if (responsavel === null) { sets.push("responsavelTipo = NULL", "responsavelId = NULL"); }
+    else {
+      const tipo = responsavel?.tipo, rid = String(responsavel?.id || "");
+      if (tipo === "interno") {
+        if (!db.prepare("SELECT 1 FROM internal_team WHERE id = ? AND companyId = ? AND status = 'active'").get(Number(rid), v.companyId)) throw erroCanal("Colaborador não encontrado.", 404);
+      } else if (tipo === "externo") {
+        if (!vendedorAprovado(v.companyId, rid)) throw erroCanal("Profissional não aprovado nesta empresa.", 403);
+        const conexao = conexaoPorId(v.conexaoId);
+        if (!(ler(conexao?.dados, {}).autorizados || []).some((a) => a.tipo === "externo" && String(a.id) === rid))
+          throw erroCanal("Autorize este profissional na conta conectada antes de transferir.", 403);
+      } else throw erroCanal("Responsável inválido.");
+      sets.push("responsavelTipo = ?", "responsavelId = ?"); args.push(tipo, rid);
+      if (v.atendimento === "aberta") sets.push("atendimento = 'em_atendimento'");
+    }
+  }
+  if (!sets.length) return conversaDoUsuario(user, id);
+  db.prepare(`UPDATE canais_conversas SET ${sets.join(", ")} WHERE id = ?`).run(...args, v.id);
+  return conversaDoUsuario(user, id);
+}
+
+export function listarNotas(user, id) {
+  const v = conversaDoUsuario(user, id);
+  if (!v) throw erroCanal("Conversa não encontrada.", 404);
+  return db.prepare("SELECT id, autorNome, texto, criadoEm, autorUserId = ? AS minha FROM canais_notas WHERE conversaId = ? ORDER BY criadoEm DESC").all(user.id, v.id).map((n) => ({ ...n, minha: !!n.minha }));
+}
+export function adicionarNota(user, id, texto, autorNome) {
+  const v = conversaDoUsuario(user, id);
+  if (!v) throw erroCanal("Conversa não encontrada.", 404);
+  const t = String(texto || "").trim().slice(0, 2000);
+  if (!t) throw erroCanal("Escreva a anotação.");
+  const nid = uid();
+  db.prepare("INSERT INTO canais_notas (id, conversaId, companyId, autorUserId, autorNome, texto, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)").run(nid, v.id, v.companyId, user.id, String(autorNome || "").slice(0, 120), t, agora());
+  return nid;
+}
+export function apagarNota(user, id, notaId) {
+  const v = conversaDoUsuario(user, id);
+  if (!v) throw erroCanal("Conversa não encontrada.", 404);
+  const r = db.prepare("DELETE FROM canais_notas WHERE id = ? AND conversaId = ? AND autorUserId = ?").run(notaId, v.id, user.id);
+  if (!r.changes) throw erroCanal("Só quem escreveu pode apagar a anotação.", 403);
+}
 
 export function naoLidas(user) {
   const f = filtroUsuario(user);
@@ -331,24 +463,27 @@ export function naoLidas(user) {
 }
 
 // Liga a conversa a um lead novo. A empresa escolhe o profissional aprovado.
+// Empresa (ou colaborador da equipe) escolhe o profissional; o profissional cria para si.
 export function criarLeadDaConversa(user, id, { sellerId, campaignId = null, nome = "" }) {
-  if (user.role !== "empresa") throw erroCanal("Só a empresa transforma conversa em lead.", 403);
   const v = conversaDoUsuario(user, id);
   if (!v) throw erroCanal("Conversa não encontrada.", 404);
+  if (user.role === "vendedor" && !user.ctx) sellerId = user.entityId;
   if (v.leadId && db.prepare("SELECT 1 FROM leads WHERE id = ?").get(v.leadId)) throw erroCanal("Esta conversa já está ligada a um lead.", 409);
-  if (!vendedorAprovado(user.entityId, sellerId))
-    throw erroCanal("Escolha um profissional aprovado da sua empresa.");
-  const campanha = campaignId && db.prepare("SELECT id FROM campaigns WHERE id = ? AND companyId = ?").get(campaignId, user.entityId) ? campaignId : null;
+  if (!vendedorAprovado(v.companyId, sellerId))
+    throw erroCanal(user.role === "vendedor" && !user.ctx ? "Você precisa estar aprovado nesta empresa para criar o lead." : "Escolha um profissional aprovado da empresa.");
+  const companyIdLead = v.companyId;
+  const campanha = campaignId && db.prepare("SELECT id FROM campaigns WHERE id = ? AND companyId = ?").get(campaignId, companyIdLead) ? campaignId : null;
   const t = agora();
   const leadId = uid();
   const nomeLead = String(nome || "").trim() || v.nome || (v.usuario ? `@${v.usuario}` : "") || (v.telefone ? `+${v.telefone}` : "Contato");
   db.transaction(() => {
     db.prepare(`INSERT INTO leads (id, sellerId, companyId, campaignId, nome, telefone, email, origem, etapa, valorEstimado, criadoEm, atualizadoEm)
-      VALUES (?, ?, ?, ?, ?, ?, '', ?, 'novo', 0, ?, ?)`).run(leadId, sellerId, user.entityId, campanha, nomeLead.slice(0, 160), v.telefone || "", v.canal, t, t);
+      VALUES (?, ?, ?, ?, ?, ?, '', ?, 'novo', 0, ?, ?)`).run(leadId, sellerId, companyIdLead, campanha, nomeLead.slice(0, 160), v.telefone || "", v.canal, t, t);
+    const origem = { instagram: v.tipo === "comentario" ? "um comentário no Instagram" : "um direct do Instagram", messenger: v.tipo === "comentario" ? "um comentário no Facebook" : "uma conversa do Messenger" }[v.canal] || "uma conversa do WhatsApp";
     db.prepare("INSERT INTO lead_events (id, leadId, sellerId, tipo, observacao, criadoEm) VALUES (?, ?, ?, 'nota', ?, ?)")
-      .run(uid(), leadId, sellerId, `Lead criado a partir de ${v.canal === "instagram" ? (v.tipo === "comentario" ? "um comentário no Instagram" : "um direct do Instagram") : "uma conversa do WhatsApp"}${v.usuario ? ` (@${v.usuario})` : ""}.`, t);
+      .run(uid(), leadId, sellerId, `Lead criado a partir de ${origem}${v.usuario ? ` (@${v.usuario})` : ""}.`, t);
     db.prepare("UPDATE canais_conversas SET leadId = ? WHERE id = ?").run(leadId, id);
   })();
-  vincularLeadAutomaticamente(leadId, user.entityId, campanha);
+  vincularLeadAutomaticamente(leadId, companyIdLead, campanha);
   return { leadId, sellerId, nome: nomeLead };
 }
