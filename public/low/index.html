@@ -674,27 +674,12 @@ ul, ol { list-style: none; }
   transition: transform .5s;
 }
 .solution-card:hover { transform: translateY(-6px); }
-.solution-img-wrap { position: relative; aspect-ratio: 4/3; overflow: hidden; background: var(--background); }
-.solution-img-wrap img { width: 100%; height: 100%; object-fit: cover; transition: transform .7s; }
-.solution-card:hover .solution-img-wrap img { transform: scale(1.05); }
-.solution-img-fade {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 50%;
-  background: linear-gradient(to top, var(--card), transparent);
-}
-.solution-num {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  font-family: var(--font-serif);
-  font-size: 3rem;
-  color: oklch(0.92 0.05 235 / 90%);
-  font-style: italic;
-  text-shadow: 0 2px 8px oklch(0 0 0 / 50%);
-}
-.solution-body { display: flex; flex-direction: column; flex: 1; padding: 1.5rem; padding-top: .5rem; }
+.sol-screen-wrap { padding: .75rem .75rem 0; }
+.sol-screen { background: #fff; color: #142238; border-radius: .875rem; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,.18); font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 12px; }
+.solution-body { display: flex; flex-direction: column; flex: 1; padding: 1.25rem; }
+.sol-num { font-size: .625rem; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: oklch(0.6 0.12 258); margin-bottom: .375rem; display: block; }
+.sol-outcome { margin-top: .875rem; font-size: .8125rem; color: var(--muted-fg); line-height: 1.55; }
+.sol-outcome strong { color: var(--brand-glow); }
 .solution-name { font-size: 1.25rem; font-weight: 600; }
 .solution-tagline { display: none; }
 .solution-desc { margin-top: .75rem; font-size: .875rem; color: var(--muted-fg); line-height: 1.6; }
@@ -1392,43 +1377,115 @@ function checkSVG(color) {
   });
 })();
 
-// Solutions
+// Solutions — Interactive Cards
 (function(){
   const grid = document.getElementById('solutions-grid');
+  if (!grid) return;
+  const fmt = v => '$' + Number(v).toLocaleString('en-US',{maximumFractionDigits:0});
+
+  function hd(mod){return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e8edf5;background:#fbfcff;flex-shrink:0"><span style="font-weight:900;font-size:13px;letter-spacing:-1px;color:#142238"><span style="color:#256bfa">◈</span> RYCS</span><span style="color:#75839a;font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${mod}</span></div>`;}
+  function bd(html){return `<div style="padding:12px 12px 10px;flex:1;overflow:hidden">${html}</div>`;}
+  function th(title,hint){return `<div style="font-size:13px;font-weight:700;margin:0 0 2px;letter-spacing:-.3px;color:#142238">${title}</div><div style="font-size:9.5px;color:#8490a2;margin:0 0 10px;line-height:1.4">${hint}</div>`;}
+  function pr(init,name,info,btnId,btnText){return `<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><div style="width:26px;height:26px;border-radius:50%;background:#e9f1ff;color:#2465da;font-size:9px;font-weight:750;display:grid;place-items:center;flex-shrink:0">${init}</div><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block;line-height:1.2">${name}</strong><small style="font-size:8.5px;color:#7a8799">${info}</small></div>${btnId?`<button id="${btnId}" style="border:none;border-radius:6px;background:#eaf2ff;color:#1761d9;font-weight:700;padding:5px 8px;font-size:9px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:.15s">${btnText}</button>`:''}</div>`;}
+  function rf(label,id){return `<div style="background:#f2fbf6;border-top:1px solid #dceee4;padding:8px 12px;flex-shrink:0"><div style="color:#56806c;font-size:8.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:1px">${label}</div><div id="${id}" style="color:#07934c;font-size:19px;font-weight:850;letter-spacing:-1px;font-variant-numeric:tabular-nums">$0</div></div>`;}
+  function pb(text,id){return `<button id="${id}" style="border:none;border-radius:7px;background:#246bfa;color:#fff;font-weight:700;padding:9px 12px;font-size:10.5px;cursor:pointer;font-family:inherit;width:100%;margin-top:10px;transition:.15s">${text}</button>`;}
+
+  const SCREENS = [
+    // 01 — Global Sales Marketplace
+    {mod:'Marketplace',out:'expandir para novos mercados com um time de vendas sob demanda.',
+     html(u){return hd('Marketplace')+`<div style="display:flex;flex-direction:column;flex:1">${bd(th('Monte seu time','Ative profissionais globais e simule o potencial.')+pr('SJ','Sarah J.','New York · SDR',`a1${u}`,'+ Ativar')+pr('MB','Michael B.','London · BDR',`a2${u}`,'+ Ativar')+pr('ED','Emily D.','Dubai · Closer',`a3${u}`,'+ Ativar'))}${rf('Potencial simulado',`ar${u}`)}</div>`;},
+     init(el,u){const avs=[2,3,5];const done=new Set();let rev=0;const revEl=el.querySelector(`#ar${u}`);[1,2,3].forEach(i=>{const btn=el.querySelector(`#a${i}${u}`);if(!btn)return;btn.addEventListener('click',()=>{if(done.has(i))return;done.add(i);rev+=avs[i-1]*500;btn.style.background='#e5f7ed';btn.style.color='#13864b';btn.textContent='✓ Ativado';if(revEl)revEl.textContent=fmt(rev);});});}
+    },
+    // 02 — Sales Campaign Builder
+    {mod:'Campanhas',out:'criar campanhas internacionais e alcançar novos clientes rapidamente.',
+     html(u){return hd('Campanhas')+bd(th('Crie uma campanha','Defina mercado e objetivo, lance em 1 clique.')+`<div style="margin-bottom:8px"><label style="display:block;font-size:9px;font-weight:700;color:#64748b;margin-bottom:4px;letter-spacing:.05em;text-transform:uppercase">Mercado</label><select id="mk${u}" style="width:100%;border:1px solid #dce4ef;border-radius:7px;padding:7px;font-size:10px;background:#fff;color:#142238;font-family:inherit"><option>🇺🇸 United States</option><option>🇦🇪 Dubai</option><option>🇬🇧 United Kingdom</option><option>🇨🇦 Canada</option></select></div><div><label style="display:block;font-size:9px;font-weight:700;color:#64748b;margin-bottom:4px;letter-spacing:.05em;text-transform:uppercase">Objetivo</label><select id="gk${u}" style="width:100%;border:1px solid #dce4ef;border-radius:7px;padding:7px;font-size:10px;background:#fff;color:#142238;font-family:inherit"><option value="l">Gerar leads</option><option value="m" selected>Agendar reuniões</option><option value="s">Realizar vendas</option></select></div>`+pb('Lançar campanha →',`cb${u}`)+`<div id="cm${u}" style="font-size:9px;color:#13864b;font-weight:700;min-height:14px;margin-top:6px"></div>`);},
+     init(el,u){let done=false;const btn=el.querySelector(`#cb${u}`),msg=el.querySelector(`#cm${u}`),gsel=el.querySelector(`#gk${u}`);const vals={l:1000,m:2000,s:3500};function reset(){done=false;if(btn){btn.textContent='Lançar campanha →';btn.style.background='#246bfa';btn.style.color='#fff';btn.disabled=false;}if(msg)msg.textContent='';}if(gsel)gsel.addEventListener('change',reset);if(btn)btn.addEventListener('click',()=>{if(done)return;done=true;const v=vals[gsel?.value]||2000;if(msg)msg.textContent=`✓ Campanha ativa · potencial ${fmt(v)}`;btn.textContent='✓ Campanha lançada';btn.style.background='#e5f7ed';btn.style.color='#13864b';});}
+    },
+    // 03 — Performance Sales
+    {mod:'Performance',out:'investir apenas em resultados comerciais comprovados.',
+     html(u){const tasks=[{t:'Lead qualificado',c:5},{t:'Reunião realizada',c:15},{t:'Venda realizada',c:30}];return hd('Performance')+`<div style="display:flex;flex-direction:column;flex:1">${bd(th('Pague por resultados','Valide entregas e simule receita gerada.')+tasks.map((tk,i)=>`<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block">${tk.t}</strong><small style="font-size:8.5px;color:#7a8799">Custo: $${tk.c}/entrega</small></div><button id="pt${i}${u}" style="border:none;border-radius:6px;background:#eaf2ff;color:#1761d9;font-weight:700;padding:5px 8px;font-size:9px;cursor:pointer;font-family:inherit;transition:.15s">Validar</button></div>`).join(''))}${rf('Receita simulada',`pr${u}`)}</div>`;},
+     init(el,u){const done=new Set();let rev=0;const revEl=el.querySelector(`#pr${u}`);[0,1,2].forEach(i=>{const btn=el.querySelector(`#pt${i}${u}`);if(!btn)return;btn.addEventListener('click',()=>{if(done.has(i))return;done.add(i);rev+=500;btn.style.background='#e5f7ed';btn.style.color='#13864b';btn.textContent='✓';if(revEl)revEl.textContent=fmt(rev);});});}
+    },
+    // 04 — Lead Finder
+    {mod:'Lead Finder',out:'construir listas de prospectos qualificados sem pesquisa manual.',
+     html(u){const leads=[{ic:'🏢',n:'TechCorp Inc.',i:'Nova York · 50-200 func.',s:85},{ic:'🏭',n:'Global Media',i:'Dubai · 200-500 func.',s:92},{ic:'🏪',n:'StartupXYZ',i:'Londres · 10-50 func.',s:71}];return hd('Lead Finder')+bd(th('Encontre leads','Busque empresas no seu mercado-alvo.')+`<div style="display:flex;gap:5px;margin-bottom:9px"><input id="lfin${u}" placeholder="Buscar empresas..." style="flex:1;border:1px solid #dce4ef;border-radius:7px;padding:7px;font-size:10px;font-family:inherit;color:#142238;min-width:0;outline:none"><button style="border:none;border-radius:7px;background:#246bfa;color:#fff;font-weight:700;padding:7px 10px;font-size:10px;cursor:pointer;font-family:inherit">🔍</button></div>`+leads.map((l,i)=>`<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><span style="font-size:16px">${l.ic}</span><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block">${l.n}</strong><small style="font-size:8.5px;color:#7a8799">${l.i}</small></div><div style="text-align:right;flex-shrink:0"><div style="font-size:9px;color:#246bfa;font-weight:700;margin-bottom:2px">${l.s}%</div><button id="lf${i}${u}" style="border:none;border-radius:5px;background:#eaf2ff;color:#1761d9;font-weight:700;padding:4px 7px;font-size:8.5px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:.15s">Qualificar</button></div></div>`).join(''));},
+     init(el,u){[0,1,2].forEach(i=>{const btn=el.querySelector(`#lf${i}${u}`);if(!btn)return;btn.addEventListener('click',()=>{if(btn.textContent.includes('✓'))return;btn.style.background='#e5f7ed';btn.style.color='#13864b';btn.textContent='✓ Qualificado';});});}
+    },
+    // 05 — Smart CRM
+    {mod:'Smart CRM',out:'ter controle total de cada oportunidade até o fechamento.',
+     html(u){const st=['Prospect','Qualificado','Proposta','Fechado'];return hd('Smart CRM')+bd(th('Pipeline de vendas','Avance oportunidades até o fechamento.')+`<div style="display:flex;align-items:center;gap:3px;margin-bottom:10px">${st.map((s,i)=>`<div id="crs${i}${u}" style="flex:1;background:${i===0?'#246bfa':'#f4f7fc'};color:${i===0?'#fff':'#64748b'};border-radius:6px;padding:5px 3px;font-size:8.5px;font-weight:700;text-align:center;transition:.3s">${s}</div>${i<st.length-1?'<div style="color:#ccc;font-size:10px;flex-shrink:0">›</div>':''}`).join('')}</div>`+`<div style="border:1px solid #dce4ef;border-radius:9px;padding:9px;margin-bottom:10px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.06)"><div style="font-size:11.5px;font-weight:700;color:#142238">Agency Digital</div><div style="font-size:9px;color:#7a8799;margin-top:2px">Valor estimado: $2.500</div><div style="font-size:8.5px;color:#246bfa;margin-top:3px;font-weight:600" id="crsl${u}">Estágio: Prospect</div></div>`+pb('Avançar oportunidade →',`crbtn${u}`));},
+     init(el,u){const st=['Prospect','Qualificado','Proposta','Fechado'];let cur=0;const btn=el.querySelector(`#crbtn${u}`),lbl=el.querySelector(`#crsl${u}`);function upd(){st.forEach((_,i)=>{const e=el.querySelector(`#crs${i}${u}`);if(!e)return;const on=i<=cur;e.style.background=on?'#246bfa':'#f4f7fc';e.style.color=on?'#fff':'#64748b';});if(lbl)lbl.textContent=`Estágio: ${st[cur]}`;if(cur>=st.length-1&&btn){btn.textContent='🎉 Venda fechada!';btn.style.background='#13864b';btn.disabled=true;}}if(btn)btn.addEventListener('click',()=>{if(cur<st.length-1){cur++;upd();}});}
+    },
+    // 06 — Conversation Hub
+    {mod:'Conversas',out:'centralizar relacionamentos e nunca perder uma oportunidade de venda.',
+     html(u){return hd('Conversas')+bd(th('Central de mensagens','Gerencie todos os contatos em um lugar.')+`<div id="msgs${u}" style="background:#f4f7fc;border-radius:9px;padding:8px;height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-bottom:8px"><div style="display:flex;gap:5px;align-items:flex-end"><div style="width:20px;height:20px;border-radius:50%;background:#e9f1ff;color:#2465da;font-size:8.5px;font-weight:750;display:grid;place-items:center;flex-shrink:0">MJ</div><div style="background:#fff;border-radius:0 8px 8px 8px;padding:5px 7px;font-size:9.5px;color:#142238;max-width:76%;box-shadow:0 1px 3px rgba(0,0,0,.07)">Tenho interesse no serviço. Podemos conversar?</div></div><div style="display:flex;gap:5px;align-items:flex-end;flex-direction:row-reverse"><div style="background:#246bfa;border-radius:8px 0 8px 8px;padding:5px 7px;font-size:9.5px;color:#fff;max-width:76%">Claro! Qual o melhor horário?</div></div></div><div style="display:flex;gap:5px"><input id="msgin${u}" placeholder="Responder..." style="flex:1;border:1px solid #dce4ef;border-radius:7px;padding:6px;font-size:10px;font-family:inherit;color:#142238;min-width:0;outline:none"><button id="msgsend${u}" style="border:none;border-radius:7px;background:#246bfa;color:#fff;font-weight:700;padding:6px 10px;font-size:10px;cursor:pointer;font-family:inherit">→</button></div>`);},
+     init(el,u){const inp=el.querySelector(`#msgin${u}`),send=el.querySelector(`#msgsend${u}`),msgs=el.querySelector(`#msgs${u}`);function go(){const t=inp?.value?.trim();if(!t||!msgs)return;const d=document.createElement('div');d.style.cssText='display:flex;gap:5px;align-items:flex-end;flex-direction:row-reverse';d.innerHTML=`<div style="background:#246bfa;border-radius:8px 0 8px 8px;padding:5px 7px;font-size:9.5px;color:#fff;max-width:76%">${t.replace(/</g,'&lt;')}</div>`;msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight;if(inp)inp.value='';}if(send)send.addEventListener('click',go);if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')go();});}
+    },
+    // 07 — Sales Dialer
+    {mod:'Dialer',out:'estruturar prospecção ativa com script e registro automático de chamadas.',
+     html(u){const cts=[{i:'RJ',n:'Roberto J.',s:'CEO · TechBrasil'},{i:'AM',n:'Ana M.',s:'Diretora · MediaGroup'}];return hd('Dialer')+bd(th('Prospecção ativa','Realize ligações com script e registre resultados.')+cts.map((c,i)=>`<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><div style="width:26px;height:26px;border-radius:50%;background:#e9f1ff;color:#2465da;font-size:9px;font-weight:750;display:grid;place-items:center;flex-shrink:0">${c.i}</div><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block">${c.n}</strong><small style="font-size:8.5px;color:#7a8799">${c.s}</small></div><button id="dc${i}${u}" style="border:none;border-radius:6px;background:#eaf2ff;color:#1761d9;font-weight:700;padding:5px 8px;font-size:9px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:.15s">📞 Ligar</button></div>`).join('')+`<div id="dcall${u}" style="display:none;background:#f0fff4;border:1px solid #bbf7d0;border-radius:8px;padding:8px;margin-top:8px;text-align:center"><div style="color:#15803d;font-weight:700;font-size:10px">📞 Em chamada...</div><div id="dtmr${u}" style="font-size:9px;color:#166534;margin:3px 0">00:00</div><button id="dend${u}" style="border:none;border-radius:5px;background:#ef4444;color:#fff;padding:4px 10px;font-size:8.5px;font-weight:700;cursor:pointer;font-family:inherit">Encerrar</button></div><div id="dst${u}" style="margin-top:8px;font-size:9px;color:#8490a2;min-height:12px"></div>`);},
+     init(el,u){let tmr=null,sec=0;[0,1].forEach(i=>{const btn=el.querySelector(`#dc${i}${u}`);if(!btn)return;btn.addEventListener('click',()=>{const box=el.querySelector(`#dcall${u}`);if(box)box.style.display='block';btn.disabled=true;btn.style.opacity='.5';sec=0;clearInterval(tmr);tmr=setInterval(()=>{sec++;const e=el.querySelector(`#dtmr${u}`);if(e)e.textContent=`00:${String(sec).padStart(2,'0')}`;},1000);});});const end=el.querySelector(`#dend${u}`);if(end)end.addEventListener('click',()=>{clearInterval(tmr);const box=el.querySelector(`#dcall${u}`);if(box)box.style.display='none';const st=el.querySelector(`#dst${u}`);if(st)st.textContent=`✓ Ligação registrada · ${sec}s`;[0,1].forEach(i=>{const b=el.querySelector(`#dc${i}${u}`);if(b){b.disabled=false;b.style.opacity='1';}});});}
+    },
+    // 08 — Business Calendar
+    {mod:'Calendário',out:'organizar sua agenda comercial e nunca perder um compromisso.',
+     html(u){const days=['Seg','Ter','Qua','Qui','Sex'];const evs=[{d:0,t:'09:00',l:'Discovery Call',c:'#246bfa'},{d:2,t:'14:00',l:'Demo Agency XYZ',c:'#8b5cf6'},{d:4,t:'11:00',l:'Proposta',c:'#059669'}];return hd('Calendário')+bd(th('Agenda da semana','Visualize compromissos e adicione novos.')+`<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-bottom:8px">${days.map((d,i)=>{const ev=evs.find(e=>e.d===i);return `<div style="text-align:center"><div style="font-size:8.5px;color:#8490a2;margin-bottom:2px">${d}</div><div style="min-height:48px;background:${ev?ev.c+'18':'#f4f7fc'};border-radius:6px;border:1px solid ${ev?ev.c+'33':'#e8edf5'};padding:3px">${ev?`<div style="font-size:7.5px;font-weight:700;color:${ev.c}">${ev.t}</div><div style="font-size:7.5px;color:#333;line-height:1.2;margin-top:1px">${ev.l}</div>`:''}</div></div>`;}).join('')}</div>`+pb('+ Adicionar compromisso',`calbtn${u}`)+`<div id="calst${u}" style="margin-top:6px;font-size:9px;color:#13864b;font-weight:600;min-height:12px"></div>`);},
+     init(el,u){let n=0;const opts=['Sex 15:00 · Follow-up call','Ter 10:00 · Reunião estratégica'];const btn=el.querySelector(`#calbtn${u}`),st=el.querySelector(`#calst${u}`);if(btn)btn.addEventListener('click',()=>{if(n<opts.length&&st){st.textContent=`✓ Adicionado: ${opts[n++]}`;} });}
+    },
+    // 09 — Smart Booking
+    {mod:'Booking',out:'eliminar a troca de e-mails para agendar reuniões com clientes.',
+     html(u){const slots=['09:00','10:30','14:00','15:30','17:00'];return hd('Booking')+bd(th('Agende uma reunião','Escolha o horário disponível.')+`<div style="font-size:9px;color:#8490a2;margin-bottom:7px">Quinta-feira, 5 de Dezembro</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px">${slots.map((s,i)=>`<button id="bs${i}${u}" style="border:1px solid #dce4ef;border-radius:7px;background:#f9fafb;color:#142238;padding:7px;font-size:10px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s">${s}</button>`).join('')}</div><div id="bconf${u}" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px;text-align:center"><div style="font-size:12px;font-weight:700;color:#1d4ed8">✓ Horário confirmado!</div><div id="btime${u}" style="font-size:9px;color:#3b82f6;margin-top:2px"></div><div style="font-size:8.5px;color:#6b7280;margin-top:3px">Convite enviado por e-mail</div></div>`);},
+     init(el,u){const slots=['09:00','10:30','14:00','15:30','17:00'];slots.forEach((t,i)=>{const btn=el.querySelector(`#bs${i}${u}`);if(!btn)return;btn.addEventListener('click',()=>{slots.forEach((_,j)=>{const b=el.querySelector(`#bs${j}${u}`);if(b){b.style.background='#f9fafb';b.style.borderColor='#dce4ef';b.style.color='#142238';}});btn.style.background='#246bfa';btn.style.borderColor='#246bfa';btn.style.color='#fff';const conf=el.querySelector(`#bconf${u}`),tEl=el.querySelector(`#btime${u}`);if(conf)conf.style.display='block';if(tEl)tEl.textContent=`Qui, 5 Dez · ${t}`;});});}
+    },
+    // 10 — Sales Intelligence
+    {mod:'Inteligência',out:'receber estratégias baseadas em IA para crescer com dados reais.',
+     html(u){return hd('Inteligência')+bd(th('Análise com IA','Estratégias personalizadas para sua agência.')+pb('Analisar minha agência →',`sibtn${u}`)+`<div id="sires${u}" style="display:none;margin-top:10px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span style="font-size:10.5px;font-weight:700;color:#142238">Score comercial</span><span id="siscore${u}" style="font-size:15px;font-weight:900;color:#246bfa">0</span></div><div style="background:#e8edf5;border-radius:5px;height:5px;margin-bottom:9px;overflow:hidden"><div id="sibar${u}" style="height:100%;background:linear-gradient(90deg,#246bfa,#56b4ff);border-radius:5px;width:0%;transition:width 1s ease"></div></div><div style="display:grid;gap:5px"><div style="background:#eff6ff;border-radius:7px;padding:7px;font-size:9px;color:#1e40af">💡 <strong>Oportunidade:</strong> Expandir para o mercado americano</div><div style="background:#f0fdf4;border-radius:7px;padding:7px;font-size:9px;color:#14532d">✓ <strong>Ponto forte:</strong> Alto potencial para pacotes de alto valor</div></div></div>`);},
+     init(el,u){const btn=el.querySelector(`#sibtn${u}`),res=el.querySelector(`#sires${u}`),sc=el.querySelector(`#siscore${u}`),bar=el.querySelector(`#sibar${u}`);if(btn)btn.addEventListener('click',()=>{btn.textContent='Analisando...';btn.disabled=true;btn.style.opacity='.7';setTimeout(()=>{if(res)res.style.display='block';btn.textContent='✓ Análise concluída';btn.style.background='#e5f7ed';btn.style.color='#13864b';let v=0;const iv=setInterval(()=>{v=Math.min(v+2,78);if(sc)sc.textContent=v;if(bar)bar.style.width=v+'%';if(v>=78)clearInterval(iv);},25);},1200);});}
+    },
+    // 11 — Team Manager
+    {mod:'Team Manager',out:'gerenciar sua equipe com clareza sem depender de você para tudo.',
+     html(u){const team=[{i:'LM',n:'Lucas M.',r:'SDR',ok:9,tot:12},{i:'JS',n:'Julia S.',r:'BDR',ok:8,tot:8},{i:'FP',n:'Felipe P.',r:'Closer',ok:3,tot:5}];return hd('Team Manager')+bd(th('Sua equipe','Monitore tarefas e performance por membro.')+team.map(m=>`<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><div style="width:26px;height:26px;border-radius:50%;background:#e9f1ff;color:#2465da;font-size:9px;font-weight:750;display:grid;place-items:center;flex-shrink:0">${m.i}</div><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block">${m.n} <span style="font-weight:400;color:#7a8799">· ${m.r}</span></strong><div style="margin-top:3px;background:#e8edf5;border-radius:3px;height:3.5px;overflow:hidden"><div style="height:100%;background:#246bfa;border-radius:3px;width:${Math.round(m.ok/m.tot*100)}%"></div></div></div><div style="text-align:right;flex-shrink:0"><div style="font-size:11px;font-weight:700;color:${m.ok===m.tot?'#13864b':'#142238'}">${m.ok}/${m.tot}</div><div style="font-size:8px;color:#7a8799">tarefas</div></div></div>`).join('')+`<div style="margin-top:9px;background:#f4f7fc;border-radius:7px;padding:7px;display:flex;justify-content:space-between;font-size:9.5px"><span style="color:#8490a2">Eficiência da equipe</span><strong style="color:#246bfa">73%</strong></div>`);},
+     init(){}
+    },
+    // 12 — Performance Tracker
+    {mod:'Métricas',out:'identificar gargalos e tomar decisões com dados reais do comercial.',
+     html(u){const cols=[42,58,51,74,68,85];const months=['Jul','Ago','Set','Out','Nov','Dez'];return hd('Métricas')+bd(th('Performance comercial','Acompanhe indicadores em tempo real.')+`<div style="display:flex;align-items:flex-end;gap:4px;height:72px;margin-bottom:4px">${cols.map((h,i)=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;height:100%"><div style="flex:1;width:100%;display:flex;align-items:flex-end"><div style="width:100%;background:linear-gradient(to top,#246bfa,#56b4ff);border-radius:3px 3px 0 0;height:${h}%"></div></div><div style="font-size:7.5px;color:#8490a2">${months[i]}</div></div>`).join('')}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px"><div style="background:#f4f7fc;border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:900;color:#246bfa">$12.4k</div><div style="font-size:8.5px;color:#8490a2;margin-top:2px">Receita · Dez</div></div><div style="background:#f0fdf4;border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:900;color:#059669">+28%</div><div style="font-size:8.5px;color:#8490a2;margin-top:2px">vs. mês anterior</div></div></div>`);},
+     init(){}
+    },
+    // 13 — Business Academy
+    {mod:'Academy',out:'preparar profissionais para vender sem treinamentos longos.',
+     html(u){const courses=[{ic:'🎯',t:'Script de Vendas',p:100,l:'Concluído'},{ic:'📞',t:'Prospecção Ativa',p:60,l:'Em progresso'},{ic:'🤝',t:'Fechamento',p:0,l:'Não iniciado'}];return hd('Academy')+bd(th('Treinamentos','Capacite seu time comercial com trilhas prontas.')+courses.map((c,i)=>`<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><span style="font-size:16px">${c.ic}</span><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block">${c.t}</strong><div style="margin-top:3px;background:#e8edf5;border-radius:3px;height:3.5px;overflow:hidden"><div style="height:100%;background:${c.p===100?'#059669':'#246bfa'};border-radius:3px;width:${c.p}%"></div></div></div><div style="flex-shrink:0">${c.p===0?`<button id="acbtn${i}${u}" style="border:none;border-radius:5px;background:#eaf2ff;color:#1761d9;font-weight:700;padding:4px 8px;font-size:8.5px;cursor:pointer;font-family:inherit;transition:.15s">Iniciar</button>`:`<span style="font-size:8.5px;color:${c.p===100?'#059669':'#246bfa'};font-weight:700">${c.l}</span>`}</div></div>`).join('')+`<div style="margin-top:8px;text-align:center;font-size:9px;color:#8490a2">3 módulos · 2 concluídos</div>`);},
+     init(el,u){const btn=el.querySelector(`#acbtn2${u}`);if(btn)btn.addEventListener('click',()=>{btn.style.background='transparent';btn.style.color='#246bfa';btn.textContent='Em progresso';btn.disabled=true;});}
+    },
+    // 14 — Sales Verification
+    {mod:'Verificação',out:'ter controle total sobre entregas antes de qualquer pagamento.',
+     html(u){const items=['Contato realizado com decisor','Proposta enviada e confirmada','Demonstração concluída','Pagamento comprovado'];const ic=[true,true,false,false];return hd('Verificação')+bd(th('Verificação de entregas','Valide antes de aprovar pagamentos.')+items.map((item,i)=>`<div id="svrow${i}${u}" style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6;cursor:pointer"><div id="svchk${i}${u}" style="width:15px;height:15px;border:1.5px solid ${ic[i]?'#246bfa':'#d0d7e3'};border-radius:3.5px;display:grid;place-items:center;background:${ic[i]?'#246bfa':'transparent'};color:${ic[i]?'#fff':'transparent'};flex-shrink:0;font-size:9px;transition:.15s">${ic[i]?'✓':''}</div><span style="font-size:10px;color:${ic[i]?'#142238':'#64748b'}">${item}</span></div>`).join('')+`<div id="svst${u}" style="margin-top:8px;text-align:center;font-size:9px;color:#8490a2">2 de 4 verificações concluídas</div>`);},
+     init(el,u){const checked=[true,true,false,false];function upd(){const c=checked.filter(Boolean).length;const st=el.querySelector(`#svst${u}`);if(st){st.textContent=c===4?'✓ Todas as verificações concluídas!':`${c} de 4 verificações concluídas`;st.style.color=c===4?'#13864b':'#8490a2';}}[0,1,2,3].forEach(i=>{const row=el.querySelector(`#svrow${i}${u}`);if(!row)return;row.addEventListener('click',()=>{checked[i]=!checked[i];const chk=el.querySelector(`#svchk${i}${u}`);if(!chk)return;chk.style.border=`1.5px solid ${checked[i]?'#246bfa':'#d0d7e3'}`;chk.style.background=checked[i]?'#246bfa':'transparent';chk.style.color=checked[i]?'#fff':'transparent';chk.textContent=checked[i]?'✓':'';const sp=row.querySelector('span');if(sp)sp.style.color=checked[i]?'#142238':'#64748b';upd();});});}
+    },
+    // 15 — Business Automation
+    {mod:'Automação',out:'eliminar tarefas manuais e focar no que realmente importa.',
+     html(u){const autos=[{ic:'📧',t:'Follow-up automático',d:'Envia e-mail 24h após reunião',on:true},{ic:'📋',t:'Qualificação de leads',d:'Score automático por perfil',on:true},{ic:'📅',t:'Agendamento inteligente',d:'Calendário sincronizado',on:false}];return hd('Automação')+bd(th('Automações ativas','Reduza tarefas manuais do comercial.')+autos.map((a,i)=>`<div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eef1f6"><span style="font-size:15px">${a.ic}</span><div style="flex:1;min-width:0"><strong style="font-size:10.5px;display:block">${a.t}</strong><small style="font-size:8.5px;color:#7a8799">${a.d}</small></div><label style="position:relative;display:inline-block;width:30px;height:17px;cursor:pointer;flex-shrink:0"><input type="checkbox" id="atgl${i}${u}" ${a.on?'checked':''} style="opacity:0;width:0;height:0;position:absolute"><span id="atrk${i}${u}" style="position:absolute;inset:0;border-radius:9px;background:${a.on?'#246bfa':'#d0d7e3'};transition:.25s"></span><span id="athm${i}${u}" style="position:absolute;width:11px;height:11px;background:#fff;border-radius:50%;top:3px;left:${a.on?'16':'3'}px;transition:.25s"></span></label></div>`).join('')+`<div style="margin-top:9px;background:#f4f7fc;border-radius:7px;padding:7px;display:flex;justify-content:space-between;font-size:9.5px"><span style="color:#8490a2">Automações ativas</span><strong id="atcount${u}" style="color:#246bfa">2 de 3</strong></div>`);},
+     init(el,u){let cnt=2;[0,1,2].forEach(i=>{const inp=el.querySelector(`#atgl${i}${u}`),trk=el.querySelector(`#atrk${i}${u}`),thm=el.querySelector(`#athm${i}${u}`),cntEl=el.querySelector(`#atcount${u}`);if(!inp)return;inp.addEventListener('change',()=>{const on=inp.checked;on?cnt++:cnt--;if(trk)trk.style.background=on?'#246bfa':'#d0d7e3';if(thm)thm.style.left=on?'16px':'3px';if(cntEl)cntEl.textContent=`${cnt} de 3`;});});}
+    },
+  ];
+
   SOLUTIONS.forEach((s,i) => {
+    const screen = SCREENS[i]; if (!screen) return;
     const el = document.createElement('article');
     el.className = 'solution-card glass reveal';
     el.style.transitionDelay = `${(i%3)*80}ms`;
-    const perks = s.perks.map(p => `
-      <li class="solution-perk">
-        <span class="perk-check">${checkSVG('oklch(0.82 0.13 225)')}</span>
-        <span>${p}</span>
-      </li>`).join('');
-    const chevronSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+    const uid = `c${i}`;
     el.innerHTML = `
-      <div class="solution-img-wrap">
-        <img src="${s.img}" alt="${s.name}" loading="lazy" width="944" height="704">
-        <div class="solution-img-fade"></div>
-        <span class="solution-num">${String(i+1).padStart(2,'0')}</span>
+      <div class="sol-screen-wrap">
+        <div class="sol-screen" style="display:flex;flex-direction:column;min-height:260px">${screen.html(uid)}</div>
       </div>
       <div class="solution-body">
+        <span class="sol-num">${String(i+1).padStart(2,'0')}</span>
         <h3 class="solution-name">${s.name}</h3>
         <p class="solution-desc">${s.desc}</p>
-        <button class="solution-toggle" aria-expanded="false" aria-label="Ver funcionalidades">
-          ${chevronSVG}<span>Ver funcionalidades</span>
-        </button>
-        <div class="solution-perks-wrap">
-          <div class="solution-perks-inner">
-            <ul class="solution-perks">${perks}</ul>
-          </div>
-        </div>
+        ${screen.out ? `<p class="sol-outcome"><strong>Imagine:</strong> ${screen.out}</p>` : ''}
       </div>`;
-    el.querySelector('.solution-toggle').addEventListener('click', () => {
-      const isOpen = el.classList.toggle('open');
-      el.querySelector('.solution-toggle').setAttribute('aria-expanded', String(isOpen));
-      el.querySelector('.solution-toggle span').textContent = isOpen ? 'Ocultar' : 'Ver funcionalidades';
-    });
     grid.appendChild(el);
+    if (typeof screen.init === 'function') screen.init(el, uid);
   });
 })();
 
