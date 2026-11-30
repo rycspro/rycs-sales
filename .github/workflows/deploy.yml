@@ -151,3 +151,32 @@ jobs:
               fi
               exit 1
             fi
+
+  # Confere pelo endereço público (o que o usuário vê) que o commit desta
+  # execução está no ar e que o HTML aponta para arquivos que existem. Sem
+  # isso, um rollback ou um deploy defasado passava em silêncio.
+  verificar-publicacao:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Commit publicado e frontend servido
+        run: |
+          esperado="${GITHUB_SHA}"
+          ok=0
+          for i in $(seq 1 12); do
+            publicado=$(curl -sf --max-time 10 https://app.rycs.pro/api/health | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')
+            if [ -n "$publicado" ] && [ "${esperado#"$publicado"}" != "$esperado" ]; then ok=1; break; fi
+            sleep 10
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::Produção não está no commit ${esperado::7} (publicado: ${publicado:-indisponível})."
+            exit 1
+          fi
+          echo "Produção no commit $publicado"
+          html=$(curl -sf --max-time 10 https://app.rycs.pro/)
+          ativos=$(echo "$html" | grep -o '/assets/[A-Za-z0-9._-]*\.\(js\|css\)' | sort -u)
+          [ -n "$ativos" ] || { echo "::error::HTML publicado sem arquivos do frontend."; exit 1; }
+          for a in $ativos; do
+            curl -sf --max-time 10 -o /dev/null "https://app.rycs.pro$a" || { echo "::error::Arquivo do frontend ausente: $a"; exit 1; }
+          done
+          echo "Frontend publicado íntegro: $(echo "$ativos" | wc -l) arquivo(s)."
