@@ -968,7 +968,10 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   const [campanhasDisponiveis, setCampanhasDisponiveis] = useState([]);
   const [carregandoCampanhas, setCarregandoCampanhas] = useState(false);
   const _rawPasso = rascunho?.passoWizard ?? rascunhoSalvo.current?.passo ?? 0;
-  const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _rawPasso + 1 : _rawPasso);
+  // passoWizard já é a etapa em que o rascunho parou: retoma nela (sem +1) e
+  // limita ao intervalo válido — rascunhos antigos podem ter etapa além do fim.
+  const _passoSalvo = Math.min(Math.max(Number(_rawPasso) || 0, 0), PASSOS.length - 1);
+  const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _passoSalvo : 0);
   const [etapaConfirmacao, setEtapaConfirmacao] = useState(false);
   const setPasso = (p) => { _setPasso(p); setEtapaConfirmacao(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const [campanha, setCampanha] = useState(rascunho || rascunhoSalvo.current?.campanha || null);
