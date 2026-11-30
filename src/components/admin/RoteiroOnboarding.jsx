@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Copy, Check, ExternalLink, RotateCcw } from "lucide-react";
+import { api } from "../../lib/api.js";
 import { PLANOS, ORDEM_PLANOS, CICLOS, valorCobradoNoCiclo, mesesDoCiclo, descontoDoCiclo } from "../../../shared/planos.js";
 import { SECOES, PERGUNTAS } from "./roteiroOnboardingConteudo.jsx";
 
@@ -52,9 +53,13 @@ const CSS = `
 .rcs-tabela td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 `;
 
-function LinkTela({ link }) {
+function LinkTela({ link, admin }) {
   const [copiado, setCopiado] = useState(false);
   const caminho = link.caminhoUrl || `/?aba=${link.aba}`;
+  // Colaboradora sem conta de admin: a tela do admin fica com quem tem acesso.
+  if (link.alvo === "admin" && !admin) {
+    return <span className="vx-chip" title="Tela do admin: peça a quem tem acesso de admin">{link.rotulo} (admin)</span>;
+  }
   if (link.alvo === "admin") {
     return (
       <a className="vx-btn vx-btn-sm vx-btn-primary" href={caminho} target="_blank" rel="noopener noreferrer" style={{ minHeight: 40, gap: 6 }}>
@@ -75,14 +80,14 @@ function LinkTela({ link }) {
   );
 }
 
-function Modulo({ m, marcados, marcar }) {
+function Modulo({ m, marcados, marcar, admin }) {
   return (
     <div className={`vx-card rcs-mod${m.largo ? " largo" : ""}`}>
       <div>
         <div style={{ fontWeight: 650, fontSize: 15 }}>{m.titulo}</div>
         {m.caminho && <div className="vx-mut" style={{ fontSize: 12 }}>{m.caminho}</div>}
       </div>
-      {m.links?.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{m.links.map((l) => <LinkTela key={l.rotulo + l.alvo} link={l} />)}</div>}
+      {m.links?.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{m.links.map((l) => <LinkTela key={l.rotulo + l.alvo} link={l} admin={admin} />)}</div>}
       {m.texto && <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--ink-2)" }}>{m.texto}</p>}
       {m.lista && <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55, color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 3 }}>{m.lista.map((t) => <li key={t}>{t}</li>)}</ul>}
       {m.checks?.length > 0 && (
@@ -167,7 +172,20 @@ function Pagamento({ estado, mudar }) {
   );
 }
 
-export default function RoteiroOnboarding({ db }) {
+// No painel do profissional, só colaboradora interna da RYCS (Admin ›
+// Colaboradores) vê o roteiro; o admin vê sempre.
+export default function RoteiroOnboarding({ db, admin = true }) {
+  const [liberado, setLiberado] = useState(admin ? true : null);
+  useEffect(() => {
+    if (admin) return;
+    api("/colaborador/eu").then((r) => setLiberado(!!r?.colaborador));
+  }, [admin]);
+  if (liberado === null) return <div className="vx-fade" style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
+  if (!liberado) return <div className="vx-card" style={{ padding: 20 }}>O roteiro de onboarding é só para a equipe da RYCS.</div>;
+  return <Roteiro db={db} admin={admin} />;
+}
+
+function Roteiro({ db, admin }) {
   const id = useId();
   const [estado, setEstado] = useState(ler);
   const [limpar, setLimpar] = useState(false);
@@ -194,7 +212,7 @@ export default function RoteiroOnboarding({ db }) {
       <style>{CSS}</style>
       <div className="vx-disp" style={{ fontSize: 22, marginBottom: 6 }}>Roteiro de onboarding</div>
       <p className="vx-mut" style={{ fontSize: 13, marginTop: 0, marginBottom: 18, lineHeight: 1.6, maxWidth: 760 }}>
-        Passo a passo da call com a empresa cliente, de cerca de 85 minutos. Botão azul abre a tela no admin; os outros copiam o link da tela
+        Passo a passo da call com a empresa cliente, de cerca de 85 minutos. {admin ? "Botão azul abre a tela no admin; os" : "Os"} botões de tela copiam o link
         para o cliente abrir na conta dele. O checklist fica salvo neste navegador.
       </p>
 
@@ -243,7 +261,7 @@ export default function RoteiroOnboarding({ db }) {
               {s.fala && <div className="rcs-fala"><b style={{ display: "block", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--brand)" }}>Fale assim</b>{s.fala}</div>}
               {s.especial === "pagamento" && <Pagamento estado={estado} mudar={mudar} />}
               <div className="rcs-grade">
-                {s.modulos.map((m) => <Modulo key={m.titulo} m={m} marcados={marcados} marcar={marcar} />)}
+                {s.modulos.map((m) => <Modulo key={m.titulo} m={m} marcados={marcados} marcar={marcar} admin={admin} />)}
               </div>
             </section>
           ))}

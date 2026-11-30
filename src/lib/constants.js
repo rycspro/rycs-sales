@@ -70,6 +70,8 @@ export const NAV = {
     { key: "agenda-comercial", label: "Agenda RYCS", Icon: Clock },
     // Só aparece para quem o admin marcou como colaborador interno (Shell filtra).
     { key: "colaborador", label: "Colaborador RYCS", Icon: BriefcaseBusiness },
+    // Só para colaboradoras internas da RYCS (CS): o mesmo roteiro do admin (Shell filtra).
+    { key: "roteiro-cs", label: "Roteiro de onboarding", Icon: ClipboardCheck },
     { key: "suporte-conta", label: "Ajuda e suporte", Icon: Headphones },
   ],
   empresa: [

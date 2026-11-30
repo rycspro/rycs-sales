@@ -30,7 +30,7 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
     document.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = anterior; document.removeEventListener("keydown", onKey); };
   }, [menuMobile]);
-  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
+  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "roteiro-cs" || role === "admin" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
   const fimKeys = new Set(["outros"]);
   const fimItems = rawItems.filter((item) => fimKeys.has(item.key));
   const allItems = fimItems.length
