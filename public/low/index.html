@@ -475,29 +475,32 @@ ul, ol { list-style: none; }
 @media (min-width: 1024px) { .problems-grid { grid-template-columns: 1fr 1fr; } }
 .problem-card {
   position: relative;
-  overflow: hidden;
   border-radius: 1.5rem;
   border: 1px solid oklch(0 0 0 / 10%);
   background: #ffffff;
   color: oklch(0.15 0.018 264);
-  padding: 1.25rem;
-  transition: border-color .2s, background .2s, color .2s;
+  transition: border-color .25s, box-shadow .25s;
+  overflow: hidden;
 }
-@media (min-width: 640px) { .problem-card { padding: 1.75rem; } }
-.problem-card:hover { border-color: oklch(0.62 0.21 258 / 40%); background: oklch(0.25 0.018 260 / 80%); color: var(--foreground); }
+.problem-card:hover { border-color: oklch(0.62 0.21 258 / 35%); box-shadow: 0 4px 24px oklch(0.62 0.21 258 / 12%); }
 .problem-card-glow {
   position: absolute;
-  top: -6rem;
-  right: -6rem;
-  width: 12rem;
-  height: 12rem;
+  top: -6rem; right: -6rem;
+  width: 12rem; height: 12rem;
   border-radius: 9999px;
-  background: oklch(0.62 0.21 258 / 10%);
+  background: oklch(0.62 0.21 258 / 8%);
   filter: blur(3rem);
-  transition: background .2s;
+  pointer-events: none;
 }
-.problem-card:hover .problem-card-glow { background: oklch(0.62 0.21 258 / 25%); }
-.problem-header { display: flex; align-items: center; gap: 1rem; }
+.problem-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  cursor: pointer;
+  user-select: none;
+}
+@media (min-width: 640px) { .problem-header { padding: 1.5rem 1.75rem; } }
 .problem-icon {
   display: grid;
   place-items: center;
@@ -505,38 +508,54 @@ ul, ol { list-style: none; }
   height: 3rem;
   flex-shrink: 0;
   border-radius: 1rem;
-  background: linear-gradient(to bottom right, var(--brand), oklch(0.62 0.21 258 / 30%));
-  box-shadow: 0 0 0 1px oklch(0.82 0.13 225 / 30%);
+  background: linear-gradient(145deg, #74b3ff 0%, #3b7cf4 100%);
+  box-shadow: 0 2px 8px rgba(59,124,244,.35);
 }
-.problem-icon svg { width: 1.5rem; height: 1.5rem; color: var(--ice); }
-.problem-num { font-family: ui-monospace, monospace; font-size: .625rem; letter-spacing: .25em; color: var(--brand-glow); text-transform: uppercase; }
-.problem-title { font-size: 1.125rem; font-weight: 600; color: inherit; }
-@media (min-width: 640px) { .problem-title { font-size: 1.25rem; } }
+.problem-icon svg { width: 1.4rem; height: 1.4rem; color: #fff; }
+.problem-title { font-size: 1.0625rem; font-weight: 700; color: inherit; flex: 1; }
+@media (min-width: 640px) { .problem-title { font-size: 1.125rem; } }
+.problem-chevron {
+  flex-shrink: 0;
+  width: 1.25rem; height: 1.25rem;
+  color: oklch(0.5 0.01 260);
+  transition: transform .3s cubic-bezier(.4,0,.2,1);
+}
+.problem-card.open .problem-chevron { transform: rotate(180deg); }
+.problem-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .35s cubic-bezier(.4,0,.2,1);
+}
+.problem-card.open .problem-body { grid-template-rows: 1fr; }
+.problem-body-inner {
+  overflow: hidden;
+  padding: 0 1.25rem 1.25rem;
+}
+@media (min-width: 640px) { .problem-body-inner { padding: 0 1.75rem 1.5rem; } }
+.problem-num { display: none; }
 .problem-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: .75rem;
-  border-bottom: 1px solid oklch(0 0 0 / 12%);
-  padding-bottom: .5rem;
-  margin-top: 1.5rem;
+  border-top: 1px solid oklch(0 0 0 / 8%);
+  border-bottom: 1px solid oklch(0 0 0 / 8%);
+  padding-block: .5rem;
+  margin-bottom: .25rem;
   font-size: .625rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: .2em;
   text-transform: uppercase;
 }
-.problem-card:hover .problem-cols { border-bottom-color: oklch(1 0 0 / 15%); }
 .problem-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: .75rem;
-  padding-block: .625rem;
+  padding-block: .6rem;
   font-size: .8125rem;
-  border-bottom: 1px solid oklch(0 0 0 / 10%);
+  border-bottom: 1px solid oklch(0 0 0 / 7%);
 }
-.problem-card:hover .problem-row { border-bottom-color: oklch(1 0 0 / 10%); }
 @media (min-width: 640px) { .problem-row { font-size: .875rem; } }
 .problem-row:last-child { border-bottom: none; }
-.problem-card:hover .problem-row:last-child { border-bottom: none; }
 .problem-cell { display: flex; align-items: flex-start; gap: .5rem; }
 .check-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: .125rem; }
 .x-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: .125rem; color: var(--destructive); }
@@ -1187,10 +1206,11 @@ function checkSVG(color) {
   });
 })();
 
-// Problems
+// Problems accordion
 (function(){
   const grid = document.getElementById('problems-grid');
-  BLOCKS.forEach((block,idx) => {
+  const chevronSVG = `<svg class="problem-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  BLOCKS.forEach((block) => {
     const el = document.createElement('article');
     el.className = 'problem-card reveal';
     const rows = block.rows.map(([p,s]) => `
@@ -1202,15 +1222,21 @@ function checkSVG(color) {
       <div class="problem-card-glow"></div>
       <header class="problem-header">
         <span class="problem-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
-        <div>
-          <h3 class="problem-title">${block.title}</h3>
-        </div>
+        <h3 class="problem-title">${block.title}</h3>
+        ${chevronSVG}
       </header>
-      <div class="problem-cols">
-        <span style="color:var(--destructive)">Problema</span>
-        <span style="color:var(--success)">Solução</span>
-      </div>
-      <ul>${rows}</ul>`;
+      <div class="problem-body">
+        <div class="problem-body-inner">
+          <div class="problem-cols">
+            <span style="color:var(--destructive)">Problema</span>
+            <span style="color:var(--success)">Solução</span>
+          </div>
+          <ul>${rows}</ul>
+        </div>
+      </div>`;
+    el.querySelector('.problem-header').addEventListener('click', () => {
+      el.classList.toggle('open');
+    });
     grid.appendChild(el);
   });
 })();
