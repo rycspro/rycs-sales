@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════
-   RYCS /agency — 15 microtelas interativas e gamificadas
+   RYCS /agencias — 15 microtelas interativas e gamificadas
    ----------------------------------------------------------
    • 100% no navegador: sem IA, sem API, sem banco, sem cobrança.
    • Perfis, empresas e valores são fictícios e ilustrativos.
