@@ -33,7 +33,7 @@
 
 /* ── Reset & base ───────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-snap-type: y proximity; }
 body {
   background: var(--background);
   color: var(--foreground);
@@ -65,8 +65,8 @@ ul, ol { list-style: none; }
 .container { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: 1rem; }
 .container-sm { max-width: 64rem; margin-inline: auto; padding-inline: 1rem; }
 .container-lg { max-width: 80rem; margin-inline: auto; padding-inline: 1rem; }
-.section { padding-block: 6rem; }
-@media (min-width: 640px) { .section { padding-block: 8rem; } }
+.section { padding-block: 3rem; }
+@media (min-width: 640px) { .section { padding-block: 3.5rem; } }
 
 /* ── Glass & surface ────────────────────────────────────── */
 .glass {
@@ -214,10 +214,10 @@ ul, ol { list-style: none; }
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 4rem 1rem 6rem;
+  padding: 2rem 1rem 2.5rem;
   text-align: center;
 }
-@media (min-width: 640px) { .hero { padding-top: 6rem; } }
+@media (min-width: 640px) { .hero { padding-top: 2.5rem; } }
 .hero-orb {
   position: absolute;
   top: -10rem;
@@ -232,24 +232,24 @@ ul, ol { list-style: none; }
   animation: orb 14s ease-in-out infinite;
 }
 .hero h1 {
-  max-width: 68rem;
+  max-width: 60rem;
   margin-inline: auto;
-  margin-top: 1.75rem;
-  font-size: clamp(2rem, 7vw, 5.4rem);
-  line-height: 1.02;
+  margin-top: 1rem;
+  font-size: clamp(1.4rem, 3.5vw, 2.5rem);
+  line-height: 1.1;
   font-weight: 700;
-  letter-spacing: -.045em;
+  letter-spacing: -.035em;
   text-wrap: balance;
 }
 .hero p.sub {
-  max-width: 56rem;
+  max-width: 52rem;
   margin-inline: auto;
-  margin-top: 2rem;
-  font-size: 1rem;
+  margin-top: 1rem;
+  font-size: .9rem;
   line-height: 1.6;
   color: var(--muted-fg);
 }
-@media (min-width: 640px) { .hero p.sub { font-size: 1.25rem; } }
+@media (min-width: 640px) { .hero p.sub { font-size: 1rem; } }
 .hero p.hand-line {
   max-width: 36rem;
   margin-inline: auto;
@@ -391,7 +391,7 @@ ul, ol { list-style: none; }
 .sparkle-sm { width: .875rem; height: .875rem; color: var(--brand-glow); flex-shrink: 0; }
 
 /* ── Problems section ───────────────────────────────────── */
-.problems { position: relative; padding: 6rem 1rem; }
+.problems { position: relative; padding: 3rem 1rem; }
 @media (min-width: 640px) { .problems { padding: 8rem 1rem; } }
 .problems-grid { margin-top: 4rem; display: grid; gap: 1.25rem; }
 @media (min-width: 1024px) { .problems-grid { grid-template-columns: 1fr 1fr; } }
@@ -461,7 +461,7 @@ ul, ol { list-style: none; }
 .check-icon path { color: var(--success); }
 
 /* ── Solutions section ──────────────────────────────────── */
-.solutions { position: relative; overflow: hidden; background: oklch(0.17 0.025 262 / 40%); padding: 6rem 1rem; }
+.solutions { position: relative; overflow: hidden; background: oklch(0.17 0.025 262 / 40%); padding: 3rem 1rem; }
 @media (min-width: 640px) { .solutions { padding: 8rem 1rem; } }
 .solutions-grid { margin-top: 4rem; display: grid; gap: 1.25rem; }
 @media (min-width: 640px) { .solutions-grid { grid-template-columns: 1fr 1fr; } }
@@ -513,7 +513,7 @@ ul, ol { list-style: none; }
 .perk-check svg { width: .75rem; height: .75rem; color: var(--brand-glow); }
 
 /* ── Ready section ──────────────────────────────────────── */
-.ready { padding: 6rem 1rem; }
+.ready { padding: 3rem 1rem; }
 @media (min-width: 640px) { .ready { padding: 8rem 1rem; } }
 .ready-grid { margin-top: 3rem; display: grid; gap: 1.25rem; }
 @media (min-width: 768px) { .ready-grid { grid-template-columns: 1fr 1fr; } }
@@ -545,8 +545,8 @@ ul, ol { list-style: none; }
 .ready-deco { pointer-events: none; position: absolute; bottom: -4rem; right: -.75rem; font-family: var(--font-serif); font-size: 13rem; font-style: italic; color: oklch(0 0 0 / 10%); user-select: none; }
 
 /* ── AnySize section ────────────────────────────────────── */
-.anysize { position: relative; overflow: hidden; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 6rem 1rem; }
-@media (min-width: 640px) { .anysize { padding: 8rem 1rem; } }
+.anysize { position: relative; overflow: hidden; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 3rem 1rem; }
+@media (min-width: 640px) { .anysize { padding: 3.5rem 1rem; } }
 .anysize-glow {
   position: absolute;
   top: 0; left: 0;
@@ -615,12 +615,12 @@ ul, ol { list-style: none; }
 @media (min-width: 640px) { .anysize-bar-label { font-size: .6875rem; } }
 
 /* ── NoFixedCost section ────────────────────────────────── */
-.nofixed { padding: 6rem 1rem; }
-@media (min-width: 640px) { .nofixed { padding: 8rem 1rem; } }
+.nofixed { padding: 3rem 1rem; }
+@media (min-width: 640px) { .nofixed { padding: 3.5rem 1rem; } }
 .nofixed-grid { display: grid; gap: 3rem; }
 @media (min-width: 1024px) { .nofixed-grid { grid-template-columns: 1fr 1fr; align-items: center; } }
-.nofixed-num { font-size: 7rem; line-height: 1; font-weight: 600; letter-spacing: -.06em; }
-@media (min-width: 640px) { .nofixed-num { font-size: 10rem; } }
+.nofixed-num { font-size: 4rem; line-height: 1; font-weight: 600; letter-spacing: -.06em; }
+@media (min-width: 640px) { .nofixed-num { font-size: 5.5rem; } }
 .nofixed-chart { border-radius: 1.5rem; padding: 1.5rem; }
 @media (min-width: 640px) { .nofixed-chart { padding: 2rem; } }
 .nofixed-chart-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; font-size: .75rem; }
@@ -637,7 +637,7 @@ ul, ol { list-style: none; }
 .chart-months { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; font-family: ui-monospace, monospace; font-size: .625rem; color: var(--muted-fg); margin-top: .75rem; }
 
 /* ── Offer section ──────────────────────────────────────── */
-.offer { position: relative; overflow: hidden; padding: 6rem 1rem; scroll-margin-top: 4rem; }
+.offer { position: relative; overflow: hidden; padding: 3rem 1rem; scroll-margin-top: 2rem; }
 @media (min-width: 640px) { .offer { padding: 8rem 1rem; } }
 .offer-orb {
   position: absolute;
@@ -735,20 +735,21 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
 
 /* ── Section headers ─────────────────────────────────────── */
 .section-title {
-  font-size: clamp(2rem, 5vw, 4.5rem);
-  line-height: 1.04;
+  font-size: clamp(1.25rem, 2.5vw, 2.25rem);
+  line-height: 1.1;
   font-weight: 700;
-  letter-spacing: -.04em;
+  letter-spacing: -.035em;
   text-wrap: balance;
 }
 .section-sub {
-  max-width: 56rem;
+  max-width: 52rem;
   margin-inline: auto;
-  margin-top: 1.75rem;
+  margin-top: 1rem;
+  font-size: .875rem;
   line-height: 1.6;
   color: var(--muted-fg);
 }
-@media (min-width: 640px) { .section-sub { font-size: 1.125rem; } }
+@media (min-width: 640px) { .section-sub { font-size: .9375rem; } }
 </style>
 </head>
 <body>
@@ -805,50 +806,6 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
     </div>
   </div>
 
-  <!-- Mock dashboard -->
-  <div class="hero-mock">
-    <div class="hero-mock-glow"></div>
-    <div class="glass mock-glass">
-      <div class="mock-titlebar">
-        <div class="mock-dots"><i></i><i></i><i></i></div>
-        <span class="mock-label">agency.os / receita</span>
-      </div>
-      <div class="mock-grid">
-        <div class="mock-chart-box">
-          <div class="mock-chart-header">
-            <div>
-              <p class="mock-chart-title">Faturamento projetado</p>
-              <p class="mock-chart-val">R$ 1.284.900</p>
-            </div>
-            <span class="mock-chart-badge">+312%</span>
-          </div>
-          <div class="mock-bars" id="mock-bars"></div>
-        </div>
-        <div class="mock-stats">
-          <div class="mock-stat">
-            <div class="mock-stat-row"><span class="mock-stat-label">Reuniões agendadas</span><span class="mock-stat-val">48</span></div>
-            <div class="mock-stat-bar"><div class="mock-stat-fill" style="width:78%"></div></div>
-          </div>
-          <div class="mock-stat">
-            <div class="mock-stat-row"><span class="mock-stat-label">Leads qualificados</span><span class="mock-stat-val">1.320</span></div>
-            <div class="mock-stat-bar"><div class="mock-stat-fill" style="width:92%"></div></div>
-          </div>
-          <div class="mock-stat">
-            <div class="mock-stat-row"><span class="mock-stat-label">Moedas ativas</span><span class="mock-stat-val">BRL · USD · EUR</span></div>
-            <div class="mock-stat-bar"><div class="mock-stat-fill" style="width:64%"></div></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="glass mock-float mock-float-1">
-      <svg class="mock-float-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-      Novo contrato · <strong>US$ 4.800/mês</strong>
-    </div>
-    <div class="glass mock-float mock-float-2">
-      <svg class="mock-float-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" color="oklch(0.78 0.17 155)"><polyline points="20 6 9 17 4 12"/></svg>
-      Reunião confirmada com decisor
-    </div>
-  </div>
 </section>
 
 <!-- ══════════════════════════════════════════════════════
@@ -869,13 +826,13 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
 <section class="problems">
   <div class="container" style="text-align:center">
     <span class="eyebrow reveal"><span class="eyebrow-dot"></span>Diagnóstico</span>
-    <h2 class="section-title reveal mt-7">
+    <h2 class="section-title reveal mt-5">
       <span class="font-serif" style="color:var(--destructive)">8 problemas</span> que pareciam impossíveis de resolver, agora têm <span class="hand">solução!<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span>
     </h2>
     <p class="section-sub reveal">Conheça os principais obstáculos que limitam o crescimento de uma agência de marketing e como seria a realidade do seu negócio superando cada um deles.</p>
   </div>
   <div class="container problems-grid" id="problems-grid"></div>
-  <div class="container mt-14">
+  <div class="container mt-8">
     <div class="cta-wrapper reveal">
       <a href="#oferta" class="btn-cta">Quero acessar por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
       <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
@@ -890,13 +847,13 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
   <div class="grid-bg" style="opacity:.6"></div>
   <div class="container" style="text-align:center">
     <span class="eyebrow reveal"><span class="eyebrow-dot"></span>Soluções conectadas e interligadas</span>
-    <h2 class="section-title reveal mt-7">
+    <h2 class="section-title reveal mt-5">
       O atalho que as agências <span class="font-serif" style="color:var(--brand-glow)">mais lucrativas</span> estão usando nos <span class="hand">bastidores<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span>
     </h2>
     <p class="section-sub reveal">Tenha à sua disposição um arsenal de tecnologias comerciais para conquistar novos clientes, reduzir custos, automatizar sua operação e expandir sua agência globalmente, sem precisar construir tudo do zero.</p>
   </div>
-  <div class="container solutions-grid mt-16" id="solutions-grid"></div>
-  <div class="container mt-16">
+  <div class="container solutions-grid mt-8" id="solutions-grid"></div>
+  <div class="container mt-8">
     <div class="cta-wrapper reveal">
       <a href="#oferta" class="btn-cta">Liberar as 15 soluções por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
       <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
@@ -910,12 +867,12 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
 <section class="ready">
   <div class="container-lg">
     <div class="reveal" style="max-width:64rem">
-      <h2 style="font-size:clamp(2rem,5.5vw,4.5rem);line-height:1.02;font-weight:700;letter-spacing:-.045em;text-wrap:balance">
+      <h2 style="font-size:clamp(1.25rem,2.5vw,2.25rem);line-height:1.1;font-weight:700;letter-spacing:-.035em;text-wrap:balance">
         Você <span class="hand">não precisa<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path class="hand-stroke" d="M2 14 C 40 4, 90 18, 130 8 S 190 10, 198 6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></span><br style="display:none" class="show-sm"> construir nada do zero!
       </h2>
-      <p class="mt-7" style="max-width:56rem;line-height:1.6;color:var(--muted-fg);font-size:1.125rem">Tudo o que levaria meses para estruturar, desenvolver e organizar está reunido em um único lugar. Você não precisa ser especialista em tecnologia, IA ou gestão comercial para começar.</p>
+      <p class="mt-4" style="max-width:52rem;line-height:1.6;color:var(--muted-fg);font-size:.9rem">Tudo o que levaria meses para estruturar, desenvolver e organizar está reunido em um único lugar. Você não precisa ser especialista em tecnologia, IA ou gestão comercial para começar.</p>
     </div>
-    <div class="ready-grid mt-12">
+    <div class="ready-grid mt-8">
       <article class="ready-card featured span-2 reveal">
         <svg class="ready-icon on-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" xmlns="http://www.w3.org/2000/svg"><bolt/><path d="m13 2-3 7h4l-2 7 7-10h-5l1-4z"/></svg>
         <div class="ready-title">Aplicação rápida</div>
@@ -953,17 +910,17 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
   <div class="container-lg anysize-grid">
     <div class="reveal">
       <span class="eyebrow"><span class="eyebrow-dot"></span>Qualquer estrutura</span>
-      <h2 class="section-title mt-7">
+      <h2 class="section-title mt-5">
         Para agências <span class="font-serif" style="color:var(--ice)">pequenas, médias</span> ou <span class="text-gradient">grandes!</span>
       </h2>
-      <p class="mt-7" style="max-width:36rem;line-height:1.6;color:var(--muted-fg);font-size:1.125rem">Seja profissional independente, dono de uma pequena agência ou gestor de uma operação consolidada, agora você tem uma estrutura comercial sem sustentar os custos de uma grande empresa.</p>
+      <p class="mt-5" style="max-width:36rem;line-height:1.6;color:var(--muted-fg);font-size:.9rem">Seja profissional independente, dono de uma pequena agência ou gestor de uma operação consolidada, agora você tem uma estrutura comercial sem sustentar os custos de uma grande empresa.</p>
       <ul class="anysize-list">
         <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem faturamento mínimo</li>
         <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem necessidade de time próprio de vendas</li>
         <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Sem grandes investimentos iniciais</li>
         <li class="anysize-item"><svg class="anysize-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Independente do tamanho da sua carteira</li>
       </ul>
-      <p class="mt-8" style="display:flex;align-items:center;gap:.75rem;font-family:var(--font-hand);font-size:1.5rem;color:var(--brand-glow)">
+      <p class="mt-6" style="display:flex;align-items:center;gap:.75rem;font-family:var(--font-hand);font-size:1.25rem;color:var(--brand-glow)">
         aplicável imediatamente, em qualquer nível
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
       </p>
@@ -988,11 +945,15 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
   <div class="container nofixed-grid">
     <div class="reveal">
       <p class="nofixed-num text-gradient">90%</p>
-      <h2 style="margin-top:.75rem;font-size:clamp(1.75rem,3.5vw,3rem);line-height:1.05;font-weight:700;letter-spacing:-.04em;text-wrap:balance">
+      <h2 style="margin-top:.75rem;font-size:clamp(1.25rem,2.5vw,2.25rem);line-height:1.1;font-weight:700;letter-spacing:-.035em;text-wrap:balance">
         das soluções <span class="font-serif" style="color:var(--brand-glow)">não possuem</span> custo fixo.
       </h2>
-      <p class="mt-5" style="color:var(--muted-fg);line-height:1.6">Sua agência não precisa acumular mensalidades, aumentar a folha de pagamento ou comprometer sua margem de lucro para crescer. Tenha uma estrutura comercial flexível, com custos proporcionais à sua utilização e às necessidades do seu negócio.</p>
-      <p class="mt-6" style="font-family:var(--font-hand);font-size:1.875rem;color:var(--brand-glow)">Aumente sua capacidade de vender, não suas despesas fixas.</p>
+      <p class="mt-4" style="color:var(--muted-fg);line-height:1.6;font-size:.9rem">Sua agência não precisa acumular mensalidades, aumentar a folha de pagamento ou comprometer sua margem de lucro para crescer. Tenha uma estrutura comercial flexível, com custos proporcionais à sua utilização e às necessidades do seu negócio.</p>
+      <p class="mt-5" style="font-family:var(--font-hand);font-size:1.5rem;color:var(--brand-glow)">Aumente sua capacidade de vender, não suas despesas fixas.</p>
+      <div class="cta-wrapper mt-6" style="align-items:flex-start">
+        <a href="#oferta" class="btn-cta">Acessar por R$ 24,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+        <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+      </div>
     </div>
     <div class="nofixed-chart glass reveal">
       <div class="nofixed-chart-header">
