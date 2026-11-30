@@ -480,108 +480,182 @@ ul, ol { list-style: none; }
 /* ── Problems section ───────────────────────────────────── */
 .problems { position: relative; padding: 4rem 1rem; }
 @media (min-width: 640px) { .problems { padding: 5rem 1rem; } }
-.problems-grid { margin-top: 4rem; display: grid; gap: 1.25rem; }
-@media (min-width: 1024px) { .problems-grid { grid-template-columns: 1fr 1fr; } }
+.problems-grid { margin-top: 4rem; display: grid; gap: .875rem; }
+@media (min-width: 640px) { .problems-grid { grid-template-columns: 1fr 1fr; } }
 
-@keyframes border-spin { to { transform: rotate(360deg); } }
-
+/* Card shell */
 .problem-card {
   position: relative;
-  border-radius: 1.5rem;
-  background: oklch(0.22 0.04 258 / 50%);
-  padding: 1.5px;
+  border-radius: .75rem;
+  background: oklch(0.975 0.012 255);
+  border: 1px solid oklch(0.87 0.032 258);
   overflow: hidden;
-  transition: box-shadow .25s;
-}
-.problem-card:hover { box-shadow: 0 4px 32px oklch(0.62 0.21 258 / 18%); }
-
-.problem-light {
-  pointer-events: none;
-  position: absolute;
-  top: 50%; left: 50%;
-  margin-top: -100%; margin-left: -100%;
-  width: 200%;
-  aspect-ratio: 1;
-  background: conic-gradient(from 0deg, transparent 0 58%, #74b3ff 76%, #3b7cf4 84%, transparent 96%);
-  animation: border-spin 4.5s linear infinite;
-  animation-play-state: paused;
-}
-.problem-card.in .problem-light { animation-play-state: running; }
-@media (prefers-reduced-motion: reduce) { .problem-light { animation: none !important; } }
-
-.problem-inner {
-  position: relative;
-  background: #ffffff;
   color: oklch(0.15 0.018 264);
-  border-radius: calc(1.5rem - 1.5px);
-  overflow: hidden;
+  transition: box-shadow .3s, transform .3s;
+}
+/* Top glow line on hover */
+.problem-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 12%; right: 12%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, #74b3ff 35%, #22d3ee 65%, transparent);
+  opacity: 0;
+  transition: opacity .35s;
+  z-index: 2;
+  pointer-events: none;
+}
+/* Bottom-right tech corner */
+.problem-card::after {
+  content: '';
+  position: absolute;
+  bottom: 0; right: 0;
+  width: 2.75rem; height: 2.75rem;
+  border-top: 1px solid oklch(0.6 0.14 258 / 15%);
+  border-left: 1px solid oklch(0.6 0.14 258 / 15%);
+  border-radius: .25rem 0 0 0;
+  pointer-events: none;
+}
+.problem-card:hover::before { opacity: 1; }
+.problem-card:hover {
+  box-shadow: 0 8px 40px oklch(0.6 0.2 258 / 16%), 0 1px 4px oklch(0.6 0.2 258 / 10%);
+  transform: translateY(-1px);
 }
 
+/* 3D tech icon */
+.problem-icon {
+  flex-shrink: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .5rem;
+  background: linear-gradient(145deg, #1e3568 0%, #0a1835 100%);
+  border: 1px solid rgba(100,160,255,.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.12),
+    inset 0 -1px 0 rgba(0,0,0,.28),
+    0 4px 14px rgba(10,25,70,.55);
+  overflow: hidden;
+  transition: transform .3s cubic-bezier(.34,1.56,.64,1), box-shadow .3s;
+}
+.problem-icon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(116,179,255,.22) 0%, rgba(34,211,238,.07) 45%, transparent 65%);
+  pointer-events: none;
+}
+.problem-icon svg {
+  width: 1.25rem; height: 1.25rem;
+  position: relative; z-index: 1;
+  color: #74b3ff;
+  filter: drop-shadow(0 0 5px rgba(116,179,255,.6));
+}
+.problem-card:hover .problem-icon {
+  transform: translateY(-2px) scale(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.18),
+    inset 0 -1px 0 rgba(0,0,0,.28),
+    0 6px 20px rgba(10,25,70,.65),
+    0 0 20px rgba(116,179,255,.18);
+}
+
+/* Header */
 .problem-header {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1.25rem;
+  gap: .875rem;
+  padding: 1rem 1.125rem;
   cursor: pointer;
   user-select: none;
 }
-@media (min-width: 640px) { .problem-header { padding: 1.5rem 1.75rem; } }
-.problem-icon {
+@media (min-width: 640px) { .problem-header { padding: 1.125rem 1.375rem; } }
+.problem-header-text { flex: 1; min-width: 0; }
+.problem-badge {
+  display: block;
+  font-size: .575rem;
+  font-weight: 800;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: oklch(0.5 0.15 258);
+  margin-bottom: .18rem;
+}
+.problem-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: oklch(0.15 0.02 264);
+  line-height: 1.3;
+}
+@media (min-width: 640px) { .problem-title { font-size: 1.0625rem; } }
+
+/* Expand toggle button */
+.problem-toggle {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 3rem;
-  height: 3rem;
-  flex-shrink: 0;
-  border-radius: 1rem;
-  background: linear-gradient(145deg, #74b3ff 0%, #3b7cf4 100%);
-  box-shadow: 0 2px 8px rgba(59,124,244,.35);
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: .375rem;
+  border: 1px solid oklch(0.82 0.04 258);
+  background: oklch(0.94 0.015 255);
+  color: oklch(0.4 0.12 258);
+  cursor: pointer;
+  transition: background .2s, border-color .2s, color .2s, transform .32s cubic-bezier(.4,0,.2,1);
+  padding: 0;
 }
-.problem-icon svg { width: 1.4rem; height: 1.4rem; color: #fff; }
-.problem-title { font-size: 1.0625rem; font-weight: 700; color: inherit; flex: 1; }
-@media (min-width: 640px) { .problem-title { font-size: 1.125rem; } }
-.problem-chevron {
-  flex-shrink: 0;
-  width: 1.25rem; height: 1.25rem;
-  color: oklch(0.5 0.01 260);
-  transition: transform .3s cubic-bezier(.4,0,.2,1);
+.problem-toggle svg { width: .85rem; height: .85rem; display: block; }
+.problem-card.open .problem-toggle {
+  background: oklch(0.58 0.16 258 / 12%);
+  border-color: oklch(0.58 0.16 258 / 50%);
+  color: oklch(0.38 0.18 258);
+  transform: rotate(45deg);
 }
-.problem-card.open .problem-chevron { transform: rotate(180deg); }
+
+/* Body accordion */
 .problem-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows .35s cubic-bezier(.4,0,.2,1);
+  transition: grid-template-rows .38s cubic-bezier(.4,0,.2,1);
 }
 .problem-card.open .problem-body { grid-template-rows: 1fr; }
-.problem-body-inner {
-  overflow: hidden;
-  padding: 0 1.25rem 1.25rem;
+.problem-body-inner { overflow: hidden; }
+
+/* Divider between header and content */
+.problem-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, oklch(0 0 0 / 7%) 20%, oklch(0.6 0.12 258 / 18%) 50%, oklch(0 0 0 / 7%) 80%, transparent);
+  margin: 0 1.125rem;
 }
-@media (min-width: 640px) { .problem-body-inner { padding: 0 1.75rem 1.5rem; } }
+@media (min-width: 640px) { .problem-divider { margin: 0 1.375rem; } }
+.problem-content { padding: .875rem 1.125rem 1.125rem; }
+@media (min-width: 640px) { .problem-content { padding: 1rem 1.375rem 1.375rem; } }
+
 .problem-num { display: none; }
 .problem-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: .75rem;
-  border-top: 1px solid oklch(0 0 0 / 8%);
-  border-bottom: 1px solid oklch(0 0 0 / 8%);
-  padding-block: .5rem;
-  margin-bottom: .25rem;
-  font-size: .625rem;
-  font-weight: 700;
+  padding-block: .4rem;
+  margin-bottom: .2rem;
+  font-size: .575rem;
+  font-weight: 800;
   letter-spacing: .2em;
   text-transform: uppercase;
+  border-bottom: 1px solid oklch(0 0 0 / 7%);
 }
 .problem-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: .75rem;
-  padding-block: .6rem;
-  font-size: .8125rem;
+  padding-block: .55rem;
+  font-size: .78125rem;
   border-bottom: 1px solid oklch(0 0 0 / 7%);
 }
-@media (min-width: 640px) { .problem-row { font-size: .875rem; } }
+@media (min-width: 640px) { .problem-row { font-size: .84375rem; } }
 .problem-row:last-child { border-bottom: none; }
-.problem-cell { display: flex; align-items: flex-start; gap: .5rem; }
+.problem-cell { display: flex; align-items: flex-start; gap: .4rem; }
 .check-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: .125rem; }
 .x-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: .125rem; color: var(--destructive); }
 .check-icon path { color: var(--success); }
@@ -1230,25 +1304,31 @@ function checkSVG(color) {
 // Problems accordion
 (function(){
   const grid = document.getElementById('problems-grid');
-  const chevronSVG = `<svg class="problem-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
-  BLOCKS.forEach((block) => {
+  const toggleSVG = `<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="7" y1="2" x2="7" y2="12"/><line x1="2" y1="7" x2="12" y2="7"/></svg>`;
+  BLOCKS.forEach((block, idx) => {
     const el = document.createElement('article');
     el.className = 'problem-card reveal';
+    const num = String(idx + 1).padStart(2, '0');
     const rows = block.rows.map(([p,s]) => `
       <li class="problem-row">
         <span class="problem-cell"><svg class="x-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>${p}</span></span>
         <span class="problem-cell">${checkSVG('oklch(0.78 0.17 155)')}<span>${s}</span></span>
       </li>`).join('');
     el.innerHTML = `
-      <span class="problem-light" aria-hidden="true"></span>
-      <div class="problem-inner">
-        <header class="problem-header">
-          <span class="problem-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${block.svg}</svg></span>
+      <header class="problem-header">
+        <span class="problem-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${block.svg}</svg>
+        </span>
+        <div class="problem-header-text">
+          <span class="problem-badge">DESAFIO ${num}</span>
           <h3 class="problem-title">${block.title}</h3>
-          ${chevronSVG}
-        </header>
-        <div class="problem-body">
-          <div class="problem-body-inner">
+        </div>
+        <button class="problem-toggle" aria-expanded="false" aria-label="Expandir desafio">${toggleSVG}</button>
+      </header>
+      <div class="problem-body">
+        <div class="problem-body-inner">
+          <div class="problem-divider"></div>
+          <div class="problem-content">
             <div class="problem-cols">
               <span style="color:var(--destructive)">Problema</span>
               <span style="color:var(--success)">Solução</span>
@@ -1257,8 +1337,9 @@ function checkSVG(color) {
           </div>
         </div>
       </div>`;
-    el.querySelector('.problem-header').addEventListener('click', () => {
-      el.classList.toggle('open');
+    el.querySelector('.problem-toggle').addEventListener('click', () => {
+      const isOpen = el.classList.toggle('open');
+      el.querySelector('.problem-toggle').setAttribute('aria-expanded', String(isOpen));
     });
     grid.appendChild(el);
   });
