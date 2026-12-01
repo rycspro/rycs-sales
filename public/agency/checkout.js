@@ -112,6 +112,17 @@
   var AGENCIAS = OFERTA === 'agencias';
   var PAISES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
   var nomesPaises = new Intl.DisplayNames([PT ? 'pt-BR' : 'en-US'], { type: 'region' });
+  function paisDoNavegador() {
+    var idiomas = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+    for (var i = 0; i < idiomas.length; i++) {
+      try {
+        var regiao = new Intl.Locale(idiomas[i]).region;
+        if (PAISES.indexOf(regiao) !== -1) return regiao;
+      } catch (e) { /* Idioma sem região válida: tenta o próximo. */ }
+    }
+    return AGENCIAS ? 'BR' : 'US';
+  }
+  var paisInicial = paisDoNavegador();
   var T = PT ? {
     titulo: 'Falta pouco!', sub: 'Preencha seus dados e pague aqui mesmo.',
     passo1: 'Seus dados', passo2: 'Pagamento',
@@ -176,7 +187,7 @@
         '<form class="lp-step1" novalidate>' +
           '<p class="lp-lead-sub">' + esc(T.sub) + '</p>' +
           CAMPOS_LEAD.map(function (c) {
-            if (c.id === 'pais') return '<div class="lp-lead-f"><label for="lp-lead-pais">' + esc(T.pais) + '</label><select id="lp-lead-pais" name="pais" autocomplete="country" required aria-describedby="lp-lead-e-pais">' + PAISES.slice().sort(function (a, b) { return nomesPaises.of(a).localeCompare(nomesPaises.of(b), PT ? 'pt-BR' : 'en-US'); }).map(function (codigo) { return '<option value="' + codigo + '"' + (codigo === (AGENCIAS ? 'BR' : 'US') ? ' selected' : '') + '>' + esc(codigo.replace(/[A-Z]/g, function (letra) { return String.fromCodePoint(127397 + letra.charCodeAt(0)); }) + ' ' + nomesPaises.of(codigo)) + '</option>'; }).join('') + '</select><span class="lp-lead-erro" id="lp-lead-e-pais" role="alert"></span></div>';
+            if (c.id === 'pais') return '<div class="lp-lead-f"><label for="lp-lead-pais">' + esc(T.pais) + '</label><select id="lp-lead-pais" name="pais" autocomplete="country" required aria-describedby="lp-lead-e-pais">' + PAISES.slice().sort(function (a, b) { return nomesPaises.of(a).localeCompare(nomesPaises.of(b), PT ? 'pt-BR' : 'en-US'); }).map(function (codigo) { return '<option value="' + codigo + '"' + (codigo === paisInicial ? ' selected' : '') + '>' + esc(codigo.replace(/[A-Z]/g, function (letra) { return String.fromCodePoint(127397 + letra.charCodeAt(0)); }) + ' ' + nomesPaises.of(codigo)) + '</option>'; }).join('') + '</select><span class="lp-lead-erro" id="lp-lead-e-pais" role="alert"></span></div>';
             var ph = c.id === 'telefone' ? T.phTel : c.id === 'documento' ? T.phDoc : '';
             return '<div class="lp-lead-f"><label for="lp-lead-' + c.id + '">' + esc(T[c.id]) + '</label>' +
               '<input id="lp-lead-' + c.id + '" name="' + c.id + '" type="' + c.tipo + '" autocomplete="' + c.auto + '"' +
