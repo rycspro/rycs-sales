@@ -17,7 +17,10 @@ const prefersReduced = typeof window !== "undefined" && window.matchMedia?.("(pr
 
 // Animações suaves, respeitando movimento reduzido.
 const estilos = `
-.ind-wrap{max-width:900px}
+/* A página aproveita toda a largura útil depois do menu (o .vx-content do
+   desktop já aplica ~36px de padding). Sem cap estreito que deixe a metade
+   direita vazia. */
+.ind-wrap{max-width:none;width:100%}
 .ind-hero{position:relative;overflow:hidden;border-radius:20px;border:1px solid ${AZUL}33;
   background:linear-gradient(135deg,#0F4C8A 0%,#2563EB 48%,#318CE7 100%);color:#fff}
 .ind-hero-grid{display:grid;grid-template-columns:1.35fr .9fr;gap:8px}
