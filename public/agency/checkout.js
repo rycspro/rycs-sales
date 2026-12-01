@@ -185,7 +185,7 @@
           }).join('') +
           (AGENCIAS ? '<div class="lp-lead-f"><label for="lp-lead-forma">Forma de pagamento</label><select id="lp-lead-forma" name="forma"><option value="pix">Pix</option><option value="cartao">Cartão de crédito · Asaas</option></select></div>' : '') +
           '<button type="submit" class="lp-modal-btn lp-lead-ir">' + esc(T.continuar) + ' · ' + esc(precoTxt) + '</button>' +
-          (AGENCIAS ? '<div class="lp-trust"><img src="/agencias/selos-compra-segura-garantia-90-dias.png" alt="Compra segura Asaas e garantia de 90 dias" width="2172" height="724" decoding="async"></div>' : '') +
+          (AGENCIAS ? '<div class="lp-trust"><img src="/agencias/selos-compra-segura-garantia-90-dias.png" alt="Compra segura Asaas e garantia de 90 dias" width="2172" height="724" decoding="async"></div>' : OFERTA === 'agency' ? '<div class="lp-trust"><img src="/agency/selo-stripe-verified.png" alt="Stripe Verified" width="2172" height="724" decoding="async"></div>' : '') +
           '<p class="lp-lead-seguro">🔒 ' + esc(T.seguro) + '</p>' +
         '</form>' +
         '<div class="lp-step2" hidden>' +
