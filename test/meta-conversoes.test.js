@@ -144,3 +144,25 @@ test("passos do cadastro (ViewContent, EtapaCadastro) saem pelo servidor com o e
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(enviados.length, antes + 3);
 });
+
+test("landing PageView: exige consentimento, restringe páginas e deduplica por carregamento", async () => {
+  const antes = enviados.length;
+  const corpo = { evento: "visita", visitanteId: "visitante-lp-pageview", pagina: "/agency", origem: { fbclid: "anuncio-teste" }, meta: { eventId: "lp-pageview-0001" } };
+  capi.registrarPassoMeta(pedido({}), corpo);
+  capi.registrarPassoMeta(pedido({}), { ...corpo, pagina: "https://outro.example", meta: { ...corpo.meta, consentimento: true } });
+  assert.equal(enviados.length, antes);
+  const consentido = { ...corpo, meta: { ...corpo.meta, consentimento: true } };
+  capi.registrarPassoMeta(pedido({}), consentido);
+  await esperarEnvios(antes + 1);
+  const ev = enviados.at(-1).corpo.data[0];
+  assert.equal(ev.event_name, "PageView");
+  assert.equal(ev.event_id, corpo.meta.eventId);
+  assert.equal(new URL(ev.event_source_url).pathname, "/agency");
+  assert.equal(ev.user_data.client_ip_address, "200.10.20.30");
+  capi.registrarPassoMeta(pedido({}), consentido);
+  assert.equal(enviados.length, antes + 1);
+  capi.registrarPassoMeta(pedido({}), { ...consentido, pagina: "/agencias/", meta: { ...consentido.meta, eventId: "lp-pageview-0002" } });
+  await esperarEnvios(antes + 2);
+  assert.equal(enviados.length, antes + 2);
+  assert.equal(new URL(enviados.at(-1).corpo.data[0].event_source_url).pathname, "/agencias");
+});

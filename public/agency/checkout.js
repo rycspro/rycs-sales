@@ -40,6 +40,7 @@
   var vid = ler('rycs_vid');
   if (!vid || !ID_OK.test(vid)) { vid = novoId(); gravar('rycs_vid', vid); }
   var params = new URLSearchParams(location.search);
+  var pageViewId = novoId();
   var origem = {};
   CAMPOS.forEach(function (c) { if (params.get(c)) origem[c] = params.get(c).slice(0, c === 'fbclid' || c === 'gclid' ? 500 : 120); });
   if (Object.keys(origem).length && !ler('rycs_origem')) { origem.landing = location.pathname; gravar('rycs_origem', JSON.stringify(origem)); }
@@ -50,7 +51,7 @@
   if (!params.get('checkout')) {
     fetch(API_JORNADA, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ visitanteId: vid, evento: 'visita', origem: origem })
+      body: JSON.stringify({ visitanteId: vid, evento: 'visita', papel: 'empresa', origem: Object.assign({}, origem, { landing: location.pathname }) })
     }).catch(function () {});
   }
 
@@ -64,10 +65,17 @@
   }
   function carregarPixel() {
     if (pixelPronto || escolha() !== 'aceito') return pixelPronto;
+    // Mesmo PageView no servidor e no navegador, sempre após o aceite.
+    fetch(API_JORNADA, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ visitanteId: vid, evento: 'visita', papel: 'empresa', pagina: location.pathname,
+        origem: Object.assign({}, origem, { landing: location.pathname }),
+        meta: { eventId: pageViewId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: true } })
+    }).catch(function () {});
     !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     pixelPronto = hashVid().then(function (id) {
       fbq('init', PIXEL, id ? { external_id: id } : {});
-      fbq('track', 'PageView');
+      fbq('track', 'PageView', {}, { eventID: pageViewId });
       return true;
     });
     return pixelPronto;

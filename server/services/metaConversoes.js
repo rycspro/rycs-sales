@@ -168,6 +168,20 @@ const PASSOS_META = { cadastro_aberto: "ViewContent", cadastro_etapa: "EtapaCada
 
 export function registrarPassoMeta(req, corpo = {}) {
   try {
+    if (corpo.evento === "visita") {
+      const meta = metaDoCorpo(corpo);
+      const visitanteId = String(corpo.visitanteId || "");
+      const pagina = String(corpo.pagina || "").replace(/\/$/, "");
+      if (!capiAtiva() || !["/agency", "/agencias"].includes(pagina) || !ID_VISITANTE.test(visitanteId) || !ID_EVENTO.test(String(meta.eventId || "")) || !consentiu(req, meta)) return;
+      const userData = {
+        ...dadosCorrespondencia({ visitanteId }),
+        ...sinaisNavegador(req, meta, fbcDoClique(corpo.origem, visitanteId, agora())),
+      };
+      enviarUmaVez({ userId: `v:${visitanteId}`, dados: { userData, url: `${urlApp()}${pagina}` } }, "PageView", {
+        eventId: meta.eventId, tempoMs: agora(), chave: `PageView:${meta.eventId}`,
+      }).catch(() => null);
+      return;
+    }
     const nome = PASSOS_META[corpo.evento];
     const categoria = CATEGORIA_META[corpo.papel];
     const meta = metaDoCorpo(corpo);
