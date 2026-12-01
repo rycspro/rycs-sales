@@ -185,7 +185,7 @@
           }).join('') +
           (AGENCIAS ? '<div class="lp-lead-f"><label for="lp-lead-forma">Forma de pagamento</label><select id="lp-lead-forma" name="forma"><option value="pix">Pix</option><option value="cartao">Cartão de crédito · Asaas</option></select></div>' : '') +
           '<button type="submit" class="lp-modal-btn lp-lead-ir">' + esc(T.continuar) + ' · ' + esc(precoTxt) + '</button>' +
-          (AGENCIAS ? '<div class="lp-trust" aria-label="Segurança e garantia da compra"><span>🔒 Compra segura</span><span>🛡️ 90 dias de garantia</span><a href="https://www.asaas.com" target="_blank" rel="noopener noreferrer">Pagamento via Asaas ↗</a></div>' : '') +
+          (AGENCIAS ? '<div class="lp-trust"><img src="/agencias/selos-compra-segura-garantia-90-dias.png" alt="Compra segura Asaas e garantia de 90 dias" width="2172" height="724" decoding="async"></div>' : '') +
           '<p class="lp-lead-seguro">🔒 ' + esc(T.seguro) + '</p>' +
         '</form>' +
         '<div class="lp-step2" hidden>' +
