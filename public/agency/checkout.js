@@ -1,7 +1,8 @@
 /* ══════════════════════════════════════════════════════════
    RYCS /agency — compra pela Stripe + rastreamento da Meta
    ----------------------------------------------------------
-   • Botões [data-checkout] → POST /api/lp/checkout → Checkout da Stripe.
+   • Botões [data-checkout] → pop-up (nome, e-mail, empresa, telefone) →
+     POST /api/lp/checkout → Checkout da Stripe ou do Asaas.
    • Pixel "RYCS Plataforma" só depois do aceite de cookies (mesmo cookie
      rycs_consentimento da landing e do app, em .rycs.pro).
    • Correspondência avançada: id do visitante (rycs_vid) em SHA-256 como
@@ -101,14 +102,129 @@
     clearTimeout(alertaT); alertaT = setTimeout(function () { alerta.hidden = true; }, 6000);
   }
 
-  /* ── Botões de compra → Stripe ── */
+  /* ── Pop-up de dados antes do pagamento ── */
+  // Nome, e-mail, empresa e telefone: o servidor grava junto da compra e
+  // liga à empresa já cadastrada na RYCS com o mesmo e-mail.
+  var PT = /^pt/i.test(document.documentElement.lang || '');
+  var T = PT ? {
+    titulo: 'Falta pouco!', sub: 'Preencha seus dados para seguir para o pagamento.',
+    nome: 'Nome completo', email: 'E-mail', empresa: 'Nome da empresa', telefone: 'Telefone (WhatsApp)',
+    phTel: '(11) 99999-9999', continuar: 'Continuar para o pagamento', fechar: 'Fechar',
+    seguro: 'Seus dados ficam só com a RYCS e servem para liberar seu acesso.',
+    erros: { nome: 'Informe seu nome.', email: 'Informe um e-mail válido.', empresa: 'Informe o nome da empresa.', telefone: 'Informe um telefone com DDD.' }
+  } : {
+    titulo: 'Almost there!', sub: 'Fill in your details to continue to payment.',
+    nome: 'Full name', email: 'Email', empresa: 'Company name', telefone: 'Phone (WhatsApp)',
+    phTel: '+1 305 555 0101', continuar: 'Continue to payment', fechar: 'Close',
+    seguro: 'Your details stay with RYCS and are used to set up your access.',
+    erros: { nome: 'Please enter your name.', email: 'Please enter a valid email.', empresa: 'Please enter your company name.', telefone: 'Please enter a valid phone number.' }
+  };
+  var precoTxt = (function () {
+    try { return new Intl.NumberFormat(PT ? 'pt-BR' : 'en-US', { style: 'currency', currency: MOEDA, minimumFractionDigits: VALOR % 1 ? 2 : 0 }).format(VALOR); }
+    catch (e) { return String(VALOR); }
+  })();
+  var CAMPOS_LEAD = [
+    { id: 'nome', tipo: 'text', auto: 'name' },
+    { id: 'email', tipo: 'email', auto: 'email', modo: 'email' },
+    { id: 'empresa', tipo: 'text', auto: 'organization' },
+    { id: 'telefone', tipo: 'tel', auto: 'tel', modo: 'tel' }
+  ];
+  function esc(v) { return String(v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var form = null, formModal = null, formUltimoFoco = null;
+  function montarForm() {
+    if (formModal) return;
+    formModal = document.createElement('div');
+    formModal.className = 'lp-modal lp-lead';
+    formModal.hidden = true;
+    formModal.setAttribute('role', 'dialog');
+    formModal.setAttribute('aria-modal', 'true');
+    formModal.setAttribute('aria-labelledby', 'lp-lead-titulo');
+    formModal.innerHTML =
+      '<form class="lp-modal-card lp-lead-card" novalidate>' +
+        '<button type="button" class="lp-lead-x" data-fechar aria-label="' + esc(T.fechar) + '">&times;</button>' +
+        '<h3 id="lp-lead-titulo">' + esc(T.titulo) + '</h3>' +
+        '<p class="lp-lead-sub">' + esc(T.sub) + '</p>' +
+        CAMPOS_LEAD.map(function (c) {
+          return '<div class="lp-lead-f"><label for="lp-lead-' + c.id + '">' + esc(T[c.id]) + '</label>' +
+            '<input id="lp-lead-' + c.id + '" name="' + c.id + '" type="' + c.tipo + '" autocomplete="' + c.auto + '"' +
+            (c.modo ? ' inputmode="' + c.modo + '"' : '') + (c.id === 'telefone' ? ' placeholder="' + esc(T.phTel) + '"' : '') +
+            ' required aria-describedby="lp-lead-e-' + c.id + '"><span class="lp-lead-erro" id="lp-lead-e-' + c.id + '" role="alert"></span></div>';
+        }).join('') +
+        '<button type="submit" class="lp-modal-btn lp-lead-ir">' + esc(T.continuar) + ' · ' + esc(precoTxt) + '</button>' +
+        '<p class="lp-lead-seguro">🔒 ' + esc(T.seguro) + '</p>' +
+      '</form>';
+    document.body.appendChild(formModal);
+    form = formModal.querySelector('form');
+    var salvo = {};
+    try { salvo = JSON.parse(ler('rycs_lp_lead') || '{}') || {}; } catch (e) { salvo = {}; }
+    CAMPOS_LEAD.forEach(function (c) { if (salvo[c.id]) form.elements[c.id].value = salvo[c.id]; });
+    formModal.addEventListener('click', function (ev) { if (ev.target === formModal || ev.target.closest('[data-fechar]')) fecharForm(); });
+    formModal.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { fecharForm(); return; }
+      if (ev.key !== 'Tab') return;
+      var foc = formModal.querySelectorAll('button, input');
+      var prim = foc[0], ult = foc[foc.length - 1];
+      if (ev.shiftKey && document.activeElement === prim) { ev.preventDefault(); ult.focus(); }
+      else if (!ev.shiftKey && document.activeElement === ult) { ev.preventDefault(); prim.focus(); }
+    });
+    form.addEventListener('input', function (ev) { marcarErro(ev.target.name, ''); });
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); enviarForm(); });
+  }
+  function abrirForm(origem) {
+    montarForm();
+    formUltimoFoco = origem;
+    formModal.hidden = false;
+    document.documentElement.style.overflow = 'hidden';
+    var vazio = CAMPOS_LEAD.filter(function (c) { return !form.elements[c.id].value.trim(); })[0];
+    setTimeout(function () { form.elements[vazio ? vazio.id : 'nome'].focus(); }, 30);
+  }
+  function fecharForm() {
+    if (!formModal || ocupado) return;
+    formModal.hidden = true;
+    document.documentElement.style.overflow = '';
+    if (formUltimoFoco && formUltimoFoco.focus) formUltimoFoco.focus();
+  }
+  function marcarErro(campo, msg) {
+    if (!form || !form.elements[campo]) return;
+    var span = document.getElementById('lp-lead-e-' + campo);
+    if (span) span.textContent = msg || '';
+    form.elements[campo].setAttribute('aria-invalid', msg ? 'true' : 'false');
+  }
+  function lerForm() {
+    var d = {};
+    CAMPOS_LEAD.forEach(function (c) { d[c.id] = form.elements[c.id].value.replace(/\s+/g, ' ').trim(); });
+    var dig = d.telefone.replace(/\D/g, '').length;
+    var invalidos = {
+      nome: d.nome.length < 2,
+      email: !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email),
+      empresa: d.empresa.length < 2,
+      telefone: dig < 8 || dig > 15
+    };
+    var primeiro = null;
+    CAMPOS_LEAD.forEach(function (c) {
+      marcarErro(c.id, invalidos[c.id] ? T.erros[c.id] : '');
+      if (invalidos[c.id] && !primeiro) primeiro = c.id;
+    });
+    if (primeiro) { form.elements[primeiro].focus(); return null; }
+    return d;
+  }
+
+  /* ── Botões de compra → pop-up → Stripe / Asaas ── */
   var ocupado = false;
   document.addEventListener('click', function (e) {
     var btn = e.target.closest && e.target.closest('[data-checkout]');
     if (!btn) return;
     e.preventDefault();
     if (ocupado) return;
+    abrirForm(btn);
+  });
+  function enviarForm() {
+    if (ocupado) return;
+    var lead = lerForm();
+    if (!lead) return;
+    gravar('rycs_lp_lead', JSON.stringify(lead));
     ocupado = true;
+    var btn = form.querySelector('.lp-lead-ir');
     var original = btn.innerHTML;
     btn.classList.add('lp-loading');
     btn.setAttribute('aria-busy', 'true');
@@ -116,29 +232,30 @@
     var eventId = novoId();
     gravar('rycs_lp_eid', eventId);
     rastrear('InitiateCheckout', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eventId);
-    function falhou(msg) {
+    function falhou(msg, campo) {
       ocupado = false;
       btn.classList.remove('lp-loading');
       btn.removeAttribute('aria-busy');
       btn.innerHTML = original;
-      avisar(msg || TXT_ERRO);
+      if (campo && form.elements[campo]) { marcarErro(campo, msg); form.elements[campo].focus(); }
+      else avisar(msg || TXT_ERRO);
     }
     fetch(API_CHECKOUT, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        oferta: OFERTA, eventId: eventId, visitanteId: vid, origem: origem,
+        oferta: OFERTA, eventId: eventId, visitanteId: vid, origem: origem, lead: lead,
         meta: { eventId: eventId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: escolha() === 'aceito' }
       })
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {
       if (res.ok && res.j && res.j.url && URL_CHECKOUT.test(res.j.url)) location.href = res.j.url;
-      else falhou(res.j && res.j.error);
+      else falhou(res.j && res.j.error, res.j && res.j.campo);
     }).catch(function () { falhou(); });
-  });
+  }
   // Voltar da Stripe pelo botão "voltar" do navegador restaura a página do cache.
   window.addEventListener('pageshow', function (ev) {
-    if (ev.persisted && document.querySelector('[data-checkout].lp-loading')) location.reload();
+    if (ev.persisted && document.querySelector('.lp-loading')) location.reload();
   });
 
   /* ── Volta da Stripe ── */

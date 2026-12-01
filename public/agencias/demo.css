@@ -388,3 +388,21 @@
 .lp-modal-btn { min-height: 46px; width: 100%; border: 0; border-radius: 12px; background: #1764ed; color: #fff; font: 650 15px inherit; font-family: inherit; cursor: pointer; }
 .lp-alert { position: fixed; z-index: 96; left: 50%; top: 72px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); padding: 11px 16px; border-radius: 12px; background: #fdeceb; color: #7a1e16; font: 600 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-shadow: 0 12px 30px -10px rgba(0,0,0,.5); }
 .lp-alert[hidden] { display: none; }
+
+/* Pop-up de dados antes do pagamento (public/agency/checkout.js) */
+.lp-lead-card { position: relative; text-align: left; padding: 26px 22px 18px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.lp-lead-card h3 { text-align: center; }
+.lp-lead-sub { text-align: center; font-size: 14px; color: #4b5668; margin: 0 0 16px; }
+.lp-lead-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #5b6577; font-size: 26px; line-height: 1; cursor: pointer; }
+.lp-lead-x:hover { background: #f1f4f9; }
+.lp-lead-f { margin-bottom: 12px; }
+.lp-lead-f label { display: block; font-size: 13px; font-weight: 650; color: #24324a; margin-bottom: 5px; }
+.lp-lead-f input { width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid #d5dce7; border-radius: 11px; background: #fff; color: #111a2b; font: 500 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.lp-lead-f input:focus { outline: 3px solid #76a7ff; outline-offset: 1px; border-color: #1764ed; }
+.lp-lead-f input[aria-invalid="true"] { border-color: #b42318; }
+.lp-lead-erro { display: block; min-height: 0; font-size: 12px; font-weight: 600; color: #b42318; margin-top: 4px; }
+.lp-lead-erro:empty { display: none; }
+.lp-lead-ir { margin-top: 6px; }
+.lp-lead-ir.lp-loading { opacity: .75; cursor: progress; }
+.lp-lead-seguro { text-align: center; font-size: 12px; color: #5f6b7c; margin: 12px 0 0 !important; }
+.lp-lead-x:focus-visible { outline: 3px solid #76a7ff; outline-offset: 2px; }

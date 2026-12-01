@@ -21,6 +21,7 @@ import { jornadasVendedores, jornadasEmpresas } from "./jornada.js";
 import { META_PIXEL_ID, COOKIE_CONSENTIMENTO, CONSENTIU, CATEGORIA_META, camposCorrespondencia } from "../../shared/metaPixel.js";
 
 export { normalizarTelefone } from "../../shared/metaPixel.js";
+import { normalizarTelefone as normalizarTelefoneMeta } from "../../shared/metaPixel.js";
 
 const DIA = 24 * 60 * 60 * 1000;
 // A Meta recusa evento de site com mais de 7 dias.
@@ -229,15 +230,29 @@ export function sinaisCheckoutLP(req, corpo = {}) {
   }
 }
 
-function dadosLP(metaDados, extra = {}) {
-  const m = json(metaDados);
-  return { ...dadosCorrespondencia({ visitanteId: m.visitanteId, ...extra }), ...(m.sinais || {}) };
+// Telefone das landing pages: com "+" já vem com DDI (fica como está); sem
+// "+", só no Brasil dá para supor o 55. Fora disso, vai o que foi digitado.
+function telefoneLP(valor, pais) {
+  const bruto = String(valor ?? "").trim();
+  const d = bruto.replace(/\D/g, "");
+  if (!d) return "";
+  if (bruto.startsWith("+")) return d.length >= 8 && d.length <= 15 ? d : "";
+  return String(pais || "").toUpperCase() === "BR" ? normalizarTelefoneMeta(d, "BR") : (d.length >= 8 && d.length <= 15 ? d : "");
 }
 
-export function registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor, moeda, url }) {
+function dadosLP(metaDados, { telefone, ...extra } = {}) {
+  const m = json(metaDados);
+  const dados = { ...dadosCorrespondencia({ visitanteId: m.visitanteId, ...extra }), ...(m.sinais || {}) };
+  const ph = telefoneLP(telefone, extra.pais);
+  if (ph) dados.ph = [sha(ph)];
+  return dados;
+}
+
+export function registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor, moeda, url, lead = null, pais = "" }) {
   try {
     if (!capiAtiva() || !metaDados || !ID_EVENTO.test(String(eventId || ""))) return;
-    enviarUmaVez({ userId: `lp:${eventId}`, dados: { userData: dadosLP(metaDados), url } }, "InitiateCheckout", {
+    const extra = lead ? { email: lead.email, nome: lead.nome, telefone: lead.telefone, pais } : {};
+    enviarUmaVez({ userId: `lp:${eventId}`, dados: { userData: dadosLP(metaDados, extra), url } }, "InitiateCheckout", {
       eventId, tempoMs: agora(),
       customData: { value: valor, currency: moeda, content_name: `LP ${oferta}`, content_type: "product", content_ids: [`lp_${oferta}`], num_items: 1 },
     }).catch(() => null);

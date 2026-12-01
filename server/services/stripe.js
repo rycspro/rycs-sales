@@ -63,6 +63,12 @@ db.exec(`CREATE TABLE IF NOT EXISTS lp_checkouts (
   criadoEm INTEGER NOT NULL,
   pagoEm INTEGER
 )`);
+// Dados que o visitante preenche no pop-up antes de pagar (nome e e-mail vão
+// nas colunas nome/email). companyId: empresa já cadastrada na RYCS com o
+// mesmo e-mail, quando existe.
+adicionarColuna("lp_checkouts", "empresa", "TEXT");
+adicionarColuna("lp_checkouts", "telefone", "TEXT");
+adicionarColuna("lp_checkouts", "companyId", "TEXT");
 
 let fetchImpl = (...a) => fetch(...a);
 export function usarFetch(f) { fetchImpl = f; }
@@ -284,10 +290,52 @@ export async function criarCheckoutDeposito({ empresa, email, depositId, valor, 
 // Checkout coleta o e-mail; a compra só vale quando o webhook confirma.
 const URL_BASE = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "");
 
-export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaDados = "" }) {
+// Pop-up antes do pagamento: nome, e-mail, empresa e telefone (obrigatórios).
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MSG_LEAD = {
+  pt: { nome: "Informe seu nome.", email: "Informe um e-mail válido.", empresa: "Informe o nome da empresa.", telefone: "Informe um telefone com DDD." },
+  en: { nome: "Please enter your name.", email: "Please enter a valid email.", empresa: "Please enter your company name.", telefone: "Please enter a valid phone number." },
+};
+export function validarLeadLP(dados, idioma = "en") {
+  const d = dados && typeof dados === "object" ? dados : {};
+  const limpa = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const lead = {
+    nome: limpa(d.nome, 120),
+    email: limpa(d.email, 160).toLowerCase(),
+    empresa: limpa(d.empresa, 160),
+    telefone: limpa(d.telefone, 30),
+  };
+  const m = MSG_LEAD[idioma === "pt" ? "pt" : "en"];
+  const digitos = lead.telefone.replace(/\D/g, "").length;
+  if (lead.nome.length < 2) return { erro: m.nome, campo: "nome" };
+  if (!EMAIL_OK.test(lead.email)) return { erro: m.email, campo: "email" };
+  if (lead.empresa.length < 2) return { erro: m.empresa, campo: "empresa" };
+  if (digitos < 8 || digitos > 15) return { erro: m.telefone, campo: "telefone" };
+  return { lead };
+}
+
+// Empresa já cadastrada na RYCS com o mesmo e-mail de login.
+export function empresaPorEmailLP(email) {
+  if (!email) return null;
+  const u = db.prepare("SELECT entityId FROM users WHERE role = 'empresa' AND lower(email) = lower(?) AND entityId IS NOT NULL LIMIT 1").get(email);
+  return u?.entityId || null;
+}
+
+export function gravarLeadLP(sessionId, lead) {
+  if (!sessionId || !lead) return null;
+  const companyId = empresaPorEmailLP(lead.email);
+  db.prepare("UPDATE lp_checkouts SET nome = ?, email = ?, empresa = ?, telefone = ?, companyId = COALESCE(?, companyId) WHERE sessionId = ?")
+    .run(lead.nome, lead.email, lead.empresa, lead.telefone, companyId, sessionId);
+  return companyId;
+}
+
+export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaDados = "", lead = null }) {
   const o = OFERTAS_LP[oferta];
   if (!o) throw new ErroStripe("Oferta inválida.", { status: 400 });
-  const metadados = { type: "lp", oferta, eventId, visitanteId };
+  const metadados = {
+    type: "lp", oferta, eventId, visitanteId,
+    ...(lead && { lead_nome: lead.nome, lead_empresa: lead.empresa, lead_telefone: lead.telefone }),
+  };
   const pagina = `${URL_BASE()}${o.pagina}`;
   const sessao = await stripe("/checkout/sessions", {
     method: "POST",
@@ -296,17 +344,19 @@ export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaD
       mode: "payment",
       locale: o.idioma || "auto",
       customer_creation: "always",
+      ...(lead?.email && { customer_email: lead.email }),
       client_reference_id: eventId,
       line_items: [{
         quantity: 1,
         price_data: {
           currency: o.moeda.toLowerCase(),
           unit_amount: paraMenorUnidade(o.valor, o.moeda),
-          product_data: { name: o.nome },
+          product_data: { name: o.nome, ...(o.descricao && { description: o.descricao }) },
         },
       }],
       payment_intent_data: { description: o.nome, metadata: metadados },
       metadata: metadados,
+      ...(o.aposPagamento && { custom_text: { submit: { message: o.aposPagamento } } }),
       success_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${pagina}?checkout=cancel#offer`,
     },
@@ -335,12 +385,14 @@ function concluirCompraLP(s) {
   const cd = s.customer_details || {};
   const moeda = String(s.currency || o.moeda).toUpperCase();
   const valor = Number(s.amount_total) > 0 ? Number(s.amount_total) / 100 : o.valor;
-  db.prepare("UPDATE lp_checkouts SET status = 'pago', email = ?, nome = ?, pais = ?, valor = ?, moeda = ?, pagoEm = ? WHERE sessionId = ?")
-    .run(cd.email || null, cd.name || null, cd.address?.country || null, valor, moeda, agora(), s.id);
+  // Nome/e-mail do pop-up têm preferência; os da Stripe completam o que faltar.
+  db.prepare(`UPDATE lp_checkouts SET status = 'pago', email = COALESCE(email, ?), nome = COALESCE(nome, ?), pais = ?, valor = ?, moeda = ?, pagoEm = ?,
+    companyId = COALESCE(companyId, ?) WHERE sessionId = ?`)
+    .run(cd.email || null, cd.name || null, cd.address?.country || null, valor, moeda, agora(), empresaPorEmailLP(linha.email || cd.email), s.id);
   console.log(`[lp] compra confirmada: ${oferta} ${valor} ${moeda} (${s.id})`);
   registrarCompraLPMeta({
     sessionId: s.id, eventId: linha.eventId, metaDados: linha.metaDados, oferta, valor, moeda,
-    email: cd.email, nome: cd.name, telefone: cd.phone, pais: cd.address?.country, cidade: cd.address?.city,
+    email: cd.email || linha.email, nome: cd.name || linha.nome, telefone: cd.phone || linha.telefone, pais: cd.address?.country, cidade: cd.address?.city,
     url: `${URL_BASE()}${o.pagina}`,
   });
 }

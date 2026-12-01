@@ -7,6 +7,7 @@ import { asaas, asaasAtivo, rotaAsaasDaAssinatura } from "../services/asaas.js";
 import {
   stripeAtivo, modoStripe, chavePublicaStripe, assinaturaValida, processarEvento, criarCheckoutAssinatura,
   encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe, criarCheckoutLP,
+  validarLeadLP, gravarLeadLP,
 } from "../services/stripe.js";
 import { OFERTAS_LP } from "../../shared/ofertasLP.js";
 import { sinaisCheckoutLP, registrarInicioCheckoutLPMeta } from "../services/metaConversoes.js";
@@ -40,15 +41,22 @@ stripePublico.post("/lp/checkout", async (req, res) => {
   const oferta = String(corpo.oferta || "");
   const o = OFERTAS_LP[oferta];
   if (!o) return res.status(400).json({ error: "Invalid offer." });
+  // Nome, e-mail, empresa e telefone do pop-up: obrigatórios antes de pagar.
+  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma);
+  if (!lead) return res.status(400).json({ error: erro, campo });
   const eventId = ID_LP.test(String(corpo.eventId || "")) ? String(corpo.eventId) : uid();
   const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
   const metaDados = sinaisCheckoutLP(req, corpo);
   try {
     // Ofertas em reais (ex.: /agencias) vão para o Asaas Checkout; as demais, Stripe.
     const criar = o.gateway === "asaas" ? criarCheckoutLPAsaas : criarCheckoutLP;
-    const r = await criar({ oferta, eventId, visitanteId, metaDados });
+    const r = await criar({ oferta, eventId, visitanteId, metaDados, lead });
     if (!r.url) throw new ErroStripe("Checkout sem URL", { status: 502 });
-    registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}` });
+    gravarLeadLP(r.sessionId, lead);
+    registrarInicioCheckoutLPMeta({
+      eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, lead, pais: o.gateway === "asaas" ? "BR" : "",
+      url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}`,
+    });
     res.json({ url: r.url });
   } catch (e) {
     console.error("[lp] checkout:", oferta, e?.status || "", e?.message, e?.corpo?.errors ? JSON.stringify(e.corpo.errors).slice(0, 500) : "");

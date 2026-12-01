@@ -149,3 +149,69 @@ test("sessão não paga não vira compra", async () => {
   }));
   assert.equal(linha(sessionId).status, "unpaid");
 });
+
+// ── Pop-up de dados antes do pagamento ──────────────────────────────────
+test("pop-up: exige nome, e-mail, empresa e telefone, com mensagem no idioma da página", () => {
+  const ok = st.validarLeadLP({ nome: "  Jane   Doe ", email: "Jane@Acme.COM", empresa: "Acme Agency", telefone: "+1 (305) 555-0101" }, "en");
+  assert.deepEqual(ok.lead, { nome: "Jane Doe", email: "jane@acme.com", empresa: "Acme Agency", telefone: "+1 (305) 555-0101" });
+  assert.equal(st.validarLeadLP({ nome: "J", email: "a@b.co", empresa: "Ac", telefone: "11999999999" }, "pt").campo, "nome");
+  assert.equal(st.validarLeadLP({ nome: "Jo", email: "sem-arroba", empresa: "Ac", telefone: "11999999999" }, "pt").erro, "Informe um e-mail válido.");
+  assert.equal(st.validarLeadLP({ nome: "Jo", email: "a@b.co", empresa: "", telefone: "11999999999" }, "en").campo, "empresa");
+  assert.equal(st.validarLeadLP({ nome: "Jo", email: "a@b.co", empresa: "Ac", telefone: "123" }, "pt").campo, "telefone");
+  assert.equal(st.validarLeadLP(undefined, "en").campo, "nome");
+});
+
+test("Stripe: abre com o e-mail do pop-up, dados no painel e o que o cliente recebe", async () => {
+  stripeChamadas.length = 0;
+  const lead = { nome: "Jane Doe", email: "jane@acme.com", empresa: "Acme Agency", telefone: "+13055550101" };
+  await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0007", lead });
+  const c = stripeChamadas[0].corpo;
+  assert.equal(c.get("customer_email"), "jane@acme.com");
+  assert.equal(c.get("metadata[lead_empresa]"), "Acme Agency");
+  assert.equal(c.get("metadata[lead_telefone]"), "+13055550101");
+  assert.ok(c.get("line_items[0][price_data][product_data][description]").includes("15 AI sales tools"));
+  assert.ok(c.get("custom_text[submit][message]").startsWith("What you get after payment"));
+});
+
+test("dados do pop-up gravados e ligados à empresa já cadastrada com o mesmo e-mail", async () => {
+  const t = Date.now();
+  db.prepare("INSERT INTO companies (id, nome, produto, criadoEm) VALUES ('emp-lp', 'Acme Inc', 'CRM', ?)").run(t);
+  db.prepare("INSERT INTO users (id, email, senha, role, entityId, criadoEm) VALUES ('u-lp', 'Dono@Acme.com', 'x', 'empresa', 'emp-lp', ?)").run(t);
+  const { sessionId } = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0008" });
+  assert.equal(st.gravarLeadLP(sessionId, { nome: "Dono", email: "dono@acme.com", empresa: "Acme", telefone: "11999998888" }), "emp-lp");
+  let l = linha(sessionId);
+  assert.deepEqual([l.nome, l.email, l.empresa, l.telefone, l.companyId], ["Dono", "dono@acme.com", "Acme", "11999998888", "emp-lp"]);
+
+  // Sem empresa com esse e-mail: grava o lead, sem vínculo.
+  const outra = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0009" });
+  assert.equal(st.gravarLeadLP(outra.sessionId, { nome: "Novo", email: "novo@x.com", empresa: "X", telefone: "11999997777" }), null);
+  assert.equal(linha(outra.sessionId).companyId, null);
+
+  // No pagamento, o e-mail e o nome do pop-up ficam; o Purchase usa o telefone do pop-up.
+  metaEnvios.length = 0;
+  const md = meta.sinaisCheckoutLP(req(), { visitanteId: "vis-lead-12345", meta: { consentimento: true } });
+  const comMeta = await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0010", metaDados: md });
+  st.gravarLeadLP(comMeta.sessionId, { nome: "Lead Nome", email: "lead@x.com", empresa: "X", telefone: "+1 305 555 0199" });
+  await st.processarEvento(evento({
+    id: comMeta.sessionId, mode: "payment", payment_status: "paid", amount_total: 2777, currency: "usd",
+    metadata: { type: "lp", oferta: "agency", eventId: "evt-click-0010" }, customer_details: { email: "pagador@y.com", name: "Pagador" },
+  }));
+  await esperar();
+  l = linha(comMeta.sessionId);
+  assert.equal(l.status, "pago");
+  assert.equal(l.email, "lead@x.com");
+  assert.equal(l.nome, "Lead Nome");
+  assert.deepEqual(metaEnvios.at(-1).data[0].user_data.ph, [sha("13055550199")]);
+});
+
+test("InitiateCheckout pelo servidor leva e-mail e telefone do pop-up", async () => {
+  metaEnvios.length = 0;
+  const md = meta.sinaisCheckoutLP(req(), { visitanteId: "vis-lead-99999", meta: { consentimento: true } });
+  meta.registrarInicioCheckoutLPMeta({ eventId: "evt-click-0011", metaDados: md, oferta: "agency", valor: 27.77, moeda: "USD", url: "https://app.rycs.pro/agency",
+    lead: { nome: "Jane Doe", email: "jane@acme.com", telefone: "+13055550101" } });
+  await esperar();
+  const e = metaEnvios[0].data[0];
+  assert.deepEqual(e.user_data.em, [sha("jane@acme.com")]);
+  assert.deepEqual(e.user_data.ph, [sha("13055550101")]);
+  assert.deepEqual(e.user_data.fn, [sha("jane")]);
+});

@@ -99,7 +99,8 @@ export async function tratarEventoLP(body) {
   const o = OFERTAS_LP[linha.oferta];
   const cliente = await dadosCliente(payment?.customer || checkout?.customer);
   const valor = Number(payment?.value) > 0 ? Number(payment.value) : linha.valor;
-  const mudou = db.prepare(`UPDATE lp_checkouts SET status = 'pago', email = COALESCE(?, email), nome = COALESCE(?, nome),
+  // Nome/e-mail do pop-up (antes do pagamento) têm preferência; os do Asaas completam.
+  const mudou = db.prepare(`UPDATE lp_checkouts SET status = 'pago', email = COALESCE(email, ?), nome = COALESCE(nome, ?),
     pais = COALESCE(pais, 'BR'), valor = ?, pagoEm = ? WHERE sessionId = ? AND status != 'pago'`)
     .run(cliente.email || null, cliente.nome || null, valor, agora(), linha.sessionId);
   if (mudou.changes === 0) return "ja_pago";
@@ -107,7 +108,7 @@ export async function tratarEventoLP(body) {
   console.log(`[lp] compra confirmada: ${linha.oferta} ${valor} ${linha.moeda} (${linha.sessionId})`);
   registrarCompraLPMeta({
     sessionId: linha.sessionId, eventId: linha.eventId, metaDados: linha.metaDados, oferta: linha.oferta, valor, moeda: linha.moeda,
-    email: cliente.email, nome: cliente.nome, telefone: cliente.telefone, pais: "BR", cidade: cliente.cidade,
+    email: cliente.email || linha.email, nome: cliente.nome || linha.nome, telefone: cliente.telefone || linha.telefone, pais: "BR", cidade: cliente.cidade,
     url: `${URL_BASE()}${o?.pagina || ""}`,
   });
   return "pago";
