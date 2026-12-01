@@ -30,8 +30,9 @@ Ao finalizar um lote:
 
 - Beta é o ambiente oficial de homologação da RYCS.
 - É a mesma aplicação/código da Produção, porém rodando em ambiente separado, com dados de teste separados.
-- Fluxo padrão: Desenvolvimento → Beta → Validação → Produção.
-- Features e correções relevantes devem ser validadas primeiro no Beta.
+- Fluxo padrão autorizado pelo usuário: Desenvolvimento → Validação → Produção, sem confirmação adicional de deploy.
+- Use Beta antes da Produção quando o usuário solicitar homologação nesse ambiente.
+- Valide as alterações com os testes e checks aplicáveis antes de publicar. A validação no Beta é exigida quando solicitada pelo usuário.
 - Dados fictícios do Beta nunca devem ir para Produção.
 - Recursos exclusivos de teste devem funcionar somente no Beta.
 - Para tarefas envolvendo Beta, QA ou homologação, leia `docs/BETA.md`.
@@ -44,7 +45,10 @@ Produção roda na **AWS (EC2)**, em `app.rycs.pro`. A Railway não é mais usad
 - **Deploy automático:** `.github/workflows/deploy.yml` roda a cada **push na `main`** — conecta por SSH ao EC2, faz `git pull`, rebuild do Docker e reinicia o container (health check em `/api/health`).
 - **Push na `main` = publicar em produção.** Só suba código validado. Para trabalho em andamento, use uma branch (não dispara deploy).
 - O assistente **não mexe em infraestrutura** (EC2, Docker, Caddy, SSH): o Actions cuida do deploy sozinho. Credenciais ficam em GitHub Secrets (`EC2_SSH_KEY`), nunca no repo.
-- Só commite/pushe quando o usuário pedir.
+- Autorização permanente do usuário: ao concluir uma implementação solicitada, faça commit, push na `main` e acompanhe o deploy automático até confirmar a versão em produção, sem pedir nova confirmação.
+- Essa autorização inclui publicação direta em Produção após a validação aplicável, sem exigir passagem pelo Beta, salvo instrução expressa do usuário para o lote.
+- Publique somente as alterações da tarefa; preserve trabalhos paralelos e não inclua secrets ou dados de teste.
+- Se o usuário pedir para não publicar ou limitar a tarefa a análise, rascunho ou homologação, respeite essa restrição.
 - Repositório: https://github.com/rycspro/rycs-sales.git · Branch de produção: `main`.
 
 ## Autonomia
