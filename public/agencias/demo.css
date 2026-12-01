@@ -432,3 +432,10 @@
 .lp-lead-voltar { color: #5b6577; text-decoration: none; }
 .lp-link-cartao:focus-visible, .lp-lead-voltar:focus-visible { outline: 3px solid #76a7ff; outline-offset: 2px; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { .lp-spin { animation: none; } }
+
+/* Seletores e identificação do provedor no checkout. */
+.lp-lead-f select { width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid #d5dce7; border-radius: 11px; background: #fff; color: #111a2b; font: 500 15px sans-serif; }
+.lp-lead-f select:focus { outline: 3px solid #76a7ff; outline-offset: 1px; }
+.lp-lead-f select[aria-invalid="true"] { border-color: #b42318; }
+.lp-trust { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; font: 600 12px sans-serif; color: #365441; }
+.lp-trust span, .lp-trust a { padding: 8px 10px; border: 1px solid #dce8df; border-radius: 8px; background: #f5faf6; color: inherit; }

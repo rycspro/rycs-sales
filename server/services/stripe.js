@@ -17,6 +17,7 @@
 // Sem dependência nova: a API REST do Stripe é chamada com fetch, como na
 // integração da Meta, e o fetch é injetável nos testes.
 
+import { normalizarPaisMundpay } from "../../shared/mundpayCountries.js";
 import { createHmac, timingSafeEqual } from "crypto";
 import db, { agora } from "../db.js";
 import { notificar } from "../routes/notifications.js";
@@ -299,7 +300,7 @@ const MSG_LEAD = {
   en: { nome: "Please enter your name.", email: "Please enter a valid email.", empresa: "Please enter your company name.", telefone: "Please enter a valid phone number." },
 };
 // exigirDocumento: o Pix do Asaas precisa de CPF ou CNPJ (página em português).
-export function validarLeadLP(dados, idioma = "en", { exigirDocumento = false } = {}) {
+export function validarLeadLP(dados, idioma = "en", { exigirDocumento = false, exigirPais = false } = {}) {
   const d = dados && typeof dados === "object" ? dados : {};
   const limpa = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   const lead = {
@@ -312,7 +313,11 @@ export function validarLeadLP(dados, idioma = "en", { exigirDocumento = false } 
   const digitos = lead.telefone.replace(/\D/g, "").length;
   if (lead.nome.length < 2) return { erro: m.nome, campo: "nome" };
   if (!EMAIL_OK.test(lead.email)) return { erro: m.email, campo: "email" };
-  if (lead.empresa.length < 2) return { erro: m.empresa, campo: "empresa" };
+  if (exigirPais) {
+    lead.pais = limpa(d.pais, 3).toUpperCase();
+    if (!/^[A-Z]{2}$/.test(lead.pais) || normalizarPaisMundpay(lead.pais).length !== 3) return { erro: "Selecione um país válido.", campo: "pais" };
+  }
+  if (!exigirPais && lead.empresa.length < 2) return { erro: m.empresa, campo: "empresa" };
   if (digitos < 8 || digitos > 15) return { erro: m.telefone, campo: "telefone" };
   if (exigirDocumento) {
     const doc = String(d.documento ?? "").replace(/\D/g, "");
@@ -333,8 +338,8 @@ export function empresaPorEmailLP(email) {
 export function gravarLeadLP(sessionId, lead) {
   if (!sessionId || !lead) return null;
   const companyId = empresaPorEmailLP(lead.email);
-  db.prepare("UPDATE lp_checkouts SET nome = ?, email = ?, empresa = ?, telefone = ?, documento = COALESCE(?, documento), companyId = COALESCE(?, companyId) WHERE sessionId = ?")
-    .run(lead.nome, lead.email, lead.empresa, lead.telefone, lead.documento || null, companyId, sessionId);
+  db.prepare("UPDATE lp_checkouts SET nome = ?, email = ?, empresa = ?, telefone = ?, documento = COALESCE(?, documento), companyId = COALESCE(?, companyId), pais = COALESCE(?, pais) WHERE sessionId = ?")
+    .run(lead.nome, lead.email, lead.empresa, lead.telefone, lead.documento || null, companyId, lead.pais || null, sessionId);
   return companyId;
 }
 

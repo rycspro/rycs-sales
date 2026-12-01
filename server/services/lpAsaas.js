@@ -33,7 +33,7 @@ function imagemDoItem() {
 
 export const referenciaLP = (oferta, eventId) => `${PREFIXO}${oferta}:${eventId}`;
 
-export async function criarCheckoutLPAsaas({ oferta, eventId, visitanteId = "", metaDados = "" }) {
+export async function criarCheckoutLPAsaas({ oferta, eventId, visitanteId = "", metaDados = "", forma }) {
   const o = OFERTAS_LP[oferta];
   if (!o || o.gateway !== "asaas") throw new AsaasError("Oferta inválida.", 400, null);
   const pagina = `${URL_BASE()}${o.pagina}`;
@@ -41,7 +41,7 @@ export async function criarCheckoutLPAsaas({ oferta, eventId, visitanteId = "", 
   const ck = await asaas("/checkouts", {
     method: "POST",
     body: {
-      billingTypes: ["PIX", "CREDIT_CARD"],
+      billingTypes: forma === "cartao" ? ["CREDIT_CARD"] : ["PIX", "CREDIT_CARD"],
       chargeTypes: ["DETACHED"],
       minutesToExpire: 60,
       externalReference: referenciaLP(oferta, eventId),

@@ -155,3 +155,8 @@ test("pop-up em reais: CPF ou CNPJ válido é obrigatório para o Pix", async ()
   assert.equal(st.validarLeadLP({ ...base, documento: "11.222.333/0001-81" }, "pt", { exigirDocumento: true }).lead.documento, "11222333000181");
   assert.ok(st.validarLeadLP(base, "pt").lead); // cartão pela página do Asaas: sem CPF aqui
 });
+
+test("cartão escolhido cria checkout exclusivo de cartão no Asaas", async () => {
+  await lp.criarCheckoutLPAsaas({ oferta: "agencias", eventId: "evt-card-country", forma: "cartao" });
+  assert.deepEqual(asaasChamadas.filter(c => c.caminho === "/checkouts").at(-1).corpo.billingTypes, ["CREDIT_CARD"]);
+});

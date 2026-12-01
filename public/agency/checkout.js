@@ -109,17 +109,20 @@
   // Pix com QR code (reais), sem sair da página e sem pedir os dados de novo.
   var PT = /^pt/i.test(document.documentElement.lang || '');
   var PIX = MOEDA === 'BRL';
+  var AGENCIAS = OFERTA === 'agencias';
+  var PAISES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+  var nomesPaises = new Intl.DisplayNames(['pt-BR'], { type: 'region' });
   var T = PT ? {
     titulo: 'Falta pouco!', sub: 'Preencha seus dados e pague aqui mesmo.',
     passo1: 'Seus dados', passo2: 'Pagamento',
-    nome: 'Nome completo', email: 'E-mail', empresa: 'Nome da empresa', telefone: 'Telefone (WhatsApp)', documento: 'CPF ou CNPJ',
+    nome: 'Nome completo', email: 'E-mail', pais: 'País', empresa: 'Nome da empresa', telefone: 'Telefone (WhatsApp)', documento: 'CPF ou CNPJ',
     phTel: '(11) 99999-9999', phDoc: 'Para emitir o Pix', continuar: 'Ir para o pagamento', fechar: 'Fechar', voltar: '← Editar meus dados',
     seguro: 'Seus dados ficam só com a RYCS e servem para liberar seu acesso.',
     pixTitulo: 'Pague com Pix', pixInstr: 'Abra o app do seu banco, escolha Pix e escaneie o QR code ou use o copia e cola.',
     copiar: 'Copiar código Pix', copiado: 'Código copiado!', aguardando: 'Aguardando o pagamento… esta tela atualiza sozinha.',
     cartao: 'Prefiro pagar com cartão de crédito', carregando: 'Carregando o pagamento seguro…',
     erroPag: 'Não foi possível carregar o pagamento. Tente de novo.',
-    erros: { nome: 'Informe seu nome.', email: 'Informe um e-mail válido.', empresa: 'Informe o nome da empresa.', telefone: 'Informe um telefone com DDD.', documento: 'Informe um CPF ou CNPJ válido.' }
+    erros: { nome: 'Informe seu nome.', email: 'Informe um e-mail válido.', pais: 'Selecione um país válido.', empresa: 'Informe o nome da empresa.', telefone: 'Informe um telefone com DDD.', documento: 'Informe um CPF ou CNPJ válido.' }
   } : {
     titulo: 'Almost there!', sub: 'Fill in your details and pay right here.',
     passo1: 'Your details', passo2: 'Payment',
@@ -137,7 +140,7 @@
   var CAMPOS_LEAD = [
     { id: 'nome', tipo: 'text', auto: 'name' },
     { id: 'email', tipo: 'email', auto: 'email', modo: 'email' },
-    { id: 'empresa', tipo: 'text', auto: 'organization' },
+    AGENCIAS ? { id: 'pais', auto: 'country' } : { id: 'empresa', tipo: 'text', auto: 'organization' },
     { id: 'telefone', tipo: 'tel', auto: 'tel', modo: 'tel' }
   ];
   if (PIX) CAMPOS_LEAD.push({ id: 'documento', tipo: 'text', auto: 'off', modo: 'numeric' });
@@ -173,13 +176,16 @@
         '<form class="lp-step1" novalidate>' +
           '<p class="lp-lead-sub">' + esc(T.sub) + '</p>' +
           CAMPOS_LEAD.map(function (c) {
+            if (c.id === 'pais') return '<div class="lp-lead-f"><label for="lp-lead-pais">País</label><select id="lp-lead-pais" name="pais" autocomplete="country" required aria-describedby="lp-lead-e-pais">' + PAISES.slice().sort(function (a, b) { return nomesPaises.of(a).localeCompare(nomesPaises.of(b), 'pt-BR'); }).map(function (codigo) { return '<option value="' + codigo + '"' + (codigo === 'BR' ? ' selected' : '') + '>' + esc(nomesPaises.of(codigo)) + '</option>'; }).join('') + '</select><span class="lp-lead-erro" id="lp-lead-e-pais" role="alert"></span></div>';
             var ph = c.id === 'telefone' ? T.phTel : c.id === 'documento' ? T.phDoc : '';
             return '<div class="lp-lead-f"><label for="lp-lead-' + c.id + '">' + esc(T[c.id]) + '</label>' +
               '<input id="lp-lead-' + c.id + '" name="' + c.id + '" type="' + c.tipo + '" autocomplete="' + c.auto + '"' +
               (c.modo ? ' inputmode="' + c.modo + '"' : '') + (ph ? ' placeholder="' + esc(ph) + '"' : '') +
               ' required aria-describedby="lp-lead-e-' + c.id + '"><span class="lp-lead-erro" id="lp-lead-e-' + c.id + '" role="alert"></span></div>';
           }).join('') +
+          (AGENCIAS ? '<div class="lp-lead-f"><label for="lp-lead-forma">Forma de pagamento</label><select id="lp-lead-forma" name="forma"><option value="pix">Pix</option><option value="cartao">Cartão de crédito · Asaas</option></select></div>' : '') +
           '<button type="submit" class="lp-modal-btn lp-lead-ir">' + esc(T.continuar) + ' · ' + esc(precoTxt) + '</button>' +
+          (AGENCIAS ? '<div class="lp-trust" aria-label="Segurança e garantia da compra"><span>🔒 Compra segura</span><span>🛡️ 90 dias de garantia</span><a href="https://www.asaas.com" target="_blank" rel="noopener noreferrer">Pagamento via Asaas ↗</a></div>' : '') +
           '<p class="lp-lead-seguro">🔒 ' + esc(T.seguro) + '</p>' +
         '</form>' +
         '<div class="lp-step2" hidden>' +
@@ -201,13 +207,19 @@
     modal.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') { fechar(); return; }
       if (ev.key !== 'Tab') return;
-      var foc = Array.prototype.filter.call(modal.querySelectorAll('button, input, textarea'), function (el) { return el.offsetParent !== null; });
+      var foc = Array.prototype.filter.call(modal.querySelectorAll('button, input, select, textarea, a[href]'), function (el) { return el.offsetParent !== null; });
       if (!foc.length) return;
       var prim = foc[0], ult = foc[foc.length - 1];
       if (ev.shiftKey && document.activeElement === prim) { ev.preventDefault(); ult.focus(); }
       else if (!ev.shiftKey && document.activeElement === ult) { ev.preventDefault(); prim.focus(); }
     });
     form.addEventListener('input', function (ev) { marcarErro(ev.target.name, ''); });
+    if (AGENCIAS) form.elements.forma.addEventListener('change', function () {
+      var cartao = form.elements.forma.value === 'cartao';
+      form.elements.documento.required = !cartao;
+      form.elements.documento.closest('.lp-lead-f').hidden = cartao;
+      marcarErro('documento', '');
+    });
     form.addEventListener('submit', function (ev) { ev.preventDefault(); enviar(); });
   }
   function irPara(n) {
@@ -251,9 +263,10 @@
     var invalidos = {
       nome: d.nome.length < 2,
       email: !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email),
-      empresa: d.empresa.length < 2,
+      pais: AGENCIAS && PAISES.indexOf(d.pais) < 0,
+      empresa: !AGENCIAS && d.empresa.length < 2,
       telefone: dig < 8 || dig > 15,
-      documento: PIX && !(cpfOk(doc) || cnpjOk(doc))
+      documento: PIX && !(AGENCIAS && form.elements.forma.value === 'cartao') && !(cpfOk(doc) || cnpjOk(doc))
     };
     var primeiro = null;
     CAMPOS_LEAD.forEach(function (c) {
@@ -305,7 +318,7 @@
       if (campo && form.elements[campo]) { marcarErro(campo, msg); form.elements[campo].focus(); }
       else avisar(msg || TXT_ERRO);
     }
-    pedirCheckout(lead, { embutido: true }).then(function (res) {
+    pedirCheckout(lead, { embutido: true, forma: AGENCIAS ? form.elements.forma.value : undefined }).then(function (res) {
       var j = res.j || {};
       if (!res.ok) return falhou(j.error, j.campo);
       if (j.modo === 'pix' && j.pix) return mostrarPix(j, res.eventId);

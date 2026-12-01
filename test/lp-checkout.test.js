@@ -228,3 +228,13 @@ test("Stripe embutida no pop-up: embedded_page, sem sair da página, devolve o c
   assert.equal(c.corpo.get("customer_email"), "jane@acme.com");
   assert.equal(c.headers["Idempotency-Key"], "lp-agency-evt-click-0012-e");
 });
+
+test("agências aceita país no lugar de empresa e preserva país no lead", () => {
+  const dados = { nome: "Maria Souza", email: "maria@exemplo.com", telefone: "+5511988887777", pais: "BR" };
+  const op = { exigirPais: true };
+  const { lead } = st.validarLeadLP(dados, "pt", op);
+  assert.equal(lead.pais, "BR");
+  assert.equal(lead.empresa, "");
+  for (const pais of ["", "ZZ", "BRASIL"]) assert.equal(st.validarLeadLP({ ...dados, pais }, "pt", op).campo, "pais");
+  assert.equal(st.validarLeadLP(dados, "pt", { ...op, exigirDocumento: true }).campo, "documento");
+});

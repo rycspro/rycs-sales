@@ -43,7 +43,7 @@ stripePublico.post("/lp/checkout", async (req, res) => {
   if (!o) return res.status(400).json({ error: "Invalid offer." });
   // Nome, e-mail, empresa e telefone do pop-up: obrigatórios antes de pagar.
   const pixDireto = o.gateway === "asaas" && corpo.forma !== "cartao";
-  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma, { exigirDocumento: pixDireto });
+  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma, { exigirDocumento: pixDireto, exigirPais: oferta === "agencias" });
   if (!lead) return res.status(400).json({ error: erro, campo });
   const eventId = ID_LP.test(String(corpo.eventId || "")) ? String(corpo.eventId) : uid();
   const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
@@ -55,7 +55,7 @@ stripePublico.post("/lp/checkout", async (req, res) => {
     const embutidoStripe = o.gateway !== "asaas" && corpo.embutido === true && !!chavePublicaStripe();
     let r;
     if (pixDireto && corpo.embutido === true) r = await criarPixLP({ oferta, eventId, visitanteId, metaDados, lead });
-    else if (o.gateway === "asaas") r = await criarCheckoutLPAsaas({ oferta, eventId, visitanteId, metaDados, lead });
+    else if (o.gateway === "asaas") r = await criarCheckoutLPAsaas({ oferta, eventId, visitanteId, metaDados, lead, forma: corpo.forma });
     else r = await criarCheckoutLP({ oferta, eventId, visitanteId, metaDados, lead, embutido: embutidoStripe });
     if (!r.url && !r.clientSecret && !r.pix) throw new ErroStripe("Checkout sem URL", { status: 502 });
     gravarLeadLP(r.sessionId, lead);
