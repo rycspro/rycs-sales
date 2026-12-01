@@ -3,7 +3,7 @@
    ----------------------------------------------------------
    • Botões [data-checkout] → pop-up (nome, e-mail, empresa, telefone) →
      POST /api/lp/checkout → Checkout da Stripe ou do Asaas.
-   • Pixel "RYCS Plataforma" só depois do aceite de cookies (mesmo cookie
+   • PageView imediato; demais eventos dependem do aceite (mesmo cookie
      rycs_consentimento da landing e do app, em .rycs.pro).
    • Correspondência avançada: id do visitante (rycs_vid) em SHA-256 como
      external_id; fbp/fbc e o mesmo event_id vão para o servidor, que manda
@@ -55,8 +55,8 @@
     }).catch(function () {});
   }
 
-  /* ── Pixel (só com aceite) ── */
-  var pixelPronto = null;
+  /* ── PageView imediato; demais eventos só com aceite ── */
+  var pixelPronto = null, pageViewServidorEnviado = false;
   function hashVid() {
     if (!window.crypto || !crypto.subtle || !window.TextEncoder) return Promise.resolve(vid);
     return crypto.subtle.digest('SHA-256', new TextEncoder().encode(vid)).then(function (b) {
@@ -64,16 +64,20 @@
     }, function () { return vid; });
   }
   function carregarPixel() {
-    if (pixelPronto || escolha() !== 'aceito') return pixelPronto;
-    // Mesmo PageView no servidor e no navegador, sempre após o aceite.
-    fetch(API_JORNADA, {
+    if (escolha() === 'recusado') return pixelPronto;
+    // CAPI mantém o aceite e o mesmo ID do PageView do navegador.
+    if (escolha() === 'aceito' && !pageViewServidorEnviado) {
+      pageViewServidorEnviado = true;
+      fetch(API_JORNADA, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
       body: JSON.stringify({ visitanteId: vid, evento: 'visita', papel: 'empresa', pagina: location.pathname,
         origem: Object.assign({}, origem, { landing: location.pathname }),
         meta: { eventId: pageViewId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: true } })
-    }).catch(function () {});
+      }).catch(function () {});
+    }
+    if (pixelPronto) return pixelPronto;
     !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
-    pixelPronto = hashVid().then(function (id) {
+    pixelPronto = (escolha() === 'aceito' ? hashVid() : Promise.resolve('')).then(function (id) {
       fbq('init', PIXEL, id ? { external_id: id } : {});
       fbq('track', 'PageView', {}, { eventID: pageViewId });
       return true;
@@ -81,7 +85,7 @@
     return pixelPronto;
   }
   function rastrear(evento, dados, eventId) {
-    if (!pixelPronto) return;
+    if (!pixelPronto || escolha() !== 'aceito') return;
     pixelPronto.then(function () { fbq('track', evento, dados, eventId ? { eventID: eventId } : undefined); });
   }
 
@@ -100,8 +104,8 @@
     var prefs = document.getElementById('cookie-prefs');
     if (prefs) prefs.addEventListener('click', function () { aviso.hidden = false; });
     // Preferências continuam no rodapé, sem abrir o aviso automaticamente.
-    if (escolha()) carregarPixel();
   }
+  carregarPixel();
 
   /* ── Aviso de erro ── */
   var alerta = document.getElementById('lp-alert'), alertaT = null;
