@@ -238,3 +238,10 @@ test("agências aceita país no lugar de empresa e preserva país no lead", () =
   for (const pais of ["", "ZZ", "BRASIL"]) assert.equal(st.validarLeadLP({ ...dados, pais }, "pt", op).campo, "pais");
   assert.equal(st.validarLeadLP(dados, "pt", { ...op, exigirDocumento: true }).campo, "documento");
 });
+
+test("US checkout accepts country instead of company and validates in English", () => {
+  const dados = { nome: "Jane Doe", email: "jane@example.com", telefone: "+13055550101", pais: "US" };
+  const op = { exigirPais: true };
+  assert.equal(st.validarLeadLP(dados, "en", op).lead.pais, "US");
+  assert.deepEqual(st.validarLeadLP({ ...dados, pais: "ZZ" }, "en", op), { erro: "Please select a valid country.", campo: "pais" });
+});

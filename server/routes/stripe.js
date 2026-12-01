@@ -43,7 +43,7 @@ stripePublico.post("/lp/checkout", async (req, res) => {
   if (!o) return res.status(400).json({ error: "Invalid offer." });
   // Nome, e-mail, empresa e telefone do pop-up: obrigatórios antes de pagar.
   const pixDireto = o.gateway === "asaas" && corpo.forma !== "cartao";
-  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma, { exigirDocumento: pixDireto, exigirPais: oferta === "agencias" });
+  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma, { exigirDocumento: pixDireto, exigirPais: oferta === "agencias" || oferta === "agency" });
   if (!lead) return res.status(400).json({ error: erro, campo });
   const eventId = ID_LP.test(String(corpo.eventId || "")) ? String(corpo.eventId) : uid();
   const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";

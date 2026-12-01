@@ -436,3 +436,7 @@
 /* Payment badge supplied for the US checkout. */
 .lp-trust { margin: 12px auto 0; width: 100%; max-width: 400px; }
 .lp-trust img { display: block; width: 100%; height: auto; }
+
+.lp-lead-f select { width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid #d5dce7; border-radius: 11px; background: #fff; color: #111a2b; font: 500 15px sans-serif; }
+.lp-lead-f select:focus { outline: 3px solid #76a7ff; outline-offset: 1px; }
+.lp-lead-f select[aria-invalid="true"] { border-color: #b42318; }

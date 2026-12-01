@@ -315,7 +315,7 @@ export function validarLeadLP(dados, idioma = "en", { exigirDocumento = false, e
   if (!EMAIL_OK.test(lead.email)) return { erro: m.email, campo: "email" };
   if (exigirPais) {
     lead.pais = limpa(d.pais, 3).toUpperCase();
-    if (!/^[A-Z]{2}$/.test(lead.pais) || normalizarPaisMundpay(lead.pais).length !== 3) return { erro: "Selecione um país válido.", campo: "pais" };
+    if (!/^[A-Z]{2}$/.test(lead.pais) || normalizarPaisMundpay(lead.pais).length !== 3) return { erro: idioma === "pt" ? "Selecione um país válido." : "Please select a valid country.", campo: "pais" };
   }
   if (!exigirPais && lead.empresa.length < 2) return { erro: m.empresa, campo: "empresa" };
   if (digitos < 8 || digitos > 15) return { erro: m.telefone, campo: "telefone" };
