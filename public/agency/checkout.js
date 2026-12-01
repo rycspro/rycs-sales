@@ -99,7 +99,8 @@
     });
     var prefs = document.getElementById('cookie-prefs');
     if (prefs) prefs.addEventListener('click', function () { aviso.hidden = false; });
-    if (escolha()) carregarPixel(); else aviso.hidden = false;
+    // Preferências continuam no rodapé, sem abrir o aviso automaticamente.
+    if (escolha()) carregarPixel();
   }
 
   /* ── Aviso de erro ── */
