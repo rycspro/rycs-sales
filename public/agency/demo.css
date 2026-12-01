@@ -406,3 +406,29 @@
 .lp-lead-ir.lp-loading { opacity: .75; cursor: progress; }
 .lp-lead-seguro { text-align: center; font-size: 12px; color: #5f6b7c; margin: 12px 0 0 !important; }
 .lp-lead-x:focus-visible { outline: 3px solid #76a7ff; outline-offset: 2px; }
+
+/* Pop-up em 2 passos: dados → pagamento (Stripe embutida / Pix) */
+.lp-lead-card.lp-wide { width: min(560px, 100%); }
+.lp-steps { list-style: none; display: flex; justify-content: center; gap: 18px; margin: 8px 0 14px; padding: 0; font-size: 12.5px; font-weight: 650; color: #8a95a6; }
+.lp-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.lp-steps li span { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #eef1f6; color: #5b6577; font-size: 12px; }
+.lp-steps li.on { color: #1764ed; }
+.lp-steps li.on span { background: #1764ed; color: #fff; }
+.lp-steps li.ok { color: #07803f; }
+.lp-steps li.ok span { background: #e8f7ee; color: #07803f; }
+.lp-step1[hidden], .lp-step2[hidden] { display: none; }
+.lp-pay { min-height: 120px; }
+.lp-stripe { min-height: 360px; }
+.lp-pix { text-align: center; }
+.lp-pix h4 { font-size: 18px; font-weight: 750; margin: 2px 0 4px; color: #111a2b; }
+.lp-pix-qr { display: block; width: 220px; height: 220px; margin: 6px auto 10px; border: 1px solid #e6eaf1; border-radius: 12px; image-rendering: pixelated; }
+.lp-pix-l { display: block; text-align: left; font-size: 12px; font-weight: 650; color: #24324a; margin-bottom: 4px; }
+.lp-pix-code { width: 100%; resize: none; border: 1px solid #d5dce7; border-radius: 10px; padding: 8px 10px; font: 12px/1.35 ui-monospace, Menlo, monospace; color: #24324a; background: #f7f9fc; margin-bottom: 8px; word-break: break-all; }
+.lp-pix-link { display: inline-grid; place-items: center; text-decoration: none; }
+.lp-pix-wait { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: #4b5668; margin: 12px 0 4px; }
+.lp-spin { width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; border: 2px solid #d5dce7; border-top-color: #1764ed; animation: lp-rot .8s linear infinite; }
+@keyframes lp-rot { to { transform: rotate(360deg); } }
+.lp-link-cartao, .lp-lead-voltar { display: block; margin: 10px auto 0; min-height: 44px; padding: 0 12px; border: 0; background: none; color: #1764ed; font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-decoration: underline; cursor: pointer; }
+.lp-lead-voltar { color: #5b6577; text-decoration: none; }
+.lp-link-cartao:focus-visible, .lp-lead-voltar:focus-visible { outline: 3px solid #76a7ff; outline-offset: 2px; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .lp-spin { animation: none; } }

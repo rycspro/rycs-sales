@@ -7,11 +7,11 @@ import { asaas, asaasAtivo, rotaAsaasDaAssinatura } from "../services/asaas.js";
 import {
   stripeAtivo, modoStripe, chavePublicaStripe, assinaturaValida, processarEvento, criarCheckoutAssinatura,
   encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe, criarCheckoutLP,
-  validarLeadLP, gravarLeadLP,
+  validarLeadLP, gravarLeadLP, statusCompraLP,
 } from "../services/stripe.js";
 import { OFERTAS_LP } from "../../shared/ofertasLP.js";
 import { sinaisCheckoutLP, registrarInicioCheckoutLPMeta } from "../services/metaConversoes.js";
-import { criarCheckoutLPAsaas } from "../services/lpAsaas.js";
+import { criarCheckoutLPAsaas, criarPixLP } from "../services/lpAsaas.js";
 import { validarVoucher, calcularVoucher } from "../services/vouchers.js";
 
 // Mesmo prazo de teste do checkout em reais (server/routes/subscriptions.js).
@@ -42,21 +42,29 @@ stripePublico.post("/lp/checkout", async (req, res) => {
   const o = OFERTAS_LP[oferta];
   if (!o) return res.status(400).json({ error: "Invalid offer." });
   // Nome, e-mail, empresa e telefone do pop-up: obrigatórios antes de pagar.
-  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma);
+  const pixDireto = o.gateway === "asaas" && corpo.forma !== "cartao";
+  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma, { exigirDocumento: pixDireto });
   if (!lead) return res.status(400).json({ error: erro, campo });
   const eventId = ID_LP.test(String(corpo.eventId || "")) ? String(corpo.eventId) : uid();
   const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
   const metaDados = sinaisCheckoutLP(req, corpo);
   try {
-    // Ofertas em reais (ex.: /agencias) vão para o Asaas Checkout; as demais, Stripe.
-    const criar = o.gateway === "asaas" ? criarCheckoutLPAsaas : criarCheckoutLP;
-    const r = await criar({ oferta, eventId, visitanteId, metaDados, lead });
-    if (!r.url) throw new ErroStripe("Checkout sem URL", { status: 502 });
+    // Pagamento dentro do pop-up: Pix direto (Asaas) ou Stripe embutido. O
+    // cartão em reais segue pela página do Asaas; sem chave pública, a Stripe
+    // também volta para a página dela.
+    const embutidoStripe = o.gateway !== "asaas" && corpo.embutido === true && !!chavePublicaStripe();
+    let r;
+    if (pixDireto && corpo.embutido === true) r = await criarPixLP({ oferta, eventId, visitanteId, metaDados, lead });
+    else if (o.gateway === "asaas") r = await criarCheckoutLPAsaas({ oferta, eventId, visitanteId, metaDados, lead });
+    else r = await criarCheckoutLP({ oferta, eventId, visitanteId, metaDados, lead, embutido: embutidoStripe });
+    if (!r.url && !r.clientSecret && !r.pix) throw new ErroStripe("Checkout sem URL", { status: 502 });
     gravarLeadLP(r.sessionId, lead);
     registrarInicioCheckoutLPMeta({
       eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, lead, pais: o.gateway === "asaas" ? "BR" : "",
       url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}`,
     });
+    if (r.pix) return res.json({ modo: "pix", sessionId: r.sessionId, valor: r.valor, pix: r.pix });
+    if (embutidoStripe && r.clientSecret) return res.json({ modo: "stripe", sessionId: r.sessionId, clientSecret: r.clientSecret, chavePublica: chavePublicaStripe() });
     res.json({ url: r.url });
   } catch (e) {
     console.error("[lp] checkout:", oferta, e?.status || "", e?.message, e?.corpo?.errors ? JSON.stringify(e.corpo.errors).slice(0, 500) : "");
@@ -65,6 +73,13 @@ stripePublico.post("/lp/checkout", async (req, res) => {
       ? "O pagamento está indisponível no momento. Tente de novo em instantes."
       : "Checkout is temporarily unavailable. Please try again in a moment." });
   }
+});
+
+// O pop-up consulta se a compra já foi confirmada pelo webhook.
+stripePublico.get("/lp/checkout/status", (req, res) => {
+  const r = statusCompraLP(String(req.query.id || "").slice(0, 120), String(req.query.e || "").slice(0, 64));
+  if (!r) return res.status(404).json({ error: "Not found" });
+  res.set("Cache-Control", "no-store").json(r);
 });
 
 // --- Empresa logada ---

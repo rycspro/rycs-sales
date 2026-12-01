@@ -65,6 +65,49 @@ export async function criarCheckoutLPAsaas({ oferta, eventId, visitanteId = "", 
   return { url: ck.link || urlCheckout(ck.id), sessionId: ck.id, valor: o.valor, moeda: o.moeda };
 }
 
+// Pix direto, sem a página do Asaas: cria o cliente com os dados do pop-up
+// (nome, e-mail, telefone, empresa e CPF/CNPJ), a cobrança Pix com a mesma
+// externalReference do checkout (o webhook já sabe tratar) e devolve o QR.
+const telefoneAsaas = (t) => {
+  let d = String(t || "").replace(/\D/g, "");
+  if (d.length >= 12 && d.startsWith("55")) d = d.slice(2);
+  return d.length === 10 || d.length === 11 ? d : undefined;
+};
+
+export async function criarPixLP({ oferta, eventId, visitanteId = "", metaDados = "", lead }) {
+  const o = OFERTAS_LP[oferta];
+  if (!o || o.gateway !== "asaas") throw new AsaasError("Oferta inválida.", 400, null);
+  if (!lead?.documento) throw new AsaasError("CPF ou CNPJ obrigatório.", 400, null);
+  const cliente = await asaas("/customers", {
+    method: "POST",
+    body: {
+      name: lead.nome, cpfCnpj: lead.documento, email: lead.email, mobilePhone: telefoneAsaas(lead.telefone),
+      company: lead.empresa, externalReference: referenciaLP(oferta, eventId), notificationDisabled: true,
+    },
+  });
+  const cobranca = await asaas("/payments", {
+    method: "POST",
+    body: {
+      customer: cliente.id,
+      billingType: "PIX",
+      value: o.valor,
+      dueDate: new Date(Date.now() + 86_400_000).toISOString().split("T")[0],
+      description: o.nome.slice(0, 500),
+      externalReference: referenciaLP(oferta, eventId),
+    },
+  });
+  if (!cobranca?.id) throw new AsaasError("Cobrança sem id", 502, cobranca);
+  db.prepare(`INSERT OR IGNORE INTO lp_checkouts (sessionId, oferta, valor, moeda, eventId, visitanteId, metaDados, criadoEm)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(cobranca.id, oferta, o.valor, o.moeda, eventId, visitanteId, metaDados, agora());
+  let pix = null;
+  try { pix = await asaas(`/payments/${encodeURIComponent(cobranca.id)}/pixQrCode`); }
+  catch (e) { console.warn("[lp] QR Pix indisponível:", cobranca.id, e?.message); }
+  return {
+    sessionId: cobranca.id, valor: o.valor, moeda: o.moeda,
+    pix: { qrCode: pix?.encodedImage || null, copiaECola: pix?.payload || null, invoiceUrl: cobranca.invoiceUrl || null },
+  };
+}
+
 export const ehEventoLP = (body) =>
   body?.event === "CHECKOUT_PAID" || String(body?.payment?.externalReference || "").startsWith(PREFIXO);
 

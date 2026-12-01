@@ -102,21 +102,32 @@
     clearTimeout(alertaT); alertaT = setTimeout(function () { alerta.hidden = true; }, 6000);
   }
 
-  /* ── Pop-up de dados antes do pagamento ── */
-  // Nome, e-mail, empresa e telefone: o servidor grava junto da compra e
-  // liga à empresa já cadastrada na RYCS com o mesmo e-mail.
+  /* ── Pop-up em 2 passos: 1) dados  2) pagamento dentro do pop-up ── */
+  // Passo 1: nome, e-mail, empresa, telefone (e CPF/CNPJ na página em reais,
+  // exigido pelo Pix). O servidor grava junto da compra e liga à empresa já
+  // cadastrada na RYCS com o mesmo e-mail. Passo 2: Stripe embutida (dólar) ou
+  // Pix com QR code (reais), sem sair da página e sem pedir os dados de novo.
   var PT = /^pt/i.test(document.documentElement.lang || '');
+  var PIX = MOEDA === 'BRL';
   var T = PT ? {
-    titulo: 'Falta pouco!', sub: 'Preencha seus dados para seguir para o pagamento.',
-    nome: 'Nome completo', email: 'E-mail', empresa: 'Nome da empresa', telefone: 'Telefone (WhatsApp)',
-    phTel: '(11) 99999-9999', continuar: 'Continuar para o pagamento', fechar: 'Fechar',
+    titulo: 'Falta pouco!', sub: 'Preencha seus dados e pague aqui mesmo.',
+    passo1: 'Seus dados', passo2: 'Pagamento',
+    nome: 'Nome completo', email: 'E-mail', empresa: 'Nome da empresa', telefone: 'Telefone (WhatsApp)', documento: 'CPF ou CNPJ',
+    phTel: '(11) 99999-9999', phDoc: 'Para emitir o Pix', continuar: 'Ir para o pagamento', fechar: 'Fechar', voltar: '← Editar meus dados',
     seguro: 'Seus dados ficam só com a RYCS e servem para liberar seu acesso.',
-    erros: { nome: 'Informe seu nome.', email: 'Informe um e-mail válido.', empresa: 'Informe o nome da empresa.', telefone: 'Informe um telefone com DDD.' }
+    pixTitulo: 'Pague com Pix', pixInstr: 'Abra o app do seu banco, escolha Pix e escaneie o QR code ou use o copia e cola.',
+    copiar: 'Copiar código Pix', copiado: 'Código copiado!', aguardando: 'Aguardando o pagamento… esta tela atualiza sozinha.',
+    cartao: 'Prefiro pagar com cartão de crédito', carregando: 'Carregando o pagamento seguro…',
+    erroPag: 'Não foi possível carregar o pagamento. Tente de novo.',
+    erros: { nome: 'Informe seu nome.', email: 'Informe um e-mail válido.', empresa: 'Informe o nome da empresa.', telefone: 'Informe um telefone com DDD.', documento: 'Informe um CPF ou CNPJ válido.' }
   } : {
-    titulo: 'Almost there!', sub: 'Fill in your details to continue to payment.',
-    nome: 'Full name', email: 'Email', empresa: 'Company name', telefone: 'Phone (WhatsApp)',
-    phTel: '+1 305 555 0101', continuar: 'Continue to payment', fechar: 'Close',
+    titulo: 'Almost there!', sub: 'Fill in your details and pay right here.',
+    passo1: 'Your details', passo2: 'Payment',
+    nome: 'Full name', email: 'Email', empresa: 'Company name', telefone: 'Phone (WhatsApp)', documento: '',
+    phTel: '+1 305 555 0101', phDoc: '', continuar: 'Continue to payment', fechar: 'Close', voltar: '← Edit my details',
     seguro: 'Your details stay with RYCS and are used to set up your access.',
+    pixTitulo: '', pixInstr: '', copiar: '', copiado: '', aguardando: '', cartao: '',
+    carregando: 'Loading secure payment…', erroPag: 'We couldn\'t load the payment. Please try again.',
     erros: { nome: 'Please enter your name.', email: 'Please enter a valid email.', empresa: 'Please enter your company name.', telefone: 'Please enter a valid phone number.' }
   };
   var precoTxt = (function () {
@@ -129,60 +140,103 @@
     { id: 'empresa', tipo: 'text', auto: 'organization' },
     { id: 'telefone', tipo: 'tel', auto: 'tel', modo: 'tel' }
   ];
+  if (PIX) CAMPOS_LEAD.push({ id: 'documento', tipo: 'text', auto: 'off', modo: 'numeric' });
   function esc(v) { return String(v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  var form = null, formModal = null, formUltimoFoco = null;
-  function montarForm() {
-    if (formModal) return;
-    formModal = document.createElement('div');
-    formModal.className = 'lp-modal lp-lead';
-    formModal.hidden = true;
-    formModal.setAttribute('role', 'dialog');
-    formModal.setAttribute('aria-modal', 'true');
-    formModal.setAttribute('aria-labelledby', 'lp-lead-titulo');
-    formModal.innerHTML =
-      '<form class="lp-modal-card lp-lead-card" novalidate>' +
+  function soDigitos(v) { return String(v || '').replace(/\D/g, ''); }
+  function cpfOk(d) {
+    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+    for (var t = 9; t < 11; t++) { var s = 0; for (var i = 0; i < t; i++) s += d[i] * (t + 1 - i); if (((s * 10) % 11) % 10 !== +d[t]) return false; }
+    return true;
+  }
+  function cnpjOk(d) {
+    if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+    var calc = function (n) { var s = 0, p = n - 7; for (var i = 0; i < n; i++) { s += d[i] * p--; if (p < 2) p = 9; } var r = s % 11; return r < 2 ? 0 : 11 - r; };
+    return calc(12) === +d[12] && calc(13) === +d[13];
+  }
+
+  var modal = null, form = null, ultimoFoco = null, passoAtual = 1;
+  var pagamento = null; // { eventId, sessionId, modo, stripeCheckout, timer }
+  function montar() {
+    if (modal) return;
+    modal = document.createElement('div');
+    modal.className = 'lp-modal lp-lead';
+    modal.hidden = true;
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'lp-lead-titulo');
+    modal.innerHTML =
+      '<div class="lp-modal-card lp-lead-card">' +
         '<button type="button" class="lp-lead-x" data-fechar aria-label="' + esc(T.fechar) + '">&times;</button>' +
         '<h3 id="lp-lead-titulo">' + esc(T.titulo) + '</h3>' +
-        '<p class="lp-lead-sub">' + esc(T.sub) + '</p>' +
-        CAMPOS_LEAD.map(function (c) {
-          return '<div class="lp-lead-f"><label for="lp-lead-' + c.id + '">' + esc(T[c.id]) + '</label>' +
-            '<input id="lp-lead-' + c.id + '" name="' + c.id + '" type="' + c.tipo + '" autocomplete="' + c.auto + '"' +
-            (c.modo ? ' inputmode="' + c.modo + '"' : '') + (c.id === 'telefone' ? ' placeholder="' + esc(T.phTel) + '"' : '') +
-            ' required aria-describedby="lp-lead-e-' + c.id + '"><span class="lp-lead-erro" id="lp-lead-e-' + c.id + '" role="alert"></span></div>';
-        }).join('') +
-        '<button type="submit" class="lp-modal-btn lp-lead-ir">' + esc(T.continuar) + ' · ' + esc(precoTxt) + '</button>' +
-        '<p class="lp-lead-seguro">🔒 ' + esc(T.seguro) + '</p>' +
-      '</form>';
-    document.body.appendChild(formModal);
-    form = formModal.querySelector('form');
+        '<ol class="lp-steps" aria-label="' + esc(T.passo1 + ' / ' + T.passo2) + '">' +
+          '<li data-passo="1"><span>1</span>' + esc(T.passo1) + '</li><li data-passo="2"><span>2</span>' + esc(T.passo2) + '</li></ol>' +
+        '<form class="lp-step1" novalidate>' +
+          '<p class="lp-lead-sub">' + esc(T.sub) + '</p>' +
+          CAMPOS_LEAD.map(function (c) {
+            var ph = c.id === 'telefone' ? T.phTel : c.id === 'documento' ? T.phDoc : '';
+            return '<div class="lp-lead-f"><label for="lp-lead-' + c.id + '">' + esc(T[c.id]) + '</label>' +
+              '<input id="lp-lead-' + c.id + '" name="' + c.id + '" type="' + c.tipo + '" autocomplete="' + c.auto + '"' +
+              (c.modo ? ' inputmode="' + c.modo + '"' : '') + (ph ? ' placeholder="' + esc(ph) + '"' : '') +
+              ' required aria-describedby="lp-lead-e-' + c.id + '"><span class="lp-lead-erro" id="lp-lead-e-' + c.id + '" role="alert"></span></div>';
+          }).join('') +
+          '<button type="submit" class="lp-modal-btn lp-lead-ir">' + esc(T.continuar) + ' · ' + esc(precoTxt) + '</button>' +
+          '<p class="lp-lead-seguro">🔒 ' + esc(T.seguro) + '</p>' +
+        '</form>' +
+        '<div class="lp-step2" hidden>' +
+          '<div class="lp-pay" aria-live="polite"></div>' +
+          '<button type="button" class="lp-lead-voltar" data-voltar>' + esc(T.voltar) + '</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(modal);
+    form = modal.querySelector('form');
     var salvo = {};
     try { salvo = JSON.parse(ler('rycs_lp_lead') || '{}') || {}; } catch (e) { salvo = {}; }
     CAMPOS_LEAD.forEach(function (c) { if (salvo[c.id]) form.elements[c.id].value = salvo[c.id]; });
-    formModal.addEventListener('click', function (ev) { if (ev.target === formModal || ev.target.closest('[data-fechar]')) fecharForm(); });
-    formModal.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') { fecharForm(); return; }
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal || ev.target.closest('[data-fechar]')) fechar();
+      else if (ev.target.closest('[data-voltar]')) irPara(1);
+      else if (ev.target.closest('[data-copiar]')) copiarPix(ev.target.closest('[data-copiar]'));
+      else if (ev.target.closest('[data-cartao]')) pagarComCartao(ev.target.closest('[data-cartao]'));
+    });
+    modal.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { fechar(); return; }
       if (ev.key !== 'Tab') return;
-      var foc = formModal.querySelectorAll('button, input');
+      var foc = Array.prototype.filter.call(modal.querySelectorAll('button, input, textarea'), function (el) { return el.offsetParent !== null; });
+      if (!foc.length) return;
       var prim = foc[0], ult = foc[foc.length - 1];
       if (ev.shiftKey && document.activeElement === prim) { ev.preventDefault(); ult.focus(); }
       else if (!ev.shiftKey && document.activeElement === ult) { ev.preventDefault(); prim.focus(); }
     });
     form.addEventListener('input', function (ev) { marcarErro(ev.target.name, ''); });
-    form.addEventListener('submit', function (ev) { ev.preventDefault(); enviarForm(); });
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); enviar(); });
   }
-  function abrirForm(origem) {
-    montarForm();
-    formUltimoFoco = origem;
-    formModal.hidden = false;
+  function irPara(n) {
+    passoAtual = n;
+    modal.querySelector('.lp-step1').hidden = n !== 1;
+    modal.querySelector('.lp-step2').hidden = n !== 2;
+    modal.querySelector('.lp-lead-card').classList.toggle('lp-wide', n === 2 && pagamento && pagamento.modo === 'stripe');
+    Array.prototype.forEach.call(modal.querySelectorAll('.lp-steps li'), function (li) {
+      var p = +li.getAttribute('data-passo');
+      li.className = p === n ? 'on' : p < n ? 'ok' : '';
+      if (p === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    if (n === 1) { encerrarPagamento(); var b = form.querySelector('.lp-lead-ir'); b.classList.remove('lp-loading'); b.removeAttribute('aria-busy'); b.innerHTML = esc(T.continuar) + ' · ' + esc(precoTxt); ocupado = false; }
+  }
+  function abrir(origem) {
+    montar();
+    ultimoFoco = origem;
+    modal.hidden = false;
     document.documentElement.style.overflow = 'hidden';
+    if (passoAtual === 2 && pagamento) return; // Pix/Stripe em andamento: volta para ele
+    irPara(1);
     var vazio = CAMPOS_LEAD.filter(function (c) { return !form.elements[c.id].value.trim(); })[0];
     setTimeout(function () { form.elements[vazio ? vazio.id : 'nome'].focus(); }, 30);
   }
-  function fecharForm() {
-    if (!formModal || ocupado) return;
-    formModal.hidden = true;
+  function fechar() {
+    if (!modal) return;
+    modal.hidden = true;
     document.documentElement.style.overflow = '';
-    if (formUltimoFoco && formUltimoFoco.focus) formUltimoFoco.focus();
+    if (ultimoFoco && ultimoFoco.focus) ultimoFoco.focus();
   }
   function marcarErro(campo, msg) {
     if (!form || !form.elements[campo]) return;
@@ -193,12 +247,13 @@
   function lerForm() {
     var d = {};
     CAMPOS_LEAD.forEach(function (c) { d[c.id] = form.elements[c.id].value.replace(/\s+/g, ' ').trim(); });
-    var dig = d.telefone.replace(/\D/g, '').length;
+    var dig = soDigitos(d.telefone).length, doc = soDigitos(d.documento);
     var invalidos = {
       nome: d.nome.length < 2,
       email: !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email),
       empresa: d.empresa.length < 2,
-      telefone: dig < 8 || dig > 15
+      telefone: dig < 8 || dig > 15,
+      documento: PIX && !(cpfOk(doc) || cnpjOk(doc))
     };
     var primeiro = null;
     CAMPOS_LEAD.forEach(function (c) {
@@ -209,16 +264,29 @@
     return d;
   }
 
-  /* ── Botões de compra → pop-up → Stripe / Asaas ── */
+  /* ── Botões de compra → pop-up ── */
   var ocupado = false;
   document.addEventListener('click', function (e) {
     var btn = e.target.closest && e.target.closest('[data-checkout]');
     if (!btn) return;
     e.preventDefault();
-    if (ocupado) return;
-    abrirForm(btn);
+    abrir(btn);
   });
-  function enviarForm() {
+
+  function pedirCheckout(lead, extra) {
+    var eventId = novoId();
+    gravar('rycs_lp_eid', eventId);
+    rastrear('InitiateCheckout', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eventId);
+    var corpo = {
+      oferta: OFERTA, eventId: eventId, visitanteId: vid, origem: origem, lead: lead,
+      meta: { eventId: eventId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: escolha() === 'aceito' }
+    };
+    for (var k in extra) corpo[k] = extra[k];
+    return fetch(API_CHECKOUT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j, eventId: eventId }; }); });
+  }
+
+  function enviar() {
     if (ocupado) return;
     var lead = lerForm();
     if (!lead) return;
@@ -229,9 +297,6 @@
     btn.classList.add('lp-loading');
     btn.setAttribute('aria-busy', 'true');
     btn.innerHTML = TXT_ABRINDO;
-    var eventId = novoId();
-    gravar('rycs_lp_eid', eventId);
-    rastrear('InitiateCheckout', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eventId);
     function falhou(msg, campo) {
       ocupado = false;
       btn.classList.remove('lp-loading');
@@ -240,19 +305,133 @@
       if (campo && form.elements[campo]) { marcarErro(campo, msg); form.elements[campo].focus(); }
       else avisar(msg || TXT_ERRO);
     }
-    fetch(API_CHECKOUT, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        oferta: OFERTA, eventId: eventId, visitanteId: vid, origem: origem, lead: lead,
-        meta: { eventId: eventId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: escolha() === 'aceito' }
-      })
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
-    }).then(function (res) {
-      if (res.ok && res.j && res.j.url && URL_CHECKOUT.test(res.j.url)) location.href = res.j.url;
-      else falhou(res.j && res.j.error, res.j && res.j.campo);
+    pedirCheckout(lead, { embutido: true }).then(function (res) {
+      var j = res.j || {};
+      if (!res.ok) return falhou(j.error, j.campo);
+      if (j.modo === 'pix' && j.pix) return mostrarPix(j, res.eventId);
+      if (j.modo === 'stripe' && j.clientSecret && j.chavePublica) return mostrarStripe(j, res.eventId, falhou);
+      if (j.url && URL_CHECKOUT.test(j.url)) { location.href = j.url; return; }
+      falhou(j.error);
     }).catch(function () { falhou(); });
   }
+
+  /* ── Passo 2: Pix (reais) ── */
+  function mostrarPix(j, eventId) {
+    pagamento = { eventId: eventId, sessionId: j.sessionId, modo: 'pix' };
+    var p = j.pix || {};
+    var area = modal.querySelector('.lp-pay');
+    area.innerHTML =
+      '<div class="lp-pix">' +
+        '<h4>' + esc(T.pixTitulo) + ' · ' + esc(precoTxt) + '</h4>' +
+        '<p class="lp-lead-sub">' + esc(T.pixInstr) + '</p>' +
+        (p.qrCode ? '<img class="lp-pix-qr" alt="QR code Pix" src="data:image/png;base64,' + esc(p.qrCode) + '">' : '') +
+        (p.copiaECola ? '<label class="lp-pix-l" for="lp-pix-code">Pix copia e cola</label><textarea id="lp-pix-code" class="lp-pix-code" readonly rows="3">' + esc(p.copiaECola) + '</textarea>' +
+          '<button type="button" class="lp-modal-btn" data-copiar>' + esc(T.copiar) + '</button>' : '') +
+        (!p.qrCode && !p.copiaECola && p.invoiceUrl ? '<a class="lp-modal-btn lp-pix-link" href="' + esc(p.invoiceUrl) + '" target="_blank" rel="noopener">' + esc(T.pixTitulo) + '</a>' : '') +
+        '<p class="lp-pix-wait"><i class="lp-spin" aria-hidden="true"></i>' + esc(T.aguardando) + '</p>' +
+        '<button type="button" class="lp-link-cartao" data-cartao>' + esc(T.cartao) + '</button>' +
+      '</div>';
+    irPara(2);
+    var code = area.querySelector('.lp-pix-code');
+    if (code) code.addEventListener('focus', function () { code.select(); });
+    var tentativas = 0;
+    pagamento.timer = setInterval(function () {
+      if (++tentativas > 720) return clearInterval(pagamento.timer); // 1 hora
+      fetch(API_CHECKOUT + '/status?id=' + encodeURIComponent(j.sessionId) + '&e=' + encodeURIComponent(eventId), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (s) { if (s && s.pago) pago(eventId, j.sessionId); })
+        .catch(function () {});
+    }, 5000);
+    var foco = area.querySelector('[data-copiar]') || area.querySelector('[data-voltar]');
+    if (foco) foco.focus();
+  }
+  function copiarPix(btn) {
+    var code = modal.querySelector('.lp-pix-code');
+    if (!code) return;
+    var feito = function () { btn.textContent = T.copiado; setTimeout(function () { btn.textContent = T.copiar; }, 2500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code.value).then(feito, function () { code.select(); document.execCommand('copy'); feito(); });
+    else { code.select(); document.execCommand('copy'); feito(); }
+  }
+  function pagarComCartao(btn) {
+    var lead = lerForm();
+    if (!lead) { irPara(1); return; }
+    btn.disabled = true;
+    btn.textContent = TXT_ABRINDO;
+    pedirCheckout(lead, { forma: 'cartao' }).then(function (res) {
+      if (res.ok && res.j && res.j.url && URL_CHECKOUT.test(res.j.url)) location.href = res.j.url;
+      else { btn.disabled = false; btn.textContent = T.cartao; avisar((res.j && res.j.error) || TXT_ERRO); }
+    }).catch(function () { btn.disabled = false; btn.textContent = T.cartao; avisar(TXT_ERRO); });
+  }
+
+  /* ── Passo 2: Stripe embutida (dólar) ── */
+  var stripeJs = null;
+  function carregarStripe() {
+    if (window.Stripe) return Promise.resolve(window.Stripe);
+    if (!stripeJs) {
+      stripeJs = new Promise(function (ok, falha) {
+        var s = document.createElement('script');
+        s.src = 'https://js.stripe.com/endive/stripe.js'; // versão da API da conta (embedded_page)
+        s.async = true;
+        s.onload = function () { window.Stripe ? ok(window.Stripe) : falha(new Error('stripe')); };
+        s.onerror = function () { stripeJs = null; falha(new Error('stripe')); };
+        document.head.appendChild(s);
+      });
+    }
+    return stripeJs;
+  }
+  function mostrarStripe(j, eventId, falhou) {
+    pagamento = { eventId: eventId, sessionId: j.sessionId, modo: 'stripe' };
+    var area = modal.querySelector('.lp-pay');
+    area.innerHTML = '<div class="lp-stripe" id="lp-stripe"><p class="lp-pix-wait"><i class="lp-spin" aria-hidden="true"></i>' + esc(T.carregando) + '</p></div>';
+    irPara(2);
+    carregarStripe().then(function (Stripe) {
+      var stripe = Stripe(j.chavePublica);
+      var criar = (stripe.createEmbeddedCheckoutPage || stripe.initEmbeddedCheckout).bind(stripe);
+      return criar({
+        fetchClientSecret: function () { return Promise.resolve(j.clientSecret); },
+        onComplete: function () { pago(eventId, j.sessionId); }
+      });
+    }).then(function (checkout) {
+      if (!pagamento || pagamento.sessionId !== j.sessionId) { checkout.destroy(); return; }
+      pagamento.stripeCheckout = checkout;
+      area.querySelector('#lp-stripe').innerHTML = '';
+      checkout.mount('#lp-stripe');
+    }).catch(function () {
+      irPara(1);
+      falhou(T.erroPag);
+    });
+  }
+
+  function encerrarPagamento() {
+    if (!pagamento) return;
+    if (pagamento.timer) clearInterval(pagamento.timer);
+    if (pagamento.stripeCheckout) { try { pagamento.stripeCheckout.destroy(); } catch (e) { /* já desmontado */ } }
+    pagamento = null;
+    if (modal) modal.querySelector('.lp-pay').innerHTML = '';
+  }
+
+  /* ── Pago: agradecimento + Purchase (uma vez) ── */
+  function pago(eventId, sessionId) {
+    if (pagamento && pagamento.timer) clearInterval(pagamento.timer);
+    var marca = 'rycs_lp_pago_' + String(sessionId).slice(-24);
+    if (!ler(marca)) {
+      gravar(marca, '1');
+      rastrear('Purchase', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eventId);
+    }
+    if (pagamento && pagamento.stripeCheckout) { try { pagamento.stripeCheckout.destroy(); } catch (e) { /* já desmontado */ } }
+    pagamento = null;
+    passoAtual = 1;
+    if (modal) { modal.hidden = true; modal.querySelector('.lp-pay').innerHTML = ''; }
+    var obrigado = document.getElementById('lp-thanks');
+    if (obrigado) {
+      obrigado.hidden = false;
+      var b = document.getElementById('lp-thanks-close');
+      if (b) { b.focus(); b.onclick = function () { obrigado.hidden = true; document.documentElement.style.overflow = ''; }; }
+    } else {
+      document.documentElement.style.overflow = '';
+    }
+  }
+
   // Voltar da Stripe pelo botão "voltar" do navegador restaura a página do cache.
   window.addEventListener('pageshow', function (ev) {
     if (ev.persisted && document.querySelector('.lp-loading')) location.reload();

@@ -215,3 +215,16 @@ test("InitiateCheckout pelo servidor leva e-mail e telefone do pop-up", async ()
   assert.deepEqual(e.user_data.ph, [sha("13055550101")]);
   assert.deepEqual(e.user_data.fn, [sha("jane")]);
 });
+
+
+test("Stripe embutida no pop-up: embedded_page, sem sair da página, devolve o client_secret", async () => {
+  stripeChamadas.length = 0;
+  await st.criarCheckoutLP({ oferta: "agency", eventId: "evt-click-0012", embutido: true, lead: { nome: "Jane", email: "jane@acme.com", empresa: "Acme", telefone: "+13055550101" } });
+  const c = stripeChamadas[0];
+  assert.equal(c.corpo.get("ui_mode"), "embedded_page");
+  assert.equal(c.corpo.get("redirect_on_completion"), "if_required");
+  assert.equal(c.corpo.get("return_url"), "https://app.rycs.pro/agency?checkout=success&session_id={CHECKOUT_SESSION_ID}");
+  assert.equal(c.corpo.get("success_url"), null);
+  assert.equal(c.corpo.get("customer_email"), "jane@acme.com");
+  assert.equal(c.headers["Idempotency-Key"], "lp-agency-evt-click-0012-e");
+});

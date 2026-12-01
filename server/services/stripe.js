@@ -32,6 +32,7 @@ import { aoPagarPlano } from "./grupoSuporte.js";
 import { concluir as concluirEtapaOnboarding } from "./onboarding.js";
 import { OFERTAS_LP } from "../../shared/ofertasLP.js";
 import { registrarCompraLPMeta } from "./metaConversoes.js";
+import { cpfValido, cnpjValido } from "./regras.js";
 
 const API = "https://api.stripe.com/v1";
 
@@ -69,6 +70,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS lp_checkouts (
 adicionarColuna("lp_checkouts", "empresa", "TEXT");
 adicionarColuna("lp_checkouts", "telefone", "TEXT");
 adicionarColuna("lp_checkouts", "companyId", "TEXT");
+adicionarColuna("lp_checkouts", "documento", "TEXT"); // CPF/CNPJ (Pix pelo Asaas)
 
 let fetchImpl = (...a) => fetch(...a);
 export function usarFetch(f) { fetchImpl = f; }
@@ -293,10 +295,11 @@ const URL_BASE = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "h
 // Pop-up antes do pagamento: nome, e-mail, empresa e telefone (obrigatórios).
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MSG_LEAD = {
-  pt: { nome: "Informe seu nome.", email: "Informe um e-mail válido.", empresa: "Informe o nome da empresa.", telefone: "Informe um telefone com DDD." },
+  pt: { nome: "Informe seu nome.", email: "Informe um e-mail válido.", empresa: "Informe o nome da empresa.", telefone: "Informe um telefone com DDD.", documento: "Informe um CPF ou CNPJ válido." },
   en: { nome: "Please enter your name.", email: "Please enter a valid email.", empresa: "Please enter your company name.", telefone: "Please enter a valid phone number." },
 };
-export function validarLeadLP(dados, idioma = "en") {
+// exigirDocumento: o Pix do Asaas precisa de CPF ou CNPJ (página em português).
+export function validarLeadLP(dados, idioma = "en", { exigirDocumento = false } = {}) {
   const d = dados && typeof dados === "object" ? dados : {};
   const limpa = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   const lead = {
@@ -311,6 +314,12 @@ export function validarLeadLP(dados, idioma = "en") {
   if (!EMAIL_OK.test(lead.email)) return { erro: m.email, campo: "email" };
   if (lead.empresa.length < 2) return { erro: m.empresa, campo: "empresa" };
   if (digitos < 8 || digitos > 15) return { erro: m.telefone, campo: "telefone" };
+  if (exigirDocumento) {
+    const doc = String(d.documento ?? "").replace(/\D/g, "");
+    if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false))
+      return { erro: (MSG_LEAD.pt.documento), campo: "documento" };
+    lead.documento = doc;
+  }
   return { lead };
 }
 
@@ -324,12 +333,15 @@ export function empresaPorEmailLP(email) {
 export function gravarLeadLP(sessionId, lead) {
   if (!sessionId || !lead) return null;
   const companyId = empresaPorEmailLP(lead.email);
-  db.prepare("UPDATE lp_checkouts SET nome = ?, email = ?, empresa = ?, telefone = ?, companyId = COALESCE(?, companyId) WHERE sessionId = ?")
-    .run(lead.nome, lead.email, lead.empresa, lead.telefone, companyId, sessionId);
+  db.prepare("UPDATE lp_checkouts SET nome = ?, email = ?, empresa = ?, telefone = ?, documento = COALESCE(?, documento), companyId = COALESCE(?, companyId) WHERE sessionId = ?")
+    .run(lead.nome, lead.email, lead.empresa, lead.telefone, lead.documento || null, companyId, sessionId);
   return companyId;
 }
 
-export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaDados = "", lead = null }) {
+// embutido: o formulário da Stripe abre dentro do pop-up da página (Embedded
+// Checkout, ui_mode "embedded_page" na versão da API da conta). Sem embutido,
+// devolve a URL da página da Stripe.
+export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaDados = "", lead = null, embutido = false }) {
   const o = OFERTAS_LP[oferta];
   if (!o) throw new ErroStripe("Oferta inválida.", { status: 400 });
   const metadados = {
@@ -339,7 +351,7 @@ export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaD
   const pagina = `${URL_BASE()}${o.pagina}`;
   const sessao = await stripe("/checkout/sessions", {
     method: "POST",
-    idempotencia: `lp-${oferta}-${eventId}`,
+    idempotencia: `lp-${oferta}-${eventId}${embutido ? "-e" : ""}`,
     body: {
       mode: "payment",
       locale: o.idioma || "auto",
@@ -357,15 +369,24 @@ export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaD
       payment_intent_data: { description: o.nome, metadata: metadados },
       metadata: metadados,
       ...(o.aposPagamento && { custom_text: { submit: { message: o.aposPagamento } } }),
-      success_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${pagina}?checkout=cancel#offer`,
+      ...(embutido
+        ? { ui_mode: "embedded_page", redirect_on_completion: "if_required", return_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}` }
+        : { success_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${pagina}?checkout=cancel#offer` }),
     },
   });
   const t = agora();
   db.prepare(`INSERT OR IGNORE INTO lp_checkouts (sessionId, oferta, valor, moeda, eventId, visitanteId, metaDados, criadoEm)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(sessao.id, oferta, o.valor, o.moeda, eventId, visitanteId, metaDados, t);
   db.prepare("UPDATE lp_checkouts SET metaDados = '' WHERE metaDados != '' AND criadoEm < ?").run(t - 30 * 24 * 60 * 60 * 1000);
-  return { url: sessao.url || null, sessionId: sessao.id, valor: o.valor, moeda: o.moeda };
+  return { url: sessao.url || null, clientSecret: sessao.client_secret || null, sessionId: sessao.id, valor: o.valor, moeda: o.moeda };
+}
+
+// O pop-up pergunta se já foi pago (Pix no Asaas; Stripe embutido). Só com o
+// event_id do clique, para ninguém consultar compra alheia pelo id.
+export function statusCompraLP(sessionId, eventId) {
+  if (!sessionId || !eventId) return null;
+  const l = db.prepare("SELECT status FROM lp_checkouts WHERE sessionId = ? AND eventId = ?").get(String(sessionId), String(eventId));
+  return l ? { pago: l.status === "pago" } : null;
 }
 
 function concluirCompraLP(s) {
