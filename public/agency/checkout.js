@@ -176,7 +176,7 @@
         '<form class="lp-step1" novalidate>' +
           '<p class="lp-lead-sub">' + esc(T.sub) + '</p>' +
           CAMPOS_LEAD.map(function (c) {
-            if (c.id === 'pais') return '<div class="lp-lead-f"><label for="lp-lead-pais">País</label><select id="lp-lead-pais" name="pais" autocomplete="country" required aria-describedby="lp-lead-e-pais">' + PAISES.slice().sort(function (a, b) { return nomesPaises.of(a).localeCompare(nomesPaises.of(b), 'pt-BR'); }).map(function (codigo) { return '<option value="' + codigo + '"' + (codigo === 'BR' ? ' selected' : '') + '>' + esc(nomesPaises.of(codigo)) + '</option>'; }).join('') + '</select><span class="lp-lead-erro" id="lp-lead-e-pais" role="alert"></span></div>';
+            if (c.id === 'pais') return '<div class="lp-lead-f"><label for="lp-lead-pais">País</label><select id="lp-lead-pais" name="pais" autocomplete="country" required aria-describedby="lp-lead-e-pais">' + PAISES.slice().sort(function (a, b) { return nomesPaises.of(a).localeCompare(nomesPaises.of(b), 'pt-BR'); }).map(function (codigo) { return '<option value="' + codigo + '"' + (codigo === 'BR' ? ' selected' : '') + '>' + esc(codigo.replace(/[A-Z]/g, function (letra) { return String.fromCodePoint(127397 + letra.charCodeAt(0)); }) + ' ' + nomesPaises.of(codigo)) + '</option>'; }).join('') + '</select><span class="lp-lead-erro" id="lp-lead-e-pais" role="alert"></span></div>';
             var ph = c.id === 'telefone' ? T.phTel : c.id === 'documento' ? T.phDoc : '';
             return '<div class="lp-lead-f"><label for="lp-lead-' + c.id + '">' + esc(T[c.id]) + '</label>' +
               '<input id="lp-lead-' + c.id + '" name="' + c.id + '" type="' + c.tipo + '" autocomplete="' + c.auto + '"' +
