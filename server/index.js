@@ -388,20 +388,54 @@ if (isProd) {
   };
   // /agencias → LP das 15 ferramentas em português (antes /low2).
   // /agency   → mesma LP em inglês.
+  //
+  // Velocidade: o HTML nunca fica em cache, mas os JS/CSS das páginas avulsas
+  // ficam um ano no navegador. Para isso ser seguro, os links ganham ?h=<hash
+  // do conteúdo do arquivo> na hora de servir (calculado uma vez por deploy):
+  // mudou o arquivo, muda o link. O ?v= manual do HTML vira irrelevante.
+  const { readFileSync } = await import("fs");
+  const { createHash } = await import("crypto");
+  const ASSET_LP = /(["'])(\/(?:agencias|agency|low)\/[\w.-]+\.(?:js|css))(?:\?v=[^"']*)?\1/g;
+  const htmlLP = new Map();
+  const htmlVersionado = (file) => {
+    if (!htmlLP.has(file)) {
+      const html = readFileSync(join(__dirname, "../dist/" + file), "utf8").replace(ASSET_LP, (m, q, caminho) => {
+        try {
+          const h = createHash("sha256").update(readFileSync(join(__dirname, "../dist" + caminho))).digest("hex").slice(0, 12);
+          return `${q}${caminho}?h=${h}${q}`;
+        } catch {
+          return m;
+        }
+      });
+      htmlLP.set(file, html);
+    }
+    return htmlLP.get(file);
+  };
   const sendStatic = (file, extra) => (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    if (extra) extra(res);
-    res.sendFile(join(__dirname, "../dist/" + file));
+    if (extra) extra(req, res);
+    let html;
+    try { html = htmlVersionado(file); } catch { return res.sendFile(join(__dirname, "../dist/" + file)); }
+    res.type("html").send(html);
   };
   // Em 30/11/2026, por alguns minutos, /agency respondeu 301 → /agencias. O
   // navegador guarda 301 e passa a pular direto para /agencias sem consultar o
-  // servidor. Quem cai em /agencias recebe Clear-Site-Data: "cache" (só o cache
-  // HTTP de app.rycs.pro: não mexe em login, cookies nem armazenamento), o que
-  // apaga esse 301 guardado; daí em diante /agency abre a versão em inglês.
+  // servidor. Na primeira visita a /agencias o navegador recebe
+  // Clear-Site-Data: "cache" (só o cache HTTP de app.rycs.pro: não mexe em
+  // login, cookies nem armazenamento), o que apaga esse 301 guardado; daí em
+  // diante /agency abre a versão em inglês. Uma vez por navegador (cookie), e
+  // só para quem já tinha cookie do app.rycs.pro (visitou antes): o Chrome
+  // segura a página enquanto limpa — mediu 6 s num navegador com cache cheio —,
+  // e visitante novo vindo do anúncio não tem esse 301 guardado.
   // Temporário: pode sair depois de 31/12/2026.
   const LIMPA_301_AGENCY_ATE = Date.UTC(2026, 11, 31, 23, 59, 59);
-  const limpaRedirectAntigo = (res) => {
-    if (Date.now() < LIMPA_301_AGENCY_ATE) res.setHeader("Clear-Site-Data", '"cache"');
+  const COOKIE_LIMPOU_301 = "rycs_limpou301";
+  const limpaRedirectAntigo = (req, res) => {
+    const restante = LIMPA_301_AGENCY_ATE - Date.now();
+    const jaVisitou = Object.keys(req.cookies || {}).some((c) => c !== COOKIE_LIMPOU_301);
+    if (restante <= 0 || !jaVisitou || req.cookies?.[COOKIE_LIMPOU_301]) return;
+    res.setHeader("Clear-Site-Data", '"cache"');
+    res.cookie(COOKIE_LIMPOU_301, "1", { maxAge: restante, path: "/", sameSite: "lax", secure: req.secure, httpOnly: true });
   };
   // Endereços antigos redirecionam mantendo a query (UTMs dos anúncios).
   const redirectAgencias = (req, res) => {
@@ -419,6 +453,11 @@ if (isProd) {
     maxAge: 0,
     setHeaders: (res, filePath) => {
       if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      // JS/CSS das páginas avulsas pedidos com o hash do conteúdo (?h=, ver
+      // htmlVersionado): podem ficar um ano no navegador.
+      else if (res.req?.query?.h && /\.(js|css)$/.test(filePath)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      // Imagens soltas (favicon, logos): um dia.
+      else if (/\.(png|jpe?g|webp|svg|ico)$/i.test(filePath)) res.setHeader("Cache-Control", "public, max-age=86400");
     },
   }));
   app.get("*", (req, res) => {
