@@ -7,40 +7,39 @@ import {
   Edit3, Save, ChevronDown, ChevronUp, Eye, PhoneOff, Upload
 } from "lucide-react";
 import ConfigurarDiscadora from "./ConfigurarDiscadora.jsx";
+import RoteirosComerciais from "./RoteirosComerciais.jsx";
 
 function Card({ children, style, ...p }) {
   return <div style={{ background: "var(--surface-solid)", borderRadius: "var(--radius-md)", border: "1px solid var(--border)", boxShadow: "var(--shadow-card)", ...style }} {...p}>{children}</div>;
 }
 
-function StatCard({ label, valor, icon: Icon, cor, sub }) {
+// Seção que abre e fecha dentro de Ajustes.
+function Secao({ titulo, descricao, Icon, children }) {
   return (
-    <Card style={{ padding: "16px 20px", flex: "1 1 140px", minWidth: 140 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-        {Icon && <Icon size={16} style={{ color: cor || "var(--brand)" }} />}
-        <span style={{ fontSize: 12, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".04em", fontWeight: 600 }}>{label}</span>
-      </div>
-      <div style={{ fontSize: 28, fontWeight: 700, color: "var(--ink)", lineHeight: 1.1 }}>{valor}</div>
-      {sub && <div style={{ fontSize: 11, color: "var(--muted-2)", marginTop: 2 }}>{sub}</div>}
-    </Card>
+    <details className="vx-card" style={{ marginBottom: 10, padding: 0 }}>
+      <summary style={{ minHeight: 56, padding: "12px 18px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", listStyle: "none" }}>
+        <Icon size={18} aria-hidden="true" style={{ color: "var(--brand)", flexShrink: 0 }} />
+        <span style={{ flex: 1 }}>
+          <span style={{ display: "block", fontWeight: 600, fontSize: 15 }}>{titulo}</span>
+          <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>{descricao}</span>
+        </span>
+        <ChevronDown size={16} aria-hidden="true" style={{ color: "var(--muted)" }} />
+      </summary>
+      <div style={{ padding: "0 18px 18px" }}>{children}</div>
+    </details>
   );
 }
 
-const ABAS = [
-  { id: "configurar", label: "Configurar", Icon: Upload },
-  { id: "visao", label: "Visão geral", Icon: BarChart3 },
-  { id: "operacao", label: "Operação", Icon: Zap },
-  { id: "historico", label: "Histórico", Icon: History },
-  { id: "desempenho", label: "Desempenho", Icon: TrendingUp },
-  { id: "consumo", label: "Telefonia", Icon: Phone },
-  { id: "avancado", label: "Avançado", Icon: Settings },
-];
+const ALVO = { minHeight: 44 };
 
+// Tela única: números do dia, listas (com progresso e pausar) e agentes.
+// Histórico e ajustes ficam atrás de um botão, fora do caminho do dia a dia.
 export default function DiscadoraEmpresa({ emp, aviso, time = [] }) {
-  // Sem aba escolhida ainda: abre em Configurar até existir lista na fila.
-  const [aba, setAba] = useState(null);
+  const [vista, setVista] = useState("painel"); // painel | lista | historico | ajustes
+  const [campanhaLista, setCampanhaLista] = useState("");
   const [stats, setStats] = useState(null);
   const [sellers, setSellers] = useState([]);
-  const [filas, setFilas] = useState([]);
+  const [filas, setFilas] = useState(null);
   const [settings, setSettings] = useState(null);
   const [calls, setCalls] = useState([]);
   const [uso, setUso] = useState(null);
@@ -59,7 +58,6 @@ export default function DiscadoraEmpresa({ emp, aviso, time = [] }) {
       setStats(s);
       setSellers(sl);
       setFilas(f);
-      setAba((a) => a ?? (f.some((q) => (q.stats?.total || 0) > 0) ? "visao" : "configurar"));
       setSettings(st);
       setCalls(c);
       setUso(u);
@@ -83,167 +81,164 @@ export default function DiscadoraEmpresa({ emp, aviso, time = [] }) {
     );
   }
 
-  const abaAtual = aba || "configurar";
+  if (!filas) return <div style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
+
+  const temLista = filas.some((q) => (q.stats?.total || 0) > 0);
+  // Sem nenhuma lista ainda, a tela já abre no passo a passo.
+  const atual = !temLista && vista === "painel" ? "lista" : vista;
+  const voltar = () => { setVista("painel"); setCampanhaLista(""); };
+  const abrirLista = (campaignId = "") => { setCampanhaLista(campaignId); setVista("lista"); };
+
+  const titulos = { lista: temLista ? "Subir lista" : "Vamos começar", historico: "Histórico", ajustes: "Ajustes" };
 
   return (
-    <div style={{ padding: "0 4px" }}>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
+    <div style={{ padding: "0 4px", maxWidth: 1100 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
         <div style={{ width: 36, height: 36, borderRadius: "var(--radius-sm)", background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Phone size={18} style={{ color: "var(--brand)" }} />
         </div>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>Discadora</h2>
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>Central de operação comercial</span>
-        </div>
+        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, flex: 1 }}>
+          Discadora{atual !== "painel" && <span style={{ color: "var(--muted)", fontWeight: 500 }}> · {titulos[atual]}</span>}
+        </h2>
+        {atual === "painel" ? (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="vx-btn" style={ALVO} onClick={() => setVista("historico")}><History size={15} aria-hidden="true" /> Histórico</button>
+            <button type="button" className="vx-btn" style={ALVO} onClick={() => setVista("ajustes")}><Settings size={15} aria-hidden="true" /> Ajustes</button>
+            <button type="button" className="vx-btn vx-btn-primary" style={ALVO} onClick={() => abrirLista()}><Plus size={15} aria-hidden="true" /> Subir lista</button>
+          </div>
+        ) : temLista && (
+          <button type="button" className="vx-btn" style={ALVO} onClick={voltar}>Voltar</button>
+        )}
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: "flex", gap: 2, marginBottom: 16, overflowX: "auto", borderBottom: "1px solid var(--border)" }}>
-        {ABAS.map((a) => (
-          <button key={a.id} onClick={() => setAba(a.id)} aria-current={abaAtual === a.id ? "page" : undefined}
-            style={{ padding: "8px 14px", minHeight: 44, fontSize: 13, fontWeight: abaAtual === a.id ? 600 : 400, color: abaAtual === a.id ? "var(--brand)" : "var(--muted)", background: "transparent", border: "none", borderBottom: abaAtual === a.id ? "2px solid var(--brand)" : "2px solid transparent", cursor: "pointer", display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
-            <a.Icon size={14} /> {a.label}
-          </button>
-        ))}
-      </div>
-
-      {abaAtual === "configurar" && <ConfigurarDiscadora time={time} filas={filas} settings={settings} aviso={aviso} onAtualizar={carregar} />}
-      {abaAtual === "visao" && <VisaoGeral stats={stats} sellers={sellers} filas={filas} settings={settings} uso={uso} />}
-      {abaAtual === "operacao" && <Operacao sellers={sellers} stats={stats} />}
-      {abaAtual === "historico" && <HistoricoCalls calls={calls} />}
-      {abaAtual === "desempenho" && <DesempenhoSellers sellers={sellers} />}
-      {abaAtual === "consumo" && <Consumo uso={uso} />}
-      {abaAtual === "avancado" && (
+      {atual === "painel" && (
+        <Painel stats={stats} sellers={sellers} filas={filas} aviso={aviso} onAtualizar={carregar} onSubirLista={abrirLista} />
+      )}
+      {atual === "lista" && (
+        <ConfigurarDiscadora key={campanhaLista || "nova"} time={time} filas={filas} settings={settings} aviso={aviso}
+          campaignIdInicial={campanhaLista} onAtualizar={carregar} onConcluir={voltar} />
+      )}
+      {atual === "historico" && (
         <>
-          <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--muted)" }}>Ajustes finos e várias filas. Para subir lista e liberar profissionais, use a aba Configurar.</p>
-          <Configuracoes settings={settings} aviso={aviso} onAtualizar={carregar} />
-          <div style={{ marginTop: 20 }}><GerenciarFilas filas={filas} time={time} aviso={aviso} onAtualizar={carregar} /></div>
+          <HistoricoCalls calls={calls} />
+          <div style={{ marginTop: 16 }}><DesempenhoSellers sellers={sellers} /></div>
         </>
+      )}
+      {atual === "ajustes" && (
+        <div style={{ maxWidth: 960 }}>
+          <Secao titulo="Roteiros comerciais" descricao="O que a IA sugere ao agente durante a ligação" Icon={FileText}>
+            <RoteirosComerciais aviso={aviso} />
+          </Secao>
+          <Secao titulo="Horário e tentativas" descricao="Quando a discadora liga e quantas vezes tenta cada contato" Icon={Clock}>
+            <Configuracoes settings={settings} aviso={aviso} onAtualizar={carregar} />
+          </Secao>
+          <Secao titulo="Telefonia e consumo" descricao="Minutos usados e custo das ligações" Icon={Phone}>
+            <Consumo uso={uso} />
+          </Secao>
+          <Secao titulo="Gerenciar filas" descricao="Agentes e contatos de cada fila, um a um" Icon={List}>
+            <GerenciarFilas filas={filas} time={time} aviso={aviso} onAtualizar={carregar} />
+          </Secao>
+        </div>
       )}
     </div>
   );
 }
 
-function VisaoGeral({ stats, sellers, filas, settings, uso }) {
-  if (!stats) return <div style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
+function Numero({ label, valor, cor }) {
+  return (
+    <div style={{ flex: "1 1 140px", padding: "14px 18px", background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)" }}>
+      <div style={{ fontSize: 26, fontWeight: 700, color: cor || "var(--ink)", lineHeight: 1.1 }}>{valor}</div>
+      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>{label}</div>
+    </div>
+  );
+}
 
-  const profAtivos = stats.profissionaisAtivos || 0;
-  const profPausados = stats.profissionaisPausados || 0;
+const STATUS_AGENTE = {
+  ativo: { txt: "Em ligação", bg: "var(--green-50)", cor: "var(--green)" },
+  pausado: { txt: "Pausado", bg: "var(--amber-50)", cor: "var(--amber)" },
+};
+
+function Painel({ stats, sellers, filas, aviso, onAtualizar, onSubirLista }) {
+  const [mudando, setMudando] = useState("");
+  const listas = filas.filter((f) => (f.stats?.total || 0) > 0);
+  const online = sellers.filter((s) => STATUS_AGENTE[s.statusOperacional]);
+
+  const alternar = async (f) => {
+    setMudando(f.id);
+    try {
+      await api.put(`/voice/queues/${f.id}`, { status: f.status === "ativa" ? "pausada" : "ativa" });
+      await onAtualizar();
+    } catch (e) { aviso?.("Erro: " + (e.message || "Falha")); }
+    setMudando("");
+  };
 
   return (
     <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 20 }}>
-        <StatCard label="Profissionais ativos" valor={profAtivos} icon={Users} cor="var(--green)" sub={profPausados ? `${profPausados} pausados` : undefined} />
-        <StatCard label="Ligações hoje" valor={stats.totalLigacoes || 0} icon={PhoneCall} cor="var(--brand)" />
-        <StatCard label="Atendidas" valor={stats.atendidas || 0} icon={CheckCircle2} cor="var(--green)"
-          sub={`${stats.taxaAtendimento || 0}% de atendimento`} />
-        <StatCard label="Reuniões" valor={stats.reunioes || 0} icon={Calendar} cor="var(--indigo)" />
-        <StatCard label="Vendas" valor={stats.vendas || 0} icon={Target} cor="var(--green)" />
-        <StatCard label="Tempo médio" valor={stats.tempoMedio ? `${Math.round(stats.tempoMedio / 60)}min` : "–"} icon={Clock} cor="var(--sky-600)" />
+        <Numero label="Agentes online" valor={online.length} cor="var(--green)" />
+        <Numero label="Ligações hoje" valor={stats?.totalLigacoes || 0} />
+        <Numero label={`Atendidas${stats?.taxaAtendimento ? ` · ${stats.taxaAtendimento}%` : ""}`} valor={stats?.atendidas || 0} />
+        <Numero label="Reuniões" valor={stats?.reunioes || 0} cor="var(--indigo)" />
+      </div>
+      {stats?.simulados > 0 && (
+        <p style={{ margin: "-10px 0 16px", fontSize: 12, color: "var(--indigo)" }}>Inclui {stats.simulados} ligação(ões) simulada(s).</p>
+      )}
+
+      <h3 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 700 }}>Listas</h3>
+      <div style={{ display: "grid", gap: 10, marginBottom: 24 }}>
+        {listas.map((f) => {
+          const total = f.stats?.total || 0;
+          const falta = f.stats?.pendentes || 0;
+          const feito = Math.max(0, total - falta);
+          const pct = total ? Math.round((feito / total) * 100) : 0;
+          const ativa = f.status === "ativa";
+          return (
+            <section key={f.id} className="vx-card" style={{ padding: 16 }} aria-label={f.nome}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontWeight: 600, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nome.replace(/^Discadora · /, "")}</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: "var(--radius-pill)", background: ativa ? "var(--green-50)" : "var(--amber-50)", color: ativa ? "var(--green)" : "var(--amber)" }}>{ativa ? "Rodando" : "Pausada"}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>{feito} de {total} contatos trabalhados · {falta} na fila</div>
+                  <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso da lista" style={{ height: 6, background: "var(--surface-3)", borderRadius: "var(--radius-pill)", marginTop: 8, overflow: "hidden" }}>
+                    <div style={{ width: `${pct}%`, height: "100%", background: ativa ? "var(--brand)" : "var(--muted-2)" }} />
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" className="vx-btn" style={ALVO} disabled={mudando === f.id} onClick={() => alternar(f)}>
+                    {ativa ? <><Pause size={15} aria-hidden="true" /> Pausar</> : <><Play size={15} aria-hidden="true" /> Retomar</>}
+                  </button>
+                  <button type="button" className="vx-btn" style={ALVO} onClick={() => onSubirLista(f.campaignId || "")}>
+                    <Plus size={15} aria-hidden="true" /> Contatos e agentes
+                  </button>
+                </div>
+              </div>
+            </section>
+          );
+        })}
       </div>
 
-      {stats.simulados > 0 && (
-        <div style={{ padding: "8px 16px", background: "var(--indigo-50)", borderRadius: "var(--radius-sm)", color: "var(--indigo)", fontSize: 12, marginBottom: 16 }}>
-          {stats.simulados} ligações simuladas incluídas nos números acima. Dados simulados não representam ligações reais.
-        </div>
-      )}
-
-      {/* Quick seller table */}
-      {sellers.length > 0 && (
-        <Card style={{ padding: 16, marginBottom: 16 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 10 }}>EQUIPE HOJE</div>
-          <div style={{ overflow: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ borderBottom: "1px solid var(--border)" }}>
-                  <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--muted)" }}>Profissional</th>
-                  <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--muted)" }}>Status</th>
-                  <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--muted)" }}>Ligações</th>
-                  <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--muted)" }}>Atendidas</th>
-                  <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--muted)" }}>Reuniões</th>
-                  <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600, fontSize: 11, textTransform: "uppercase", color: "var(--muted)" }}>Vendas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sellers.slice(0, 10).map((s) => (
-                  <tr key={s.id} style={{ borderBottom: "1px solid var(--border)" }}>
-                    <td style={{ padding: "8px", display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={{ width: 28, height: 28, borderRadius: "50%", background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <User size={14} style={{ color: "var(--brand)" }} />
-                      </div>
-                      <span style={{ fontWeight: 500 }}>{s.nome}</span>
-                    </td>
-                    <td style={{ textAlign: "center" }}>
-                      <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: "var(--radius-pill)", background: s.statusOperacional === "ativo" ? "var(--green-50)" : s.statusOperacional === "pausado" ? "var(--amber-50)" : "var(--surface-3)", color: s.statusOperacional === "ativo" ? "var(--green)" : s.statusOperacional === "pausado" ? "var(--amber)" : "var(--muted)" }}>
-                        {s.statusOperacional || "offline"}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: "center", fontWeight: 500 }}>{s.ligacoes || 0}</td>
-                    <td style={{ textAlign: "center", color: "var(--green)" }}>{s.atendidas || 0}</td>
-                    <td style={{ textAlign: "center", color: "var(--indigo)" }}>{s.reunioes || 0}</td>
-                    <td style={{ textAlign: "center", color: "var(--green)", fontWeight: 600 }}>{s.vendas || 0}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-
-      {/* Quick queue summary */}
-      {filas.length > 0 && (
-        <Card style={{ padding: 16 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 10 }}>FILAS ATIVAS</div>
-          <div style={{ display: "grid", gap: 8 }}>
-            {filas.map((f) => (
-              <div key={f.id} style={{ padding: "10px 14px", background: "var(--surface-2)", borderRadius: "var(--radius-sm)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <div style={{ fontWeight: 500, fontSize: 14 }}>{f.nome}</div>
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{f.stats?.total || 0} leads · {f.stats?.pendentes || 0} pendentes</div>
-                </div>
-                <div style={{ fontSize: 11, padding: "2px 8px", borderRadius: "var(--radius-pill)", background: f.status === "ativa" ? "var(--green-50)" : "var(--surface-3)", color: f.status === "ativa" ? "var(--green)" : "var(--muted)" }}>{f.status}</div>
+      <h3 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 700 }}>Agentes</h3>
+      <section className="vx-card" style={{ padding: 0, overflow: "hidden" }}>
+        {sellers.length === 0 ? (
+          <p style={{ margin: 0, padding: 16, color: "var(--muted)", fontSize: 13 }}>Nenhum agente nas listas ainda.</p>
+        ) : (
+          [...sellers].sort((a, b) => (STATUS_AGENTE[b.statusOperacional] ? 1 : 0) - (STATUS_AGENTE[a.statusOperacional] ? 1 : 0)).map((s, i) => {
+            const st = STATUS_AGENTE[s.statusOperacional] || { txt: "Offline", bg: "var(--surface-3)", cor: "var(--muted)" };
+            return (
+              <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", borderTop: i ? "1px solid var(--border)" : "none", flexWrap: "wrap" }}>
+                <span style={{ flex: "1 1 180px", fontWeight: 500, fontSize: 14 }}>{s.nome}</span>
+                <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 10px", borderRadius: "var(--radius-pill)", background: st.bg, color: st.cor, minWidth: 80, textAlign: "center" }}>{st.txt}</span>
+                <span style={{ fontSize: 13, color: "var(--muted)", minWidth: 230, textAlign: "right" }}>
+                  <strong style={{ color: "var(--ink)" }}>{s.ligacoes || 0}</strong> ligações · <strong style={{ color: "var(--ink)" }}>{s.atendidas || 0}</strong> atendidas · <strong style={{ color: "var(--ink)" }}>{s.reunioes || 0}</strong> reuniões
+                </span>
               </div>
-            ))}
-          </div>
-        </Card>
-      )}
+            );
+          })
+        )}
+      </section>
     </>
-  );
-}
-
-function Operacao({ sellers, stats }) {
-  return (
-    <Card style={{ padding: 20 }}>
-      <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 12 }}>OPERAÇÃO EM TEMPO REAL</div>
-      {sellers.length === 0 ? (
-        <p style={{ color: "var(--muted)" }}>Nenhum profissional vinculado às filas.</p>
-      ) : (
-        <div style={{ display: "grid", gap: 8 }}>
-          {sellers.map((s) => (
-            <div key={s.id} style={{ padding: "12px 16px", background: "var(--surface-2)", borderRadius: "var(--radius-sm)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 180 }}>
-                <div style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <User size={16} style={{ color: "var(--brand)" }} />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 500, fontSize: 14 }}>{s.nome}</div>
-                  <div style={{ fontSize: 11, color: "var(--muted)" }}>{s.perfil}</div>
-                </div>
-              </div>
-              <span style={{ fontSize: 11, padding: "3px 10px", borderRadius: "var(--radius-pill)", background: s.statusOperacional === "ativo" ? "var(--green-50)" : s.statusOperacional === "pausado" ? "var(--amber-50)" : "var(--surface-3)", color: s.statusOperacional === "ativo" ? "var(--green)" : s.statusOperacional === "pausado" ? "var(--amber)" : "var(--muted)", fontWeight: 600 }}>
-                {s.statusOperacional === "ativo" ? "Em operação" : s.statusOperacional === "pausado" ? "Pausado" : "Offline"}
-              </span>
-              <div style={{ display: "flex", gap: 16, fontSize: 12 }}>
-                <span><strong>{s.ligacoes || 0}</strong> lig.</span>
-                <span style={{ color: "var(--green)" }}><strong>{s.atendidas || 0}</strong> atend.</span>
-                <span style={{ color: "var(--indigo)" }}><strong>{s.reunioes || 0}</strong> reun.</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </Card>
   );
 }
 
@@ -513,7 +508,7 @@ function HistoricoCalls({ calls }) {
 function DesempenhoSellers({ sellers }) {
   return (
     <Card style={{ padding: 16 }}>
-      <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 10 }}>DESEMPENHO INDIVIDUAL</div>
+      <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 10 }}>DESEMPENHO POR AGENTE</div>
       {sellers.length === 0 && <p style={{ color: "var(--muted)" }}>Nenhum profissional com atividade.</p>}
       <div style={{ overflow: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -535,7 +530,9 @@ function DesempenhoSellers({ sellers }) {
                 </td>
                 <td style={{ textAlign: "center", fontSize: 12, color: "var(--muted)" }}>{s.perfil}</td>
                 <td style={{ textAlign: "center" }}>
-                  <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: "var(--radius-pill)", background: s.statusOperacional === "ativo" ? "var(--green-50)" : "var(--surface-3)", color: s.statusOperacional === "ativo" ? "var(--green)" : "var(--muted)" }}>{s.statusOperacional || "offline"}</span>
+                  <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: "var(--radius-pill)", fontWeight: 600, whiteSpace: "nowrap", background: s.statusOperacional === "ativo" ? "var(--green-50)" : s.statusOperacional === "pausado" ? "var(--amber-50)" : "var(--surface-3)", color: s.statusOperacional === "ativo" ? "var(--green)" : s.statusOperacional === "pausado" ? "var(--amber)" : "var(--muted)" }}>
+                    {s.statusOperacional === "ativo" ? "Em operação" : s.statusOperacional === "pausado" ? "Pausado" : "Offline"}
+                  </span>
                 </td>
                 <td style={{ textAlign: "center", fontWeight: 500 }}>{s.ligacoes || 0}</td>
                 <td style={{ textAlign: "center", color: "var(--green)" }}>{s.atendidas || 0}</td>

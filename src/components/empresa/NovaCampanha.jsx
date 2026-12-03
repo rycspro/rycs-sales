@@ -964,14 +964,14 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   const rascunhoSalvo = useRef(rascunho ? null : lerJson(chaveRascunho, null));
   if (!rascunho && rascunhoSalvo.current) { removerArmazenado(chaveRascunho); rascunhoSalvo.current = null; }
   const rascunhoCampanhaInicial = rascunho || rascunhoSalvo.current?.campanha || null;
-  const [tipoCampanha, setTipoCampanha] = useState(rascunhoCampanhaInicial?.estruturaComercial || "");
+  const [tipoCampanha, setTipoCampanha] = useState(rascunhoCampanhaInicial?.estruturaComercial || (iniciarComIA ? "independente" : ""));
   const [campanhasDisponiveis, setCampanhasDisponiveis] = useState([]);
   const [carregandoCampanhas, setCarregandoCampanhas] = useState(false);
   const _rawPasso = rascunho?.passoWizard ?? rascunhoSalvo.current?.passo ?? 0;
-  // passoWizard já é a etapa em que o rascunho parou: retoma nela (sem +1) e
+  // passoWizard já é a etapa em que o rascunho parou: retoma nela e
   // limita ao intervalo válido — rascunhos antigos podem ter etapa além do fim.
   const _passoSalvo = Math.min(Math.max(Number(_rawPasso) || 0, 0), PASSOS.length - 1);
-  const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _passoSalvo : 0);
+  const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _passoSalvo : (iniciarComIA ? 1 : 0));
   const [etapaConfirmacao, setEtapaConfirmacao] = useState(false);
   const setPasso = (p) => { _setPasso(p); setEtapaConfirmacao(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const [campanha, setCampanha] = useState(rascunho || rascunhoSalvo.current?.campanha || null);
@@ -1532,12 +1532,6 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </button>
         </div>
       )}
-      {/* trilha dos passos */}
-      <div className="vx-wizard-stepper">
-        <div className="vx-ws-label">Etapa {passo + 1} de {PASSOS.length}</div>
-        <div className="vx-ws-bar"><div className="vx-ws-bar-fill" style={{ width: `${((passo) / (PASSOS.length - 1)) * 100}%` }} /></div>
-      </div>
-
       {/* Modal Biblioteca — fora dos blocos de passo para funcionar em qualquer etapa */}
       {modalBiblioteca && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}

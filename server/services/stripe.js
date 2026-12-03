@@ -343,6 +343,18 @@ export function gravarLeadLP(sessionId, lead) {
   return companyId;
 }
 
+// Quem preencheu o pop-up das landing pages (pagou ou não), para o admin ver
+// e exportar. Sem documento nem sinais de rastreio.
+export function leadsCheckoutLP({ desde = 0 } = {}) {
+  return db.prepare(`SELECT sessionId, oferta, valor, moeda, status, nome, email, telefone, pais, empresa, companyId, criadoEm, pagoEm
+    FROM lp_checkouts WHERE criadoEm >= ? AND (COALESCE(email, '') != '' OR COALESCE(telefone, '') != '') ORDER BY criadoEm DESC`).all(desde)
+    .map((l) => ({
+      id: l.sessionId, em: l.criadoEm, nome: l.nome || "", email: l.email || "", telefone: l.telefone || "", pais: l.pais || "",
+      empresa: l.empresa || "", oferta: l.oferta, pagina: OFERTAS_LP[l.oferta]?.pagina || "", valor: l.valor, moeda: l.moeda,
+      pago: l.status === "pago", pagoEm: l.pagoEm || null, conta: !!l.companyId,
+    }));
+}
+
 // embutido: o formulário da Stripe abre dentro do pop-up da página (Embedded
 // Checkout, ui_mode "embedded_page" na versão da API da conta). Sem embutido,
 // devolve a URL da página da Stripe.

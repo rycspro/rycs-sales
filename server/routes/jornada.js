@@ -2,6 +2,7 @@ import { Router } from "express";
 import { registrarEventoPublico, relatorioJornada } from "../services/jornada.js";
 import { relatorioCampanhas } from "../services/campanhasAdmin.js";
 import { leadsRycs, sincronizarLeadsRycs } from "../services/metaLeadsRycs.js";
+import { leadsCheckoutLP } from "../services/stripe.js";
 import { registrarPassoMeta } from "../services/metaConversoes.js";
 
 // Sem cookie: o visitante ainda não tem conta (landing, cadastro).
@@ -41,6 +42,13 @@ router.get("/admin/campanhas/leads", (req, res) => {
   if (req.user?.role !== "admin") return res.status(403).json({ error: "Acesso restrito ao administrador." });
   const dias = Number(req.query.dias) || 0;
   res.json({ leads: leadsRycs({ desde: dias > 0 ? Date.now() - dias * 24 * 60 * 60 * 1000 : 0 }) });
+});
+
+// Quem preencheu o pop-up de compra das landing pages (nome, telefone, e-mail, país).
+router.get("/admin/campanhas/checkouts", (req, res) => {
+  if (req.user?.role !== "admin") return res.status(403).json({ error: "Acesso restrito ao administrador." });
+  const dias = Number(req.query.dias) || 0;
+  res.json({ leads: leadsCheckoutLP({ desde: dias > 0 ? Date.now() - dias * 24 * 60 * 60 * 1000 : 0 }) });
 });
 
 // Busca agora na Meta, sem esperar a rodada de 10 minutos.
