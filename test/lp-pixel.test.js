@@ -24,10 +24,10 @@ async function abrir(consentimento = "", pagina = "/agency") {
   return { contexto, chamadas, scripts, aviso, eventos };
 }
 
-test("sem escolha: pixel e CAPI ligados ao abrir, com aviso informativo nas duas páginas", async () => {
+test("sem escolha: pixel e CAPI ligados ao abrir, sem aviso automático, nas duas páginas", async () => {
   for (const pagina of ["/agency", "/agencias"]) {
     const { contexto, chamadas, scripts, aviso } = await abrir("", pagina);
-    assert.equal(aviso.hidden, false);
+    assert.equal(aviso.hidden, true);
     assert.equal(scripts.length, 1);
     const pv = contexto.fbq.queue.find(args => args[1] === "PageView");
     assert.ok(pv);

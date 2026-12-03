@@ -107,9 +107,8 @@
     });
     var prefs = document.getElementById('cookie-prefs');
     if (prefs) prefs.addEventListener('click', function () { aviso.hidden = false; });
-    // Aviso informativo na primeira visita (o rastreamento já está ligado);
-    // depois da escolha, só pelo rodapé.
-    if (!escolha()) aviso.hidden = false;
+    // Sem aviso automático (decisão do dono, 2026-12-03): o rastreamento já
+    // está ligado e quem quiser recusar abre as preferências pelo rodapé.
   }
   carregarPixel();
 
