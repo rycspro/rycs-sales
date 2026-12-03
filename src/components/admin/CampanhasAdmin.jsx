@@ -380,6 +380,83 @@ function ListaLeads({ leads, titulo }) {
   );
 }
 
+function baixarCsvCheckouts(leads) {
+  const colunas = ["Data", "Nome", "Telefone", "E-mail", "País", "Página", "Valor", "Pagou", "Já tem conta"];
+  const linhas = leads.map((l) => [
+    new Date(l.em).toLocaleString("pt-BR"), l.nome, l.telefone, l.email, l.pais ? nomePais(l.pais) : "", l.pagina || l.oferta,
+    money(l.valor, l.moeda), l.pago ? "sim" : "não", l.conta ? "sim" : "não",
+  ].map(csv).join(";"));
+  const blob = new Blob(["\ufeff" + [colunas.map(csv).join(";"), ...linhas].join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `cadastros-popup-rycs-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Quem preencheu o pop-up de compra das landing pages (/agencias, /agency…).
+function ListaCheckouts({ leads }) {
+  const id = useId();
+  const [busca, setBusca] = useState("");
+  const [semPagar, setSemPagar] = useState(false);
+  const [limite, setLimite] = useState(50);
+  const lista = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return leads.filter((l) => (!semPagar || !l.pago) &&
+      (!termo || `${l.nome} ${l.email} ${l.telefone} ${nomePais(l.pais)}`.toLowerCase().includes(termo)));
+  }, [leads, busca, semPagar]);
+  if (!leads.length) return null;
+  return (
+    <div className="vx-card" style={{ padding: 0, overflow: "hidden", marginTop: 16 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderBottom: "1px solid var(--border)", flexWrap: "wrap" }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)" }}>Cadastros no pop-up da página <span className="vx-mut" style={{ fontWeight: 500 }}>({num(lista.length)})</span></div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, color: "var(--ink-2)", minHeight: 44 }}>
+            <input type="checkbox" checked={semPagar} onChange={(e) => setSemPagar(e.target.checked)} /> Só quem ainda não pagou
+          </label>
+          <label style={{ position: "relative", flex: "0 1 220px" }}>
+            <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }} id={`${id}-b`}>Buscar cadastro</span>
+            <Search size={14} color="var(--muted)" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }} aria-hidden="true" />
+            <input className="vx-input" aria-labelledby={`${id}-b`} style={{ paddingLeft: 30 }} placeholder="Nome, e-mail, telefone, país" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </label>
+          <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44, display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => baixarCsvCheckouts(lista)}>
+            <Download size={14} aria-hidden="true" /> Exportar CSV
+          </button>
+        </div>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <div style={{ minWidth: 860 }}>
+          <div className="vx-mut" style={{ display: "grid", gridTemplateColumns: COLUNAS_CHECKOUT, gap: 10, padding: "8px 14px", borderBottom: "1px solid var(--border)", fontSize: 11.5, fontWeight: 600 }}>
+            <span>Data</span><span>Nome</span><span>Telefone</span><span>E-mail</span><span>País</span><span>Pagamento</span>
+          </div>
+          {lista.slice(0, limite).map((l) => (
+            <div key={l.id} style={{ display: "grid", gridTemplateColumns: COLUNAS_CHECKOUT, gap: 10, alignItems: "center", padding: "10px 14px", borderBottom: "1px solid var(--border)", fontSize: 12.5 }}>
+              <span className="vx-mut" style={{ fontVariantNumeric: "tabular-nums" }}>{quando(l.em)}</span>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nome || "—"}</span>
+                <span className="vx-mut" style={{ display: "block", fontSize: 11.5 }}>{l.pagina || l.oferta}</span>
+              </span>
+              <span style={{ color: "var(--ink-2)", fontVariantNumeric: "tabular-nums" }}>{l.telefone || "—"}</span>
+              <span style={{ minWidth: 0, color: "var(--ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={l.email}>{l.email || "—"}</span>
+              <span style={{ color: "var(--ink-2)" }}>{l.pais ? nomePais(l.pais) : "—"}</span>
+              <span>{l.pago
+                ? <span className="vx-badge vx-badge-brand">Pagou {money(l.valor, l.moeda)}</span>
+                : <span className="vx-badge vx-badge-muted">Não pagou</span>}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {!lista.length && <div className="vx-mut" style={{ padding: 24, textAlign: "center", fontSize: 13 }}>Nenhum cadastro com esses filtros.</div>}
+      {lista.length > limite && (
+        <div style={{ padding: 12, textAlign: "center" }}>
+          <button type="button" className="vx-btn vx-btn-sm" onClick={() => setLimite((n) => n + 100)}>Mostrar mais ({num(lista.length - limite)})</button>
+        </div>
+      )}
+    </div>
+  );
+}
+const COLUNAS_CHECKOUT = "110px minmax(150px,1.2fr) 150px minmax(190px,1.5fr) 120px 140px";
+
 export default function CampanhasAdmin() {
   const id = useId();
   const [tipo, setTipo] = useState("vendedor");
@@ -390,6 +467,7 @@ export default function CampanhasAdmin() {
   const [abertos, setAbertos] = useState(() => new Set());
   const [selecionada, setSelecionada] = useState("");
   const [leads, setLeads] = useState([]);
+  const [checkouts, setCheckouts] = useState([]);
   const [recarga, setRecarga] = useState(0);
   const [sincronizando, setSincronizando] = useState(false);
   const [avisoSync, setAvisoSync] = useState("");
@@ -402,6 +480,7 @@ export default function CampanhasAdmin() {
       setDados(r);
     });
     api(`/admin/campanhas/leads?${new URLSearchParams({ dias })}`).then((r) => setLeads(r?.leads || []));
+    api(`/admin/campanhas/checkouts?${new URLSearchParams({ dias })}`).then((r) => setCheckouts(r?.leads || []));
   }, [tipo, dias, origem, recarga]);
 
   const sincronizar = async () => {
@@ -486,6 +565,7 @@ export default function CampanhasAdmin() {
 
         <Historico dias={serie} comGasto={!!t.temGasto} comLeads={t.leads > 0} titulo={selecionada || "todas as campanhas"} onLimpar={selecionada ? () => setSelecionada("") : null} />
         <TabelaCampanhas dados={dados} abertos={abertos} alternar={alternar} selecionada={selecionada} />
+        {tipo === "empresa" && <ListaCheckouts leads={checkouts} />}
         <ListaLeads leads={leadsVisiveis} titulo={selecionada || "todas as campanhas"} />
       </>}
     </div>
