@@ -3,7 +3,6 @@ import { Check, Keyboard, Mic, Pause, RotateCcw, Send, Volume2, VolumeX } from "
 import ThinkingOrb from "../ThinkingOrb.jsx";
 import { API_URL } from "../../lib/api.js";
 import { useI18n } from "../../lib/i18n.jsx";
-import { montarCampanha } from "../../../shared/objetivosCampanha.js";
 import {
   confirmaMontagem, paraFala, pareceEco, segmentosDeFala, fraseIncompleta,
   semEco, nomeAssistente, saudacao,
@@ -498,21 +497,10 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     pararEscuta();
     const acc = campanhaAcumulada.current;
     const objetivoChave = acc.objetivoChave || "reunioes";
-    const campanha = montarCampanha(objetivoChave, emp);
-    if (campanha) {
-      Object.assign(campanha, {
-        objetivoChave,
-        regiao: acc.regiao || emp?.regiao || campanha.regiao || "",
-        publico: acc.publico || emp?.icp || campanha.publico || "",
-        orcamento: acc.orcamento > 0 ? acc.orcamento : campanha.orcamento,
-      });
-      if (acc.objetivo) campanha.objetivo = acc.objetivo;
-      if (acc.produto) campanha.produto = acc.produto;
-    }
     await falar("Montando sua campanha.");
     if (g !== geracao.current) return;
     mudarFase("montando");
-    onCampanha(objetivoChave, campanha);
+    onCampanha(objetivoChave, acc);
   };
 
   const recomecar = () => {

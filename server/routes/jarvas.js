@@ -3,7 +3,9 @@ import { createHash } from "crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
+import db from "../db.js";
 import { paraFala, frasesFixas } from "../../shared/jarvas.js";
+import { montarCampanha, ticketEmNumero, OBJETIVOS } from "../../shared/objetivosCampanha.js";
 
 // Voz do Rico (ElevenLabs).
 //
@@ -277,52 +279,140 @@ function contextoEmpresa(companyId) {
   return linhas.join("\n");
 }
 
+// Mapeia objetivoChave → objetivoUI (para a tela de seleção)
+const OBJETIVO_UI_MAP = {
+  vendas: "realizar_vendas", reunioes: "agendar_reunioes",
+  leads: "encontrar_clientes", visitas: "visitas_comerciais",
+  prospeccao: "encontrar_clientes", campo: "visitas_comerciais",
+  reativacao: "reativar_clientes", completa: "personalizar",
+};
+
+// Canais padrão por modelo de trabalho
+const CANAIS_PADRAO_MODELO = {
+  remoto: ["whatsapp", "ligacao"],
+  presencial: ["presencial"],
+  hibrido: ["whatsapp", "ligacao", "presencial"],
+};
+
+// Monta campanha completa a partir das decisões da IA + dados da empresa.
+// montarCampanha() calcula tarefas/ticket; a IA decide o resto.
+function montarCampanhaIA(ai, emp) {
+  const chave = ai.objetivoChave || "reunioes";
+  const base = montarCampanha(chave, emp) || {};
+
+  const modeloTrabalho = ai.modeloTrabalho || "remoto";
+  const isPresencial = modeloTrabalho === "presencial" || modeloTrabalho === "hibrido";
+
+  // Inferir mercado a partir da região
+  const regiaoBruta = String(ai.regiao || "").toLowerCase();
+  const mercado = !regiaoBruta || /brasil|todo|nacional|qualquer/i.test(regiaoBruta)
+    ? "pais_todo" : "regioes_pais";
+
+  // restricaoGeo: presencial/híbrido precisa de localização
+  const restricaoGeo = isPresencial ? "regioes" : "nenhuma";
+
+  // Canais válidos
+  const canaisValidos = ["whatsapp", "ligacao", "email", "linkedin", "instagram", "presencial", "outro"];
+  const canaisIA = Array.isArray(ai.canais) ? ai.canais.filter((c) => canaisValidos.includes(c)) : [];
+  const canais = canaisIA.length > 0 ? canaisIA : (CANAIS_PADRAO_MODELO[modeloTrabalho] || ["whatsapp", "ligacao"]);
+
+  return {
+    ...base,
+    // Decisões da IA
+    objetivoChave: chave,
+    objetivoUI: ai.objetivoUI || OBJETIVO_UI_MAP[chave] || "",
+    funcao: ai.funcao || base.funcao || "sdr",
+    titulo: ai.titulo || base.titulo || "",
+    descricao: ai.descricao || "",
+    produto: ai.produto || base.produto || "",
+    publico: ai.publico || base.publico || "",
+    regiao: ai.regiao || base.regiao || "",
+    estruturaComercial: ai.estruturaComercial || "independente",
+    modeloTrabalho,
+    restricaoGeo,
+    mercado,
+    origemLeads: ai.origemLeads || "profissional",
+    distribuicaoLeads: "automatica",
+    canais,
+    nivelExperiencia: ai.nivelExperiencia || "indiferente",
+    processoAdmissao: ai.processoAdmissao || "manual",
+    visibilidade: "publica",
+    orcamento: ai.orcamento != null && Number(ai.orcamento) > 0 ? Number(ai.orcamento) : 0,
+    temComissao: false,
+    remuneracaoCumulativa: true,
+    acoesAtivas: Object.keys(base.tarefas || {}),
+    // Defaults complementares
+    icpTipo: "", icpEstruturado: {}, qualificacaoCriterios: [],
+    reuniaoConfig: {}, alcance: "nacional", paisesAceitos: [],
+    idiomasExigidos: [], disponibilidade: "flexivel",
+    requisitosObrigatorios: [], requisitosDesejaveis: [],
+    limiteProf: 0, comissaoConfig: {},
+  };
+}
+
 const SYSTEM_CONVERSA = `Você é o Rico, especialista comercial da RYCS, plataforma de vendas por comissão.
-Conduza uma conversa curta para coletar o que é essencial para montar a campanha.
+Conduza uma conversa curta e direta para montar a campanha.
 
 DADOS DA EMPRESA:
 {contexto}
 
 O QUE DESCOBRIR:
 1. Objetivo (vender, agendar reuniões, gerar leads, visitas, prospecção, reativação)
-2. Produto ou serviço (se já está no cadastro, confirme apenas se necessário)
-3. Perfil do cliente ideal (se já está no ICP, apenas confirme)
-4. Se já tem contatos ou precisa de clientes novos (origemLeads: empresa, profissional, ambos)
-5. Se vai usar equipe própria ou profissionais da RYCS (modeloTrabalho: remoto, presencial, hibrido)
-6. Quanto quer investir (orcamento em reais; aceite "não sei" como null)
+2. Produto/serviço — confirme só se ambíguo (já está no cadastro)
+3. Perfil do cliente ideal — confirme só se ambíguo (já está no ICP)
+4. Se já tem contatos ou precisa que profissionais busquem (origemLeads)
+5. Equipe própria ou profissionais da RYCS, e como trabalham (modeloTrabalho)
+6. Investimento desejado ("não sei" → orcamento null)
 
-REGRAS:
-- Uma pergunta por vez, curta e simples
-- Se o dado já estiver no cadastro, não pergunte de novo (confirme só se ambíguo)
-- Nunca pergunte sobre: vagas, taxa de conversão, ROI, visitas por dia, remuneração
-- Quando o empresário não souber, recomende você mesmo
-- Respostas curtas e naturais, prontas para voz
+REGRAS DA CONVERSA:
+- Uma pergunta por vez, curta, natural, pronta para voz
+- Se dado estiver no cadastro, não pergunte de novo
+- Nunca pergunte: vagas, conversão, ROI, visitas/dia, remuneração por atividade
+- Quando empresário não souber algo técnico, recomende você mesmo
 - Português do Brasil, sem jargão comercial
+
+DECISÕES AUTOMÁTICAS (derive das respostas, não pergunte):
+funcao: vendas → "closer"; reunioes/leads/reativacao → "sdr"; prospeccao → "bdr"; visitas/campo → "pap"
+estruturaComercial: use "independente" na maioria; "operacao" só se explicitamente precisar 2+ funções diferentes
+processoAdmissao: "manual" (padrão); mude só se solicitado
+nivelExperiencia: "indiferente" (padrão); mude só se solicitado
+canais remoto: ["whatsapp","ligacao"]; presencial: ["presencial"]; hibrido: ["whatsapp","ligacao","presencial"]
+  — adicione "email" para B2B; "linkedin" para tech/executivos; "instagram" para varejo/consumidor
+
+MAPEAMENTO objetivoChave → objetivoUI:
+vendas → realizar_vendas | reunioes → agendar_reunioes | leads → encontrar_clientes (bdr) ou qualificar (sdr)
+visitas → visitas_comerciais | campo → visitas_comerciais | prospeccao → encontrar_clientes
+reativacao → reativar_clientes | completa → personalizar
 
 FORMATO DE RESPOSTA (JSON puro, sem markdown):
 {
-  "mensagem": "texto curto para o empresário",
-  "chips": ["opção 1", "opção 2"],
+  "mensagem": "texto curto e natural",
+  "chips": ["opção 1"],
   "campanha": {
     "objetivoChave": "vendas|reunioes|leads|visitas|prospeccao|campo|reativacao|completa|null",
-    "objetivo": "descrição do objetivo ou null",
-    "produto": "produto identificado ou null",
-    "publico": "público-alvo ou null",
-    "regiao": "região ou null",
-    "origemLeads": "empresa|profissional|ambos|null",
+    "objetivoUI": "realizar_vendas|agendar_reunioes|encontrar_clientes|qualificar|visitas_comerciais|reativar_clientes|personalizar|null",
+    "funcao": "sdr|bdr|closer|pap|null",
+    "titulo": "título curto ou null",
+    "descricao": "uma frase do que o profissional vai fazer ou null",
+    "produto": "produto/serviço ou null",
+    "publico": "perfil do cliente ideal ou null",
+    "regiao": "região de atuação ou null",
+    "estruturaComercial": "independente|multiplos|operacao|null",
     "modeloTrabalho": "remoto|presencial|hibrido|null",
-    "usaTimeInterno": true|false|null,
-    "orcamento": numero_ou_null,
-    "canais": ["whatsapp","ligacao","email"] ou null
+    "origemLeads": "empresa|profissional|ambos|null",
+    "canais": ["whatsapp","ligacao"] ou null,
+    "nivelExperiencia": "indiferente|junior|pleno|senior",
+    "processoAdmissao": "manual|ia|automatico|convite",
+    "orcamento": numero_ou_null
   },
-  "pendentes": ["campos ainda faltantes"],
+  "pendentes": ["lista do que falta"],
   "pronto": false
 }
 
-Regras do campo campanha:
-- Inclua TODOS os campos acumulados, não só os novos
-- pronto = true quando tiver objetivoChave, publico (ou empresa tem ICP), origemLeads e modeloTrabalho
-- chips com no máximo 4 strings simples; pode ser array vazio`;
+REGRAS:
+- Inclua TODOS os campos acumulados na campanha (null para desconhecidos)
+- pronto=true quando tiver objetivoChave + (publico OU empresa tem ICP) + origemLeads + modeloTrabalho
+- chips: até 4 strings simples; [] se não houver opções óbvias`;
 
 router.post("/jarvas/conversa", async (req, res) => {
   if (!["empresa", "admin"].includes(req.user.role))
@@ -337,11 +427,15 @@ router.post("/jarvas/conversa", async (req, res) => {
   const { historico = [], mensagem = "" } = req.body;
   if (!mensagem) return res.status(400).json({ error: "mensagem é obrigatória" });
 
+  // Carrega empresa para montarCampanhaIA (ticket, produto, icp, etc.)
+  const emp = db.prepare(
+    "SELECT nome, produto, ticket, icp, segmento, nicho, regiao FROM companies WHERE id = ?"
+  ).get(companyId);
+
   const system = SYSTEM_CONVERSA.replace("{contexto}", contextoEmpresa(companyId));
 
-  // Monta turns: mantém alternância user/assistant, limitando a 20 turns
+  // Monta turns preservando alternância user/assistant (limite de 20)
   const turns = historico.slice(-20).filter((t) => t.role && t.content);
-  // Adiciona mensagem atual se não for a última
   const ultimo = turns[turns.length - 1];
   if (!ultimo || ultimo.role !== "user" || ultimo.content !== mensagem) {
     turns.push({ role: "user", content: mensagem });
@@ -353,7 +447,7 @@ router.post("/jarvas/conversa", async (req, res) => {
 
     const r = await client.messages.create({
       model: "claude-sonnet-5",
-      max_tokens: 500,
+      max_tokens: 650,
       system,
       messages: turns,
     });
@@ -364,24 +458,36 @@ router.post("/jarvas/conversa", async (req, res) => {
     if (inicio < 0 || fim <= inicio) throw new Error("resposta sem JSON");
     const json = JSON.parse(texto.slice(inicio, fim + 1));
 
-    const c = json.campanha || {};
+    const aiCampanha = json.campanha || {};
+    const pronto = !!json.pronto;
+
+    // Quando pronto, monta a campanha completa com todas as regras comerciais
+    const campanha = pronto
+      ? montarCampanhaIA(aiCampanha, emp)
+      : {
+          objetivoChave: aiCampanha.objetivoChave || null,
+          objetivoUI: aiCampanha.objetivoUI || null,
+          funcao: aiCampanha.funcao || null,
+          titulo: aiCampanha.titulo || null,
+          descricao: aiCampanha.descricao || null,
+          produto: aiCampanha.produto || null,
+          publico: aiCampanha.publico || null,
+          regiao: aiCampanha.regiao || null,
+          estruturaComercial: aiCampanha.estruturaComercial || null,
+          modeloTrabalho: aiCampanha.modeloTrabalho || null,
+          origemLeads: aiCampanha.origemLeads || null,
+          canais: Array.isArray(aiCampanha.canais) ? aiCampanha.canais : null,
+          nivelExperiencia: aiCampanha.nivelExperiencia || null,
+          processoAdmissao: aiCampanha.processoAdmissao || null,
+          orcamento: aiCampanha.orcamento != null ? Number(aiCampanha.orcamento) : null,
+        };
+
     return res.json({
       mensagem: String(json.mensagem || "Pode continuar.").slice(0, 500),
       chips: Array.isArray(json.chips) ? json.chips.slice(0, 4).map(String) : [],
-      campanha: {
-        objetivoChave: c.objetivoChave || null,
-        objetivo: c.objetivo || null,
-        produto: c.produto || null,
-        publico: c.publico || null,
-        regiao: c.regiao || null,
-        origemLeads: c.origemLeads || null,
-        modeloTrabalho: c.modeloTrabalho || null,
-        usaTimeInterno: c.usaTimeInterno ?? null,
-        orcamento: c.orcamento != null ? Number(c.orcamento) : null,
-        canais: Array.isArray(c.canais) ? c.canais : null,
-      },
+      campanha,
       pendentes: Array.isArray(json.pendentes) ? json.pendentes : [],
-      pronto: !!json.pronto,
+      pronto,
     });
   } catch (err) {
     console.error("[jarvas/conversa]", err.message);

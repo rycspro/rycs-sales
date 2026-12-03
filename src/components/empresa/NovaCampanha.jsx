@@ -1214,7 +1214,12 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   };
 
   const receberCampanhaDoJarvas = (chaveObjetivo, campanhaMontada) => {
-    setCampanha({ ...campanhaMontada, objetivoUI: "", estruturaComercial: tipoCampanha || campanhaMontada.estruturaComercial || "independente", modeloTrabalho: "", restricaoGeo: "nenhuma", origemLeads: "", mercado: "", distribuicaoLeads: "automatica", canais: [], nivelExperiencia: "indiferente", processoAdmissao: "manual", visibilidade: "", temComissao: false, remuneracaoCumulativa: true, acoesAtivas: Object.keys(campanhaMontada.tarefas || {}) });
+    setCampanha({
+      ...campanhaMontada,
+      // Preserva a escolha manual de tipo feita antes da conversa, se houver
+      estruturaComercial: tipoCampanha || campanhaMontada.estruturaComercial || "independente",
+      acoesAtivas: campanhaMontada.acoesAtivas || Object.keys(campanhaMontada.tarefas || {}),
+    });
     setExplicacao("");
     setPasso(2);
   };
