@@ -9,6 +9,7 @@ import { api, apiDelete } from "../../lib/api.js";
 import { money } from "../../lib/utils.js";
 import { ACOES, ORDEM_ACOES } from "../../lib/constants.js";
 import { PAISES, bandeiraPais } from "../../../shared/paises.js";
+import RotaPaises from "../ui/RotaPaises.jsx";
 import { FUNCOES } from "../../../shared/funcoes.js";
 import { classificarCampanha, codigoPais, parsePaisesAceitos } from "../../../shared/oportunidades.js";
 import { SEGMENTOS, rotuloSegmentoEmpresa } from "../../../shared/segmentos.js";
@@ -461,6 +462,7 @@ function CampanhaCard({ item, internacional, onAbrir, salva, onSalvar, mostrarSt
             <span aria-hidden="true" style={{ marginRight: 4 }}>{bandeiraPais(cls.paisEmpresa)}</span>{nomePais(cls.paisEmpresa)}
           </span>
         )}
+        <RotaPaises campanha={c} paisEmpresa={cls.paisEmpresa} />
         {(c.modeloTrabalho || c.modeloOperacao) && (
           <span className="vx-chip" style={{ fontSize: 11 }}>
             {c.modeloTrabalho === "presencial" ? <MapPin size={10} style={{ marginRight: 3, verticalAlign: -1 }} /> : c.modeloTrabalho === "hibrido" ? <Building2 size={10} style={{ marginRight: 3, verticalAlign: -1 }} /> : null}

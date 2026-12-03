@@ -88,3 +88,17 @@ export function classificarCampanha({ alcance, paisesAceitos, paisEmpresa, paisP
     aceitos: [...aceitos],
   };
 }
+
+// Rota da campanha: de que país vêm os profissionais (`de`) e para que país
+// eles vendem (`para`). "MUNDO" = clientes em qualquer país.
+//   de   → países aceitos (alcance + paisesAceitos), relativos ao país da empresa
+//   para → mercado dos clientes: país da empresa, os países escolhidos ou o mundo
+export function rotaPaises(campanha = {}, paisEmpresa) {
+  const home = codigoPais(paisEmpresa);
+  const de = sanearPaisesAceitos(parsePaisesAceitos(campanha.paisesAceitos), home, campanha.alcance);
+  const escolhidos = parsePaisesAceitos(campanha.mercadoPaises).map((c) => String(c || "").toUpperCase()).filter((c) => CODES.has(c));
+  let para = [home];
+  if (campanha.mercado === "outros_paises") para = escolhidos.length ? escolhidos : [home];
+  else if (campanha.mercado === "global") para = escolhidos.length ? escolhidos : ["MUNDO"];
+  return { de, para: [...new Set(para)] };
+}
