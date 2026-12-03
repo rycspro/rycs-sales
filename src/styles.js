@@ -445,6 +445,10 @@ html.dark .vx-stat:hover{box-shadow:0 4px 20px rgba(0,0,0,.24);border-color:var(
 /* Criação de campanha em três etapas */
 .vx-campaign-wizard{max-width:900px;margin:0 auto}
 .vx-wizard-stepper{margin-bottom:28px}
+.vx-pendencia-btn{display:flex;width:100%;gap:8px;align-items:center;min-height:44px;padding:6px 10px;margin:2px 0;border:1px solid transparent;border-radius:10px;background:transparent;font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.vx-pendencia-btn:hover{background:var(--surface-2,var(--brand-50));border-color:var(--border)}
+.vx-pendencia-btn:focus-visible{outline:3px solid var(--ring,var(--brand));outline-offset:2px}
+.vx-pendencia-alvo{outline:3px solid var(--brand);outline-offset:6px;border-radius:10px;transition:outline-color .4s}
 .vx-ws-label{font-size:11px;font-weight:600;color:var(--muted);margin-bottom:6px;letter-spacing:.03em}
 .vx-ws-bar{height:6px;background:var(--border);border-radius:999px;overflow:hidden;margin-bottom:10px}
 .vx-ws-bar-fill{height:100%;background:var(--brand);border-radius:999px;transition:width .45s cubic-bezier(.4,0,.2,1)}

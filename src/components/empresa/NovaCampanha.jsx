@@ -35,6 +35,36 @@ const NOME_PAIS = Object.fromEntries(PAISES.map((p) => [p.code, p.nome]));
 const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code || "seu país";
 
 const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Como comprovar o trabalho realizado", "Quem vai trabalhar?", "Gestão e validação", "Pagamentos", "Tudo certo?"];
+// Onde cada pendência da revisão é resolvida: etapa e âncora (data-pendencia).
+const DESTINO_PENDENCIA = {
+  objetivo: { passo: 1 },
+  titulo: { passo: 2 }, descricao: { passo: 2 }, publico: { passo: 2 }, treinamento: { passo: 2 },
+  funcao: { passo: 6 },
+  regiao: { passo: 6, alt: "modeloTrabalho" }, cidade: { passo: 6, alt: "modeloTrabalho" }, estado: { passo: 6, alt: "modeloTrabalho" },
+  tarefas: { passo: 8 }, orcamento: { passo: 8 },
+};
+const destinoPendencia = (campo = "") => {
+  const fn = campo.match(/^config_(\w+)\.tarefas$/);
+  if (fn) return { passo: 8, ancora: "tarefas", aba: fn[1] };
+  return DESTINO_PENDENCIA[campo] ? { ancora: campo, ...DESTINO_PENDENCIA[campo] } : null;
+};
+const CAMPO_FOCAVEL = "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])";
+const FOCAVEL = `${CAMPO_FOCAVEL}, button:not([disabled])`;
+
+function focarPendencia(d) {
+  const el = document.querySelector(`[data-pendencia~="${d.ancora}"]`) || (d.alt && document.querySelector(`[data-pendencia~="${d.alt}"]`));
+  if (!el) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  // Campo de preencher primeiro (não o botão "Gerar com IA" ao lado); botão só se não houver campo.
+  const blocos = [el];
+  for (let irmao = el.nextElementSibling, i = 0; irmao && i < 4; irmao = irmao.nextElementSibling, i++) blocos.push(irmao);
+  const achar = (sel) => { for (const b of blocos) { const a = b.matches(sel) ? b : b.querySelector(sel); if (a) return a; } return null; };
+  const alvo = achar(CAMPO_FOCAVEL) || achar(FOCAVEL);
+  alvo?.focus({ preventScroll: true });
+  el.classList.add("vx-pendencia-alvo");
+  setTimeout(() => el.classList.remove("vx-pendencia-alvo"), 2200);
+}
+
 const PASSOS_CURTOS = ["Tipo", "Objetivo", "Campanha", "Operação", "Qualificação", "Comprovação", "Profissionais", "Gestão", "Pagamentos", "Revisão"];
 
 const ICONES_OBJETIVO_UI = {
@@ -219,11 +249,34 @@ function ChipToggle({ items, value, onChange, multi = false }) {
   );
 }
 
+function PopoverVerificacao({ texto }) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setAberto(false); };
+    document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
+  }, []);
+  return (
+    <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
+      <button type="button" onClick={() => setAberto((v) => !v)} style={{ background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, padding: 0, marginTop: 2 }}>
+        <ShieldCheck size={11} color="var(--brand)" />
+        <span style={{ fontSize: 11.5, color: "var(--brand)", fontWeight: 500 }}>Como será verificada?</span>
+      </button>
+      {aberto && (
+        <div style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 100, width: 240, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", boxShadow: "0 4px 16px rgba(0,0,0,.12)", fontSize: 12, lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 6, color: "var(--ink)" }}>Critérios de verificação</div>
+          <div className="vx-mut">{texto}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SelectDropdown({ value, onChange, options }) {
-  const [open, setOpen] = React.useState(false);
-  const ref = React.useRef(null);
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
   const selected = options.find((o) => o.value === value) || options[0];
-  React.useEffect(() => {
+  useEffect(() => {
     const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -1162,6 +1215,32 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   const vis = useMemo(() => campanha ? camposVisiveis(campanha) : {}, [campanha]);
   const diag = useMemo(() => campanha ? diagnosticoCampanha(campanha, emp) : { pronta: false, bloqueios: [], recomendacoes: [] }, [campanha, emp]);
 
+  // Guia de pendências: da revisão, leva campo a campo até não sobrar nenhuma.
+  const pendencias = useMemo(() => [...diag.bloqueios, ...diag.recomendacoes].filter((p) => destinoPendencia(p.campo)), [diag]);
+  const [guiaPendencia, setGuiaPendencia] = useState(null);
+  const ordemGuia = useRef([]);
+  const irParaPendencia = (campo) => {
+    const d = destinoPendencia(campo);
+    if (!d) return;
+    if (!guiaPendencia) ordemGuia.current = pendencias.map((p) => p.campo);
+    if (d.aba) set("abaRemuneracaoAtiva", d.aba);
+    setGuiaPendencia(campo);
+    setPasso(d.passo);
+    setTimeout(() => focarPendencia(d), 150);
+  };
+  // Segue a ordem da revisão, só para frente; acabou, volta à revisão.
+  const seguinteNoGuia = () => {
+    const abertas = new Set(pendencias.map((p) => p.campo));
+    const ordem = ordemGuia.current;
+    return ordem.slice(ordem.indexOf(guiaPendencia) + 1).find((c) => abertas.has(c)) || null;
+  };
+  const proximaPendencia = () => {
+    const prox = seguinteNoGuia();
+    if (prox) irParaPendencia(prox);
+    else { setGuiaPendencia(null); setPasso(9); }
+  };
+  const voltarARevisao = () => { setGuiaPendencia(null); setPasso(9); };
+
   const secaoVisivel = useMemo(() => {
     if (!campanha) return {};
     return {
@@ -1542,6 +1621,26 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
         </div>
       )}
 
+      {guiaPendencia && passo !== 9 && (() => {
+        const atual = pendencias.find((p) => p.campo === guiaPendencia);
+        const ordem = ordemGuia.current;
+        const temProxima = !!seguinteNoGuia();
+        return (
+          <div role="region" aria-label="Pendências da campanha" className="vx-card"
+            style={{ position: "sticky", top: 8, zIndex: 30, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", marginBottom: 16, borderColor: "var(--brand-100)", background: "var(--brand-50)" }}>
+            {atual ? <AlertCircle size={16} color="var(--brand)" /> : <CheckCircle2 size={16} color="var(--brand)" />}
+            <div style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
+              <b>{atual ? atual.msg : "Pendência resolvida"}</b>
+              <div className="vx-mut" style={{ fontSize: 12 }}>Pendência {ordem.indexOf(guiaPendencia) + 1} de {ordem.length}{temProxima ? "" : " · última"}</div>
+            </div>
+            {temProxima && <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" style={{ minHeight: 44 }} onClick={voltarARevisao}>Voltar à revisão</button>}
+            <button type="button" className="vx-btn vx-btn-primary vx-btn-sm" style={{ minHeight: 44 }} onClick={proximaPendencia}>
+              {temProxima ? "Próxima pendência" : "Voltar à revisão"} <ArrowRight size={14} />
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Modal Biblioteca — fora dos blocos de passo para funcionar em qualquer etapa */}
       {modalBiblioteca && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
@@ -1717,9 +1816,9 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Sobre a campanha</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina as informações gerais da sua campanha.</p>
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
-            <label><div className="vx-label">Como você quer chamar esta campanha? <Tag obrigatorio={true} /></div>
+            <label data-pendencia="titulo"><div className="vx-label">Como você quer chamar esta campanha? <Tag obrigatorio={true} /></div>
               <input className="vx-input" value={campanha.titulo} onChange={(e) => set("titulo", e.target.value)} /></label>
-            <div style={{ marginTop: 12 }}>
+            <div style={{ marginTop: 12 }} data-pendencia="descricao">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
                 <div className="vx-label" style={{ margin: 0 }}>Descreva o que o profissional vai fazer <Tag obrigatorio={false} /></div>
                 <button className="vx-btn vx-btn-sm" style={{ gap: 5, fontSize: 11.5 }} disabled={gerandoDescricao} onClick={gerarDescricaoIA}>
@@ -1730,7 +1829,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                 onChange={(e) => set("descricao", e.target.value)}
                 placeholder="Ex.: Ligar para donos de restaurante e agendar uma demonstração do sistema." />
             </div>
-            <div style={{ marginTop: 12 }}>
+            <div style={{ marginTop: 12 }} data-pendencia="publico">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
                 <div className="vx-label" style={{ margin: 0 }}>Descreva o público que o profissional precisa abordar <Tag obrigatorio={false} /></div>
                 <button className="vx-btn vx-btn-sm" style={{ gap: 5, fontSize: 11.5 }} disabled={gerandoICP} onClick={gerarICP}>
@@ -1891,7 +1990,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             ];
             return (
               <>
-                <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Treinamento e capacitação</h2>
+                <h2 data-pendencia="treinamento" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Treinamento e capacitação</h2>
                 <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Defina como os profissionais serão preparados para atuar na sua campanha.</p>
                 <div className="vx-card" style={{ padding: 18 }}>
                   {/* Modalidade */}
@@ -2823,7 +2922,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             </div>
             </>) : (<>
           {/* Função comercial */}
-          <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Função comercial <Tag obrigatorio={true} /></h2>
+          <h2 data-pendencia="funcao" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Função comercial <Tag obrigatorio={true} /></h2>
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
             <div style={{ display: "grid", gap: 8 }}>
               {ORDEM_FUNCOES.filter((f) => f !== "sem-exp").map((k) => {
@@ -2858,7 +2957,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </>)}
 
           {/* Modelo de trabalho + localização do profissional (unificado) */}
-          <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Modelo de trabalho <Tag obrigatorio={true} /></h2>
+          <h2 data-pendencia="modeloTrabalho" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Modelo de trabalho <Tag obrigatorio={true} /></h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Ele trabalha de casa, na rua ou mistura os dois?</p>
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
             <div style={{ display: "grid", gap: 8 }}>
@@ -2914,7 +3013,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
             {/* Presencial/Híbrido: território obrigatório */}
             {(campanha.modeloTrabalho === "presencial" || campanha.modeloTrabalho === "hibrido") && (
-              <div style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+              <div data-pendencia="regiao cidade estado" style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
                 <div style={{ marginBottom: 10 }}>
                   <b style={{ color: "var(--brand)", fontSize: 13 }}>Território de atuação</b><Tag obrigatorio={true} />
                   <div className="vx-mut" style={{ fontSize: 11.5 }}>Em qual cidade ou região o profissional vai trabalhar presencialmente?</div>
@@ -3571,7 +3670,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             const regraAcao = (id) => ACOES[id]?.regra || "Critérios definidos pela RYCS de acordo com as evidências exigidas.";
             return (
               <>
-                <h2 className="vx-disp" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 6px" }}>Remuneração da jornada</h2>
+                <h2 data-pendencia="tarefas" className="vx-disp" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 6px" }}>Remuneração da jornada</h2>
                 <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>Defina quanto cada profissional receberá pelas atividades da campanha.</p>
 
                 {/* Banner IA */}
@@ -3625,12 +3724,6 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                       const isVenda = id === "venda";
                       const tipoRem = isOp ? (campanha[`config_${funcaoRemAtiva}`]?.vendaTipoRemuneracao || "fixo") : (campanha.vendaTipoRemuneracao || "fixo");
                       const isComissao = isVenda && tipoRem === "percentual";
-                      const [popover, setPopover] = React.useState(false);
-                      const popRef = React.useRef(null);
-                      React.useEffect(() => {
-                        const h = (e) => { if (popRef.current && !popRef.current.contains(e.target)) setPopover(false); };
-                        document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
-                      }, []);
                       return (
                         <div key={id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderTop: idx > 0 ? "1px solid var(--border)" : "none" }}>
                           <div style={{ width: 32, height: 32, borderRadius: 8, background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -3638,18 +3731,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)" }}>{nomeAcao(id)}</div>
-                            <div ref={popRef} style={{ position: "relative", display: "inline-block" }}>
-                              <button type="button" onClick={() => setPopover((v) => !v)} style={{ background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, padding: 0, marginTop: 2 }}>
-                                <ShieldCheck size={11} color="var(--brand)" />
-                                <span style={{ fontSize: 11.5, color: "var(--brand)", fontWeight: 500 }}>Como será verificada?</span>
-                              </button>
-                              {popover && (
-                                <div style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 100, width: 240, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", boxShadow: "0 4px 16px rgba(0,0,0,.12)", fontSize: 12, lineHeight: 1.5 }}>
-                                  <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 6, color: "var(--ink)" }}>Critérios de verificação</div>
-                                  <div className="vx-mut">{regraAcao(id)}</div>
-                                </div>
-                              )}
-                            </div>
+                            <PopoverVerificacao texto={regraAcao(id)} />
                           </div>
                           <div style={{ textAlign: "right", flexShrink: 0 }}>
                             <div style={{ width: 110 }}>
@@ -3713,7 +3795,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </div>
 
           {/* 2. Quanto investir */}
-          <div className="vx-card" style={{ padding: 22, marginTop: 14 }}>
+          <div className="vx-card" style={{ padding: 22, marginTop: 14 }} data-pendencia="orcamento">
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Quanto você deseja investir? <Tag obrigatorio={true} /></div>
               <div className="vx-mut" style={{ fontSize: 12.5 }}>Esse é o limite total que a empresa autoriza para esta campanha.</div>
@@ -4041,9 +4123,19 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
             <hr className="vx-sep" />
             <div className="vx-eyebrow" style={{ marginBottom: 8 }}>Verificação</div>
+            {pendencias.length > 0 && (
+              <button type="button" className="vx-btn vx-btn-primary vx-btn-sm" style={{ minHeight: 44, marginBottom: 8 }} onClick={() => irParaPendencia(pendencias[0].campo)}>
+                Resolver pendências uma a uma <ArrowRight size={14} />
+              </button>
+            )}
             {diag.bloqueios.length > 0 ? (
               <div>
-                {diag.bloqueios.map((b) => (
+                {diag.bloqueios.map((b) => destinoPendencia(b.campo) ? (
+                  <button key={b.campo} type="button" className="vx-pendencia-btn" onClick={() => irParaPendencia(b.campo)}
+                    style={{ fontSize: 13, color: "var(--danger, #dc2626)" }}>
+                    <AlertCircle size={14} /> <span style={{ flex: 1 }}>{b.msg}</span> <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                ) : (
                   <div key={b.campo} style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 0", fontSize: 13, color: "var(--danger, #dc2626)" }}>
                     <AlertCircle size={14} /> {b.msg}
                   </div>
@@ -4056,7 +4148,12 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             )}
             {diag.recomendacoes.length > 0 && (
               <div style={{ marginTop: 8 }}>
-                {diag.recomendacoes.map((r) => (
+                {diag.recomendacoes.map((r) => destinoPendencia(r.campo) ? (
+                  <button key={r.campo} type="button" className="vx-pendencia-btn" onClick={() => irParaPendencia(r.campo)}
+                    style={{ fontSize: 12.5, color: "var(--amber, #f59e0b)" }}>
+                    <AlertCircle size={12} /> <span style={{ flex: 1 }}>{r.msg}</span> <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                ) : (
                   <div key={r.campo} style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0", fontSize: 12, color: "var(--amber, #f59e0b)" }}>
                     <AlertCircle size={12} /> {r.msg}
                   </div>
