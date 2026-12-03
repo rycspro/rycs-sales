@@ -941,8 +941,16 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
 
   const metodosDaAtividade = (atividadeId) => {
     if (validacaoAtividades[atividadeId]) return validacaoAtividades[atividadeId];
-    return DEFINICAO_ATIVIDADES[atividadeId]?.recomendados || [];
+    // Padrão: todos os métodos da atividade marcados.
+    return (DEFINICAO_ATIVIDADES[atividadeId]?.metodos || []).map((m) => m.id);
   };
+
+  // Grava o padrão (todos marcados) nas atividades ainda sem escolha, para a
+  // campanha salva refletir o que a tela mostra.
+  useEffect(() => {
+    const faltando = atividadesDoObjetivo.filter((atId) => !validacaoAtividades[atId]);
+    if (faltando.length) set("validacaoAtividades", { ...validacaoAtividades, ...Object.fromEntries(faltando.map((atId) => [atId, metodosDaAtividade(atId)])) });
+  }, [objetivoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleMetodo = (atividadeId, metodoId) => {
     const atuais = metodosDaAtividade(atividadeId);
