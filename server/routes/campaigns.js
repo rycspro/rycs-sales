@@ -807,7 +807,9 @@ router.put("/campaigns/:id/materiais", (req, res) => {
     const ins = db.prepare("INSERT OR IGNORE INTO materiais_campanhas (materialId, campaignId, vinculadoEm, categoria, obrigatoriedade, acaoVinculada, ordem, regraAcesso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     for (let i = 0; i < materiais.length; i++) {
       const m = materiais[i];
-      ins.run(m.id, campaign.id, agora(), m.categoria || "outros", m.obrigatoriedade || "complementar", m.acaoVinculada || "", i, m.regraAcesso || "todos");
+      const materialId = m.id || m.materialId;
+      if (!materialId) continue;
+      ins.run(materialId, campaign.id, agora(), m.categoria || "outros", m.obrigatoriedade || "complementar", m.acaoVinculada || "", i, m.regraAcesso || "todos");
     }
   })();
   res.json({ ok: true, total: materiais.length });
