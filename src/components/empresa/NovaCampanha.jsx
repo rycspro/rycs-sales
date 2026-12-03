@@ -1028,6 +1028,34 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
   );
 }
 
+// Operação: a verba total da campanha (etapa Pagamentos) é dividida entre as
+// funções pelo peso do que cada uma paga por resultado; as vagas seguem a
+// mesma recomendação mostrada em "Equipe recomendada". Valor definido na
+// própria função tem prioridade.
+function distribuirOperacao(campanha = {}) {
+  const funcoes = campanha.funcoesOperacao || [];
+  const total = Number(campanha.orcamento) || 0;
+  const custo = (k) => {
+    const cfg = campanha[`config_${k}`] || {};
+    return (cfg.acoesAtivas || []).reduce((s, a) => s + (a === "venda" && cfg.vendaTipoRemuneracao === "percentual" ? 0 : Number(cfg.tarefas?.[a]) || 0), 0);
+  };
+  const pesos = funcoes.map(custo);
+  const somaPesos = pesos.reduce((s, v) => s + v, 0);
+  const out = {};
+  let restante = Math.round(total * 100);
+  funcoes.forEach((k, i) => {
+    const cfg = campanha[`config_${k}`] || {};
+    const fatia = i === funcoes.length - 1 ? restante
+      : Math.round(total * 100 * (somaPesos > 0 ? pesos[i] / somaPesos : 1 / funcoes.length));
+    restante -= fatia;
+    const orcamento = Number(cfg.orcamento) > 0 ? Number(cfg.orcamento) : fatia / 100;
+    const vagas = Number(cfg.vagas) > 0 ? Number(cfg.vagas)
+      : total > 0 && pesos[i] > 0 ? Math.max(1, Math.ceil(total / (pesos[i] * 50))) : 1;
+    out[k] = { orcamento, vagas };
+  });
+  return out;
+}
+
 export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCancelar, aviso, iniciarComIA = false, rascunho = null, aoSair }) {
   const { locale } = useI18n();
   const nome = nomeAssistente(locale);
@@ -1583,6 +1611,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
       }
       const idsCriados = [];
       const novos = new Set();
+      const divisao = distribuirOperacao(campanha);
       for (let i = 0; i < funcoes.length; i++) {
         const fk = funcoes[i];
         const cfg = campanha[`config_${fk}`] || {};
@@ -1592,7 +1621,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           titulo: `${campanha.titulo} — ${fInfo?.nome || fk}`,
           funcao: fk,
           operacaoId,
-          vagas: cfg.vagas || 0,
+          vagas: divisao[fk]?.vagas || 1,
           nivelExperiencia: cfg.nivelExperiencia || campanha.nivelExperiencia,
           processoAdmissao: cfg.processoAdmissao || campanha.processoAdmissao,
           acoesAtivas: cfg.acoesAtivas || [],
@@ -1600,7 +1629,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           remuneracaoCumulativa: cfg.remuneracaoCumulativa ?? true,
           prazoHoras: cfg.prazoHoras || 24,
           limitePorProfissional: cfg.limitePorProfissional || 10,
-          orcamento: cfg.orcamento || 0,
+          orcamento: divisao[fk]?.orcamento || 0,
           ordemOperacao: i,
         };
         delete payloadFunc.operacaoExistente;
@@ -4242,21 +4271,24 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                 {(campanha.funcoesOperacao || []).map((k) => {
                   const f = FUNCOES[k];
                   const cfg = campanha[`config_${k}`] || {};
+                  const div = distribuirOperacao(campanha)[k] || {};
                   return (
                     <div key={k} style={{ padding: "14px 16px", background: "var(--brand-50)", borderRadius: 10, border: "1px solid var(--brand-100)" }}>
                       <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{f?.nome || k}</div>
                       <div className="vx-grid vx-g2" style={{ fontSize: 12.5 }}>
-                        <div><span className="vx-mut">Vagas</span><div style={{ fontWeight: 600 }}>{cfg.vagas || 0}</div></div>
+                        <div><span className="vx-mut">Vagas</span><div style={{ fontWeight: 600 }}>{div.vagas || 0}</div></div>
                         <div><span className="vx-mut">Experiência</span><div style={{ fontWeight: 600 }}>{NIVEIS_EXPERIENCIA.find((n) => n.id === cfg.nivelExperiencia)?.label || "Qualquer"}</div></div>
                         <div><span className="vx-mut">Admissão</span><div style={{ fontWeight: 600 }}>{PROCESSOS_ADMISSAO.find((p) => p.id === cfg.processoAdmissao)?.label || "Manual"}</div></div>
-                        <div><span className="vx-mut">Orçamento</span><div style={{ fontWeight: 600 }} className="vx-mono">{money(cfg.orcamento || 0)}</div></div>
+                        <div><span className="vx-mut">Orçamento</span><div style={{ fontWeight: 600 }} className="vx-mono">{money(div.orcamento || 0)}</div></div>
                       </div>
                       {(cfg.acoesAtivas || []).length > 0 && (
                         <div style={{ marginTop: 8, display: "grid", gap: 4, fontSize: 12.5 }}>
                           {(cfg.acoesAtivas || []).map((a) => (
                             <div key={a} className="vx-row">
                               <span style={{ color: "var(--text-2)" }}>{ACOES_DISPONIVEIS.find((x) => x.id === a)?.nome || ACOES[a]?.nome || a}</span>
-                              <b className="vx-mono">{money(Number(cfg[`valor_${a}`] || 0))}</b>
+                              <b className="vx-mono">{a === "venda" && cfg.vendaTipoRemuneracao === "percentual"
+                                ? `${Number(cfg.tarefas?.[a] || 0)}%`
+                                : money(Number(cfg.tarefas?.[a] ?? cfg[`valor_${a}`] ?? 0))}</b>
                             </div>
                           ))}
                         </div>
