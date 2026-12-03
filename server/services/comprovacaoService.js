@@ -10,6 +10,7 @@ import { envioConfigurado, enviarTexto, enviarTemplate, numeroWhatsapp } from ".
 import { urlApp } from "./email.js";
 import { DEFINICAO_ATIVIDADES, STATUS_COMPROVACAO, montarMensagemComprovacao, METODOS_WHATSAPP } from "../../shared/comprovacaoAtividades.js";
 import { createHash } from "node:crypto";
+import { registrarAcaoComercial } from "./pipelineVendas.js";
 
 const LIMITE_REENVIOS = 3;
 const JANELA_REENVIO_MS = 24 * 60 * 60 * 1000; // 24h
@@ -160,6 +161,7 @@ export function processarResposta({ tokenHash, confirmada }) {
   db.prepare(
     "UPDATE comprovacao_atividades SET status = ?, respondidaEm = ?, atualizadoEm = ? WHERE id = ?"
   ).run(novoStatus, agoraMs, agoraMs, comprov.id);
+  if (confirmada) moverPipeline(comprov.leadId, comprov.campaignId, comprov.atividadeId, "confirmada pelo cliente");
 
   return { ok: true, status: novoStatus, leadId: comprov.leadId, campaignId: comprov.campaignId, atividadeId: comprov.atividadeId };
 }
@@ -176,7 +178,15 @@ export function vincularRegistroAutomatico({ leadId, campaignId, atividadeId, me
     db.prepare(
       "UPDATE comprovacao_atividades SET status = ?, respondidaEm = ?, atualizadoEm = ? WHERE id = ?"
     ).run(status, ts, ts, existing.id);
+    if (status === "confirmada") moverPipeline(leadId, campaignId, atividadeId, "registro do sistema");
   }
+}
+
+// Atividade validada move a oportunidade do lead no Pipeline de vendas
+// (somente pipelines automáticos ou híbridos; nunca gera pagamento).
+function moverPipeline(leadId, campaignId, atividadeId, origem) {
+  const companyId = db.prepare("SELECT companyId FROM campaigns WHERE id = ?").get(campaignId)?.companyId;
+  if (companyId) registrarAcaoComercial({ companyId, leadId, acao: atividadeId, origem });
 }
 
 // ── Adicionar pessoa de contato ao lead ─────────────────────────────────────

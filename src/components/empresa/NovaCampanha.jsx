@@ -2723,7 +2723,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 15, fontWeight: 700, color: ati ? "var(--brand)" : "var(--text)" }}>Meu time</div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: ati ? "var(--brand)" : "var(--text)" }}>Utilize os profissionais que já fazem parte da sua empresa.</div>
+                        <div style={{ fontSize: 13, fontWeight: 400, color: ati ? "var(--brand)" : "var(--text)" }}>Utilize os profissionais que já fazem parte da sua empresa.</div>
                         {ati && colabs.length > 0 && (
                           <div className="vx-mut" style={{ fontSize: 11.5, marginTop: 2 }}>{colabs.length} colaborador(es) selecionado(s)</div>
                         )}

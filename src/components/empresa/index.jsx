@@ -33,6 +33,7 @@ const AcademyEmpresa = lazy(() => import("./AcademyEmpresa.jsx"));
 const MeuTime = lazy(() => import("../gestao/MeuTime.jsx"));
 const MetasDesempenho = lazy(() => import("../gestao/MetasDesempenho.jsx"));
 const Fechamentos = lazy(() => import("../gestao/Fechamentos.jsx"));
+const PipelineVendas = lazy(() => import("./PipelineVendas.jsx"));
 const GestaoTarefas = lazy(() => import("../gestao/GestaoTarefas.jsx"));
 const DiscadoraEmpresa = lazy(() => import("../voice/DiscadoraEmpresa.jsx"));
 
@@ -232,6 +233,7 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
         time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")} />}
       {aba === "loja-leads" && <LojaLeads aviso={aviso} />}
       {aba === "calendario" && <CalendarioComercial />}
+      {aba === "pipeline" && <PipelineVendas aviso={aviso} setAba={setAba} />}
       {aba === "integracoes" && (
         <Integracoes key={filtroIntegracoes} aviso={aviso} campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
           onAbrirCanal={(canal) => setAba?.(`leads-${canal}`)} filtroInicial={filtroIntegracoes} />
