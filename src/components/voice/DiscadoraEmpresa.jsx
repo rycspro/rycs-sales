@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import ConfigurarDiscadora from "./ConfigurarDiscadora.jsx";
 import RoteirosComerciais from "./RoteirosComerciais.jsx";
+import EscolherListaLoja from "./EscolherListaLoja.jsx";
 
 function Card({ children, style, ...p }) {
   return <div style={{ background: "var(--surface-solid)", borderRadius: "var(--radius-md)", border: "1px solid var(--border)", boxShadow: "var(--shadow-card)", ...style }} {...p}>{children}</div>;
@@ -319,6 +320,8 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
   const [adicionandoLeads, setAdicionandoLeads] = useState(false);
   const [campanhaFiltro, setCampanhaFiltro] = useState("");
   const [campanhas, setCampanhas] = useState([]);
+  const [daLoja, setDaLoja] = useState(false);
+  const [campLoja, setCampLoja] = useState(fila.campaignId || "");
 
   const carregarDetalhes = async () => {
     try {
@@ -373,6 +376,23 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
     } catch (e) { aviso?.("Erro: " + (e.message || "Falha")); }
   };
 
+  // Contatos comprados na Loja de Leads: viram leads da campanha (sem duplicar)
+  // e entram na fila, distribuídos entre os profissionais da fila.
+  const adicionarDaLoja = async (contatos) => {
+    if (!campLoja) return aviso?.("Escolha a campanha desses contatos.");
+    if (!membros.length) return aviso?.("Adicione pelo menos um profissional à fila antes.");
+    const linhas = contatos.map((c) => ({ nome: c.nome, empresa: c.nome, telefone: c.telefone }));
+    let naFila = 0;
+    for (let i = 0; i < linhas.length; i += 1000) {
+      const r = await api.post("/leads/import", { campaignId: campLoja, sellerIds: membros.map((m) => m.sellerId), linhas: linhas.slice(i, i + 1000) });
+      const ids = [...(r.ids || []), ...(r.idsExistentes || [])];
+      if (ids.length) naFila += (await api.post(`/voice/queues/${fila.id}/leads`, { leadIds: ids })).adicionados || 0;
+    }
+    aviso?.(`${naFila} contato(s) da Loja de Leads entraram na fila.`);
+    setDaLoja(false);
+    onAtualizar();
+  };
+
   return (
     <Card style={{ padding: 16, marginBottom: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }} onClick={() => setAberto(!aberto)}>
@@ -425,11 +445,30 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
           {/* Leads */}
           <div>
             <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>LEADS</div>
-            {!adicionandoLeads ? (
-              <button onClick={() => { carregarLeads(); }}
-                style={{ padding: "6px 14px", borderRadius: "var(--radius-sm)", background: "var(--brand-50)", color: "var(--brand)", border: "1px solid var(--brand-100)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>
-                + Adicionar leads do pipeline
-              </button>
+            {daLoja ? (
+              <div style={{ padding: 10, background: "var(--surface-2)", borderRadius: "var(--radius-sm)" }}>
+                {!fila.campaignId && (
+                  <label style={{ display: "block", maxWidth: 360 }}>
+                    <span className="vx-label">Campanha desses contatos</span>
+                    <select className="vx-input" style={{ minHeight: 44 }} value={campLoja} onChange={(e) => setCampLoja(e.target.value)}>
+                      <option value="">Escolha…</option>
+                      {campanhas.map((c) => <option key={c.id} value={c.id}>{c.titulo}</option>)}
+                    </select>
+                  </label>
+                )}
+                <EscolherListaLoja onContatos={async (c) => { try { await adicionarDaLoja(c); } catch (e) { aviso?.("Erro: " + (e.message || "Falha")); } }} onCancelar={() => setDaLoja(false)} />
+              </div>
+            ) : !adicionandoLeads ? (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button onClick={() => { carregarLeads(); }}
+                  style={{ minHeight: 44, padding: "6px 14px", borderRadius: "var(--radius-sm)", background: "var(--brand-50)", color: "var(--brand)", border: "1px solid var(--brand-100)", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+                  + Adicionar leads do pipeline
+                </button>
+                <button onClick={() => setDaLoja(true)}
+                  style={{ minHeight: 44, padding: "6px 14px", borderRadius: "var(--radius-sm)", background: "var(--brand-50)", color: "var(--brand)", border: "1px solid var(--brand-100)", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+                  + Adicionar da Loja de Leads
+                </button>
+              </div>
             ) : (
               <div style={{ padding: 10, background: "var(--surface-2)", borderRadius: "var(--radius-sm)" }}>
                 <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>

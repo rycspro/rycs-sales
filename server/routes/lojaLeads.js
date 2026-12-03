@@ -9,6 +9,7 @@ import {
   vincularListaCampanha, desvincularLista, listarVinculosDaLista,
   listarVinculosDaCampanha, sincronizarVinculosAutomaticos, indicadoresLista,
   historicoContato, adicionarHistorico, atribuirResponsavel, removerResponsavel,
+  pastaEhDe, listaEhDe,
 } from "../services/lojaLeads.js";
 
 const router = Router();
@@ -19,6 +20,9 @@ function entityDe(req) {
   if (r === "vendedor") return { entityId: req.user.entityId, entityRole: "vendedor" };
   return null;
 }
+
+const NAO_ACHEI = { error: "Lista não encontrada." };
+const minhaLista = (ent, listaId) => listaEhDe(listaId, ent.entityId, ent.entityRole);
 
 // ── Buscar contatos via Google Places ───────────────────────────────────────
 router.post("/loja-leads/buscar", async (req, res) => {
@@ -146,6 +150,7 @@ router.post("/loja-leads/pastas", (req, res) => {
 router.get("/loja-leads/listas/:pastaId", (req, res) => {
   const ent = entityDe(req);
   if (!ent) return res.status(403).json({ error: "Acesso negado." });
+  if (!pastaEhDe(req.params.pastaId, ent.entityId, ent.entityRole)) return res.status(404).json({ error: "Pasta não encontrada." });
   res.json({ listas: listarListas(req.params.pastaId) });
 });
 
@@ -164,12 +169,14 @@ router.post("/loja-leads/listas/adicionar", (req, res) => {
   if (!ent) return res.status(403).json({ error: "Acesso negado." });
   const { listaId, contatoId } = req.body || {};
   if (!listaId || !contatoId) return res.status(400).json({ error: "Informe lista e contato." });
+  if (!minhaLista(ent, listaId)) return res.status(404).json(NAO_ACHEI);
   res.json(adicionarContatoLista(listaId, contatoId));
 });
 
 router.get("/loja-leads/listas/:listaId/contatos", (req, res) => {
   const ent = entityDe(req);
   if (!ent) return res.status(403).json({ error: "Acesso negado." });
+  if (!minhaLista(ent, req.params.listaId)) return res.status(404).json(NAO_ACHEI);
   res.json({ contatos: contatosDaLista(req.params.listaId) });
 });
 
@@ -215,6 +222,7 @@ router.post("/loja-leads/listas/remover", (req, res) => {
   if (!ent) return res.status(403).json({ error: "Acesso negado." });
   const { listaId, contatoId } = req.body || {};
   if (!listaId || !contatoId) return res.status(400).json({ error: "Informe lista e contato." });
+  if (!minhaLista(ent, listaId)) return res.status(404).json(NAO_ACHEI);
   res.json(removerContatoLista(listaId, contatoId));
 });
 
@@ -240,6 +248,7 @@ router.delete("/loja-leads/vinculos/:id", (req, res) => {
 router.get("/loja-leads/vinculos/lista/:listaId", (req, res) => {
   const ent = entityDe(req);
   if (!ent) return res.status(403).json({ error: "Acesso negado." });
+  if (!minhaLista(ent, req.params.listaId)) return res.status(404).json(NAO_ACHEI);
   res.json({ vinculos: listarVinculosDaLista(req.params.listaId) });
 });
 
@@ -259,6 +268,7 @@ router.post("/loja-leads/sincronizar/:campaignId", (req, res) => {
 router.get("/loja-leads/listas/:listaId/indicadores", (req, res) => {
   const ent = entityDe(req);
   if (!ent) return res.status(403).json({ error: "Acesso negado." });
+  if (!minhaLista(ent, req.params.listaId)) return res.status(404).json(NAO_ACHEI);
   res.json(indicadoresLista(req.params.listaId));
 });
 
