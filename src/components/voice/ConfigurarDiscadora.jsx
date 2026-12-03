@@ -379,7 +379,7 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
         )}
         <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--muted)", display: "flex", gap: 6 }}>
           <Info size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-          O número aparece nos seus leads como "Teste da discadora". Para treinar sem ligar de verdade, o profissional escolhe "Simulação" ao lado do Iniciar.
+          O número aparece nos seus leads como "Teste da discadora". A ligação sai pelo navegador do profissional, com fone de ouvido.
         </p>
       </Passo>
     </div>
