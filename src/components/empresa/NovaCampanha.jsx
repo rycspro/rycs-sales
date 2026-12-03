@@ -4060,14 +4060,17 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
             <div className="vx-card" style={{ padding: 22, marginTop: 14 }}>
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Equipe recomendada</div>
-                <div className="vx-mut" style={{ fontSize: 12.5 }}>Profissionais sugeridos pela IA com base na verba e nas atividades configuradas. Você pode editar os valores.</div>
+                <div className="vx-mut" style={{ fontSize: 12.5 }}>Profissionais sugeridos pela IA com base na verba e nos valores definidos em Remuneração da jornada.</div>
               </div>
               <div style={{ display: "grid", gap: 12 }}>
                 {funcoesList.map((fk) => {
                   const f = FUNCOES[fk];
+                  // Mesma fonte da "Remuneração da jornada" acima: aqui só se mostra, sem editar de novo.
+                  const isOp = campanha.estruturaComercial === "operacao";
                   const cfg = campanha[`config_${fk}`] || {};
-                  const acoesAtivasFunc = cfg.acoesAtivas || [];
-                  const custoUnitario = acoesAtivasFunc.reduce((s, a) => s + Number(cfg.tarefas?.[a] || 0), 0);
+                  const acoesAtivasFunc = (isOp ? cfg.acoesAtivas : campanha.acoesAtivas) || [];
+                  const valorDe = (a) => Number((isOp ? cfg.tarefas : campanha.tarefas)?.[a] || 0);
+                  const custoUnitario = acoesAtivasFunc.reduce((s, a) => s + valorDe(a), 0);
                   const recProf = orcamentoAtual > 0 && custoUnitario > 0
                     ? Math.max(1, Math.ceil(orcamentoAtual / (custoUnitario * 50)))
                     : 1;
@@ -4093,15 +4096,12 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                         <div style={{ display: "grid", gap: 6 }}>
                           {acoesAtivasFunc.map((aId) => {
                             const nomeAcao = ACOES_DISPONIVEIS.find((a) => a.id === aId)?.nome || aId;
-                            const valorAtual = Number(cfg.tarefas?.[aId] || 0);
+                            const valorAtual = valorDe(aId);
                             return (
                               <div key={aId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: "var(--surface)", borderRadius: 8, border: "1px solid var(--border)" }}>
                                 <div style={{ flex: 1, fontSize: 12.5, fontWeight: 500 }}>{nomeAcao}</div>
-                                <div style={{ width: 110 }}>
-                                  <CampoOrcamento value={valorAtual} onChange={(v) => {
-                                    const cfgAtual = campanha[`config_${fk}`] || {};
-                                    set(`config_${fk}`, { ...cfgAtual, tarefas: { ...cfgAtual.tarefas, [aId]: v } });
-                                  }} />
+                                <div className="vx-mono" style={{ fontSize: 13, fontWeight: 700, color: valorAtual > 0 ? "var(--ink)" : "var(--muted)" }}>
+                                  {valorAtual > 0 ? valorAtual.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "Sem valor"}
                                 </div>
                               </div>
                             );
