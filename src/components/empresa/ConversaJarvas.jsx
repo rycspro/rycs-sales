@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Keyboard, Mic, Pause, RotateCcw, Send, Volume2, VolumeX } from "lucide-react";
+import { Check, Keyboard, Mic, MicOff, Pause, RotateCcw, Send, Volume2, VolumeX } from "lucide-react";
 import ThinkingOrb from "../ThinkingOrb.jsx";
 import { API_URL } from "../../lib/api.js";
 import { useI18n } from "../../lib/i18n.jsx";
@@ -89,6 +89,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   const [modoTexto, setModoTexto] = useState(!SR);
   const [texto, setTexto] = useState("");
   const [mudo, setMudo] = useState(false);
+  const [micDesligado, setMicDesligado] = useState(false);
   const [aviso, setAviso] = useState("");
   const [tamanho, setTamanho] = useState(() => (window.innerWidth < 480 ? 148 : 184));
 
@@ -117,6 +118,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   const cacheAudio = useRef(new Map());
   const vozHumana = useRef(null);
   const mudoRef = useRef(false);
+  const micDesligadoRef = useRef(false);
   const modoTextoRef = useRef(modoTexto);
   const entrada = useRef(null);
   mudoRef.current = mudo;
@@ -304,7 +306,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   // ---- microfone: escuta contínua ------------------------------------------
 
   const prepararMic = async () => {
-    if (micStream.current || !navigator.mediaDevices?.getUserMedia || !ctx.current) return;
+    if (micDesligadoRef.current || micStream.current || !navigator.mediaDevices?.getUserMedia || !ctx.current) return;
     try {
       micStream.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       const an = ctx.current.createAnalyser();
@@ -337,7 +339,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   };
 
   const iniciarEscuta = () => {
-    if (!SR || !escutando.current || rec.current || modoTextoRef.current) return;
+    if (!SR || !escutando.current || rec.current || modoTextoRef.current || micDesligadoRef.current) return;
     const r = new SR();
     r.lang = "pt-BR"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = (e) => {
@@ -557,7 +559,30 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     else if (!["parado", "pausado", "montando"].includes(faseRef.current)) { escutando.current = true; iniciarEscuta(); }
   };
 
+  // Desliga o microfone de verdade (o navegador para de indicar a captura); a
+  // conversa segue pelos botões de resposta e pela caixa de texto.
+  const alternarMic = async () => {
+    const desligar = !micDesligadoRef.current;
+    micDesligadoRef.current = desligar;
+    setMicDesligado(desligar);
+    if (desligar) {
+      escutando.current = false;
+      pararEscuta();
+      micStream.current?.getTracks().forEach((t) => t.stop());
+      micStream.current = null;
+      analisadorMic.current = null;
+      setTimeout(() => entrada.current?.focus(), 50);
+      return;
+    }
+    await prepararMic();
+    if (!modoTextoRef.current && !["parado", "pausado", "montando"].includes(faseRef.current)) {
+      escutando.current = !!SR;
+      iniciarEscuta();
+    }
+  };
+
   const ativo = !["parado", "montando"].includes(fase);
+  const digitando = modoTexto || micDesligado;
 
   return (
     <div className="cj">
@@ -589,10 +614,10 @@ export default function ConversaJarvas({ emp, onCampanha }) {
         aria-label={fase === "parado" ? `Começar a conversa com o ${nome}` : fase === "pausado" ? "Continuar a conversa" : "Pausar a conversa"}>
         <ThinkingOrb state={ESTADO_ORB[fase]} size={tamanho} nivel={nivel} decorativo />
       </button>
-      <p className="cj-status" aria-hidden="true">{modoTexto && fase === "ouvindo" ? "Sua vez · escreva abaixo" : STATUS[fase].replace("{nome}", nome)}</p>
+      <p className="cj-status" aria-hidden="true">{digitando && fase === "ouvindo" ? "Sua vez · escreva abaixo" : STATUS[fase].replace("{nome}", nome)}</p>
 
       {/* Indicador visual de microfone — aparece quando o Rico está ouvindo */}
-      {fase === "ouvindo" && !modoTexto && (
+      {fase === "ouvindo" && !digitando && (
         <div aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--brand)" }}>
           <Mic size={12} />
           <span style={{ fontVariantNumeric: "tabular-nums" }}>Microfone ativo · fale normalmente</span>
@@ -638,7 +663,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
 
       {aviso && <p className="vx-onb-dica" role="status" style={{ margin: 0 }}>{aviso}</p>}
 
-      {modoTexto && ativo && (
+      {digitando && ativo && (
         <form className="cj-texto" onSubmit={enviarTexto}>
           <label htmlFor={`${id}-txt`} className="vx-sr">Responder ao {nome} por escrito</label>
           <input id={`${id}-txt`} ref={entrada} value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off"
@@ -666,6 +691,12 @@ export default function ConversaJarvas({ emp, onCampanha }) {
           <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" onClick={recomecar} disabled={fase === "montando"}>
             <RotateCcw size={13} /> Recomeçar
           </button>
+          {SR && (
+            <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" aria-pressed={micDesligado}
+              onClick={alternarMic} disabled={fase === "montando"}>
+              {micDesligado ? <><MicOff size={14} /> Microfone desligado</> : <><Mic size={14} /> Microfone ligado</>}
+            </button>
+          )}
         </div>
       )}
     </div>
