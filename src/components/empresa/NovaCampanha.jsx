@@ -252,11 +252,11 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   // fonte de verdade — ignora qualquer resquício em localStorage.
   const rascunhoSalvo = useRef(rascunho ? null : lerJson(chaveRascunho, null));
   const rascunhoCampanhaInicial = rascunho || rascunhoSalvo.current?.campanha || null;
-  const [tipoCampanha, setTipoCampanha] = useState(rascunhoCampanhaInicial?.estruturaComercial || "");
+  const [tipoCampanha, setTipoCampanha] = useState(rascunhoCampanhaInicial?.estruturaComercial || (iniciarComIA ? "independente" : ""));
   const [campanhasDisponiveis, setCampanhasDisponiveis] = useState([]);
   const [carregandoCampanhas, setCarregandoCampanhas] = useState(false);
   const _rawPasso = rascunho?.passoWizard ?? rascunhoSalvo.current?.passo ?? 0;
-  const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _rawPasso + 1 : _rawPasso);
+  const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _rawPasso + 1 : (iniciarComIA ? 1 : _rawPasso));
   const setPasso = (p) => { _setPasso(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const [campanha, setCampanha] = useState(rascunho || rascunhoSalvo.current?.campanha || null);
   // id do registro persistente no banco (DRAFT). Existe desde a primeira
