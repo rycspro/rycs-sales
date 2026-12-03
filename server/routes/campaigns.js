@@ -245,7 +245,7 @@ router.post("/campaigns", (req, res) => {
   // seguro ('nacional' → só o país da empresa), então criação antiga não quebra.
   const paisEmpresa = paisDaEmpresa(companyId);
   const alcanceLimpo = sanearAlcance(alcance);
-  const paisesLimpos = JSON.stringify(sanearPaisesAceitos(paisesAceitos, paisEmpresa, alcanceLimpo));
+  const paisesLimpos = JSON.stringify(sanearPaisesAceitos(parsePaisesAceitos(paisesAceitos), paisEmpresa, alcanceLimpo));
 
   // Pipeline padrão para toda nova campanha
   const PIPELINE_PADRAO = JSON.stringify([
@@ -380,7 +380,7 @@ router.patch("/campaigns/:id", (req, res) => {
     const alc = sanearAlcance("alcance" in req.body ? req.body.alcance : campaign.alcance);
     const lista = "paisesAceitos" in req.body ? req.body.paisesAceitos : parsePaisesAceitos(campaign.paisesAceitos);
     sets.push("alcance = ?"); vals.push(alc);
-    sets.push("paisesAceitos = ?"); vals.push(JSON.stringify(sanearPaisesAceitos(lista, paisEmpresa, alc)));
+    sets.push("paisesAceitos = ?"); vals.push(JSON.stringify(sanearPaisesAceitos(parsePaisesAceitos(lista), paisEmpresa, alc)));
   }
   // Teste de conhecimento do assistente → quiz do profissional.
   for (const [k, v] of Object.entries(quizDoWizard(req.body))) { sets.push(`${k} = ?`); vals.push(v); }

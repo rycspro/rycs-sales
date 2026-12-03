@@ -16,6 +16,7 @@ import { sugerirValores, sugerirValorVisita } from "../../../shared/valorTarefa.
 import { takeRateDoPlano } from "../../../shared/planos.js";
 import MultiSelect from "../ui/MultiSelect.jsx";
 import RotaPaises from "../ui/RotaPaises.jsx";
+import { parsePaisesAceitos } from "../../../shared/oportunidades.js";
 import { PAISES } from "../../../shared/paises.js";
 import { ModalSaldo } from "./PagamentosEmpresa.jsx";
 import {
@@ -2994,7 +2995,8 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           {(() => {
             const casa = emp?.pais || "BR";
             const alc = campanha.alcance || "nacional";
-            const outros = (campanha.paisesAceitos || []).filter((c) => c !== casa);
+            // Vem do servidor como texto JSON; no rascunho local, como lista.
+            const outros = parsePaisesAceitos(campanha.paisesAceitos).filter((c) => c !== casa);
             const nomeCasa = PAISES.find((p) => p.code === casa)?.nome || casa;
             const escolher = (id) => { set("alcance", id); set("paisesAceitos", id === "nacional" ? [casa] : id === "ambas" ? [casa, ...outros] : outros); };
             return (<>
