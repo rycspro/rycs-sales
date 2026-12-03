@@ -101,9 +101,9 @@ function Badge({ tom = "muted", children }) {
 
 function Indicador({ Icon, label, valor, sub }) {
   return (
-    <div className="vx-stat" style={{ padding: "14px 16px", minWidth: 0 }}>
+    <div className="vx-stat vx-stat-compacto" style={{ padding: "14px 16px", minWidth: 0 }}>
       <div className="vx-tile-top"><span>{label}</span><Icon size={15} aria-hidden="true" /></div>
-      <span className="vx-stat-val" style={{ margin: "6px 0 2px", fontSize: "clamp(17px, 1.45vw, 21px)", overflowWrap: "anywhere" }}>{valor}</span>
+      <span className={`vx-stat-val${String(valor).length >= 15 ? " vx-stat-mlongo" : String(valor).length >= 11 ? " vx-stat-longo" : ""}`} style={{ display: "block", margin: "6px 0 2px" }}>{String(valor).replace(/\u00a0/g, " ")}</span>
       {sub && <div className="vx-tile-sub">{sub}</div>}
     </div>
   );

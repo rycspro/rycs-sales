@@ -796,6 +796,18 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     recarregar?.();
   };
 
+  // Campanha montada e aprovada na conversa com a Rico: publica direto.
+  // Sem plano ou sem saldo, abre o mesmo aviso da publicação manual.
+  const publicarCriada = async (criada) => {
+    if (bloqueado) { aviso("Campanha salva. Assine um plano para publicar."); setPopupPlano("sem-plano"); return; }
+    const cv = await api(`/campaigns/${criada.id}/check-verba`);
+    if (cv?.faltante > 0) {
+      setPopupVerba({ id: criada.id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: criada.titulo });
+      return;
+    }
+    return executarPublicacao(criada.id, criada);
+  };
+
   const mudarStatus = async (status) => {
     if (status === "ativa" && bloqueado) { setPopupPlano("sem-plano"); return; }
     const id = existente?.id || await salvar();
@@ -914,7 +926,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
       rascunho={rascunhoEdicao}
       aoCancelar={() => { setCriando(false); setCriarComIA(false); setRascunhoEdicao(null); recarregar?.(); }}
       aoSair={() => { setCriando(false); setCriarComIA(false); setRascunhoEdicao(null); setModo("lista"); recarregar?.(); }}
-      aoCriar={(criada) => {
+      aoCriar={(criada, { publicar = false } = {}) => {
         up((d) => {
           const existe = (d.campaigns || []).some((c) => c.id === criada.id);
           return { campaigns: existe ? d.campaigns.map((c) => c.id === criada.id ? { ...c, ...criada } : c) : [...(d.campaigns || []), criada] };
@@ -927,7 +939,8 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         setModo("editor");
         setRecarregarDashboard((n) => n + 1);
         recarregar?.();
-        aviso("Campanha criada como rascunho. Adicione o treinamento para publicar.");
+        if (publicar) publicarCriada(criada);
+        else aviso("Campanha criada como rascunho. Adicione o treinamento para publicar.");
       }}
     />
   );
