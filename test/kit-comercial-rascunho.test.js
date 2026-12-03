@@ -41,3 +41,21 @@ test("dadosWizard acima do limite descarta só o campo grande, não o resto", as
   assert.equal(d.rotina, "diaria");
   assert.equal(d.enorme, undefined);
 });
+
+test("marcar opções de contatos (verdadeiro/falso) não quebra o salvamento do rascunho", async (t) => {
+  const { base } = await subirServidor(t);
+  const req = cliente(base);
+  const logo = { mimetype: "image/png", base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
+  let r = await req("/auth/register", { body: { role: "empresa", email: "leads@exemplo.invalid", senha: "12345678", whats: "11933333336", nome: "Empresa Leads", logo, aceitouTermos: true } });
+  const ck = r.cookie;
+  r = await req("/campaigns", { cookie: ck, body: { titulo: "Leads", selecaoLeadsDinamica: true } });
+  const id = r.corpo.id;
+  r = await req(`/campaigns/${id}`, { cookie: ck, method: "PATCH", body: {
+    fontesContatosSelecionadas: ["loja-leads"], listasSelecionadas: ["l1", "l2"], incluirNovosAutomaticamente: true, selecaoLeadsDinamica: false,
+  } });
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  r = await req(`/campaigns/${id}`, { cookie: ck });
+  assert.equal(r.corpo.incluirNovosAutomaticamente, true);
+  assert.equal(r.corpo.selecaoLeadsDinamica, false);
+  assert.deepEqual(r.corpo.listasSelecionadas, ["l1", "l2"]);
+});

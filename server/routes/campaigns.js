@@ -281,7 +281,7 @@ router.post("/campaigns", (req, res) => {
       "icpTipo", "versao", "processoAdmissao",
       "fonteLeads", "selecaoLeadsTipo", "distribuicaoLeads", "limiteLeadsSimultaneos", "limiteLeadsDia",
       "prazoContatoHoras", "prazoInatividadeHoras", "operacaoId", "estruturaComercial", "vendaTipoRemuneracao", "modoAcoesRemuneradas", "passoWizard", "ordemOperacao", "modoDistribuicaoVerba", "metaQuantitativa"];
-    const v2Bool = ["temComissao", "remuneracaoCumulativa", "incluirNovosAutomaticamente"];
+    const v2Bool = ["temComissao", "remuneracaoCumulativa", "incluirNovosAutomaticamente", "selecaoLeadsDinamica"];
     const v2Json = ["paisesRestritos", "regioesRestritas", "cidadesRestritas", "mercadoPaises", "mercadoRegioes",
       "canais", "idiomasExigidos", "requisitosObrigatorios", "requisitosDesejaveis",
       "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
@@ -292,7 +292,7 @@ router.post("/campaigns", (req, res) => {
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
     if (MODALIDADES_TREINAMENTO.includes(req.body.modalidadeTreinamento)) { v2Sets.push("modalidadeTreinamento = ?"); v2Vals.push(req.body.modalidadeTreinamento); }
     if (typeof req.body.validacaoTreinamento === "string") { v2Sets.push("validacaoTreinamento = ?"); v2Vals.push(req.body.validacaoTreinamento); }
-    for (const k of v2Plain) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k]); } }
+    for (const k of v2Plain) { if (req.body[k] != null) { const v = req.body[k]; v2Sets.push(`${k} = ?`); v2Vals.push(typeof v === "boolean" ? (v ? 1 : 0) : typeof v === "object" ? JSON.stringify(v) : v); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
     for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(k === "qualificacaoConfig" ? normalizarConfig(req.body[k]) : req.body[k])); } }
     for (const [k, v] of Object.entries(quizDoWizard(req.body))) { v2Sets.push(`${k} = ?`); v2Vals.push(v); }
@@ -362,7 +362,9 @@ router.patch("/campaigns/:id", (req, res) => {
   for (const [k, v] of Object.entries(req.body)) {
     if (allowed.includes(k)) {
       sets.push(`${k} = ?`);
-      vals.push(["aceitaLeadProprio", "exigeCertificacao", "candidaturasAbertas", "temComissao", "remuneracaoCumulativa"].includes(k) ? (v ? 1 : 0) : v);
+      // SQLite não grava booleano nem objeto: vira 0/1 ou texto JSON.
+      vals.push(["aceitaLeadProprio", "exigeCertificacao", "candidaturasAbertas", "temComissao", "remuneracaoCumulativa"].includes(k) || typeof v === "boolean" ? (v ? 1 : 0)
+        : v !== null && typeof v === "object" ? JSON.stringify(v) : v);
     }
     else if (k === "qualificacaoConfig") { sets.push(`${k} = ?`); vals.push(JSON.stringify(configQualificacaoParaSalvar(campaign, v))); }
     else if (k === "modalidadeTreinamento") {
@@ -700,6 +702,7 @@ function parseCampaign(row) {
     temComissao: !!row.temComissao,
     remuneracaoCumulativa: !!row.remuneracaoCumulativa,
     incluirNovosAutomaticamente: !!row.incluirNovosAutomaticamente,
+    selecaoLeadsDinamica: !!row.selecaoLeadsDinamica,
     conteudosTreinamento: jsonOu(row.conteudosTreinamento, []),
     matsKitTreinamento: jsonOu(row.matsKitTreinamento, []),
     academySelecionados: jsonOu(row.academySelecionados, []),
