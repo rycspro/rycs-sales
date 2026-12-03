@@ -288,7 +288,7 @@ router.post("/campaigns", (req, res) => {
       "selecaoLeadsFiltros", "distribuicaoVerba",
       "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
       "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
-      "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados", "rascunhoOperacao"];
+      "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados", "rascunhoOperacao", "kitComercial"];
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
     if (MODALIDADES_TREINAMENTO.includes(req.body.modalidadeTreinamento)) { v2Sets.push("modalidadeTreinamento = ?"); v2Vals.push(req.body.modalidadeTreinamento); }
     if (typeof req.body.validacaoTreinamento === "string") { v2Sets.push("validacaoTreinamento = ?"); v2Vals.push(req.body.validacaoTreinamento); }
@@ -356,7 +356,7 @@ router.patch("/campaigns/:id", (req, res) => {
     "selecaoLeadsFiltros", "distribuicaoVerba",
     "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
     "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
-    "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados", "rascunhoOperacao"];
+    "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados", "rascunhoOperacao", "kitComercial"];
   const sets = [];
   const vals = [];
   for (const [k, v] of Object.entries(req.body)) {
@@ -647,9 +647,15 @@ router.post("/campaigns/:id/quiz", (req, res) => {
   res.json({ score, aprovado: !!aprovado, notaMinima, acertos, total: questoes.length, temasRevisar });
 });
 
+const jsonOu = (texto, padrao) => {
+  try { let v = JSON.parse(texto || "null"); if (typeof v === "string") v = JSON.parse(v); return Array.isArray(padrao) ? (Array.isArray(v) ? v : padrao) : (v && typeof v === "object" && !Array.isArray(v) ? v : padrao); } catch { return padrao; }
+};
+
 function parseCampaign(row) {
+  const wizard = lerDadosWizard(row);
+  const kit = jsonOu(row.kitComercial, {});
   return {
-    ...lerDadosWizard(row),
+    ...wizard,
     ...row,
     comissoes: JSON.parse(row.comissoes || "{}"),
     treinamento: JSON.parse(row.treinamento || "[]"),
@@ -694,6 +700,12 @@ function parseCampaign(row) {
     temComissao: !!row.temComissao,
     remuneracaoCumulativa: !!row.remuneracaoCumulativa,
     incluirNovosAutomaticamente: !!row.incluirNovosAutomaticamente,
+    conteudosTreinamento: jsonOu(row.conteudosTreinamento, []),
+    matsKitTreinamento: jsonOu(row.matsKitTreinamento, []),
+    academySelecionados: jsonOu(row.academySelecionados, []),
+    rascunhoOperacao: jsonOu(row.rascunhoOperacao, {}),
+    // Kit salvo antes de ter coluna própria ficou em dadosWizard.
+    kitComercial: Object.keys(kit).length ? kit : (wizard.kitComercial && typeof wizard.kitComercial === "object" ? wizard.kitComercial : {}),
   };
 }
 

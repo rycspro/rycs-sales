@@ -3927,6 +3927,7 @@ adicionarColuna("campaigns", "modalidadeTreinamento", "TEXT DEFAULT ''");
 adicionarColuna("campaigns", "validacaoTreinamento", "TEXT DEFAULT ''");
 adicionarColuna("campaigns", "conteudosTreinamento", "TEXT DEFAULT '[]'");
 adicionarColuna("campaigns", "matsKitTreinamento", "TEXT DEFAULT '[]'");
+adicionarColuna("campaigns", "kitComercial", "TEXT DEFAULT '{}'");
 adicionarColuna("campaigns", "dadosWizard", "TEXT DEFAULT '{}'");
 adicionarColuna("campaigns", "academySelecionados", "TEXT DEFAULT '[]'");
 // Rascunho de operação (várias funções): funções escolhidas e configuração de cada uma.

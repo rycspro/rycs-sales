@@ -1210,10 +1210,17 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     if (!campanha) return;
     gravarJson(chaveRascunho, { campanha, passo }); // auxiliar de recuperação
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => { persistirRascunho(); }, 900);
+    debounceRef.current = setTimeout(() => { debounceRef.current = null; persistirRascunho(); }, 900);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campanha, passo, chaveRascunho]);
+
+  // Sair da campanha antes do autosave disparar não pode perder a última
+  // alteração (ex.: materiais recém-ligados ao kit): grava na saída.
+  useEffect(() => () => {
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; persistirRascunho(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Recuperação ao voltar a conexão: regrava o que ficou pendente offline.
   useEffect(() => {

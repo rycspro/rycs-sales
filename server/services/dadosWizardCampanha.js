@@ -32,7 +32,20 @@ export function extrairDadosWizard(corpo = {}, tratadas = []) {
 export function mesclarDadosWizard(atual, extras) {
   let base = {};
   try { base = JSON.parse(atual || "{}") || {}; } catch { base = {}; }
-  const texto = JSON.stringify({ ...base, ...extras });
+  const dados = { ...base, ...extras };
+  let texto = JSON.stringify(dados);
+  // Passou do limite: descarta só os campos maiores (o que chegou agora tem
+  // prioridade), em vez de perder todo o resto em silêncio.
+  if (texto.length > LIMITE_BYTES) {
+    const porTamanho = Object.keys(dados)
+      .map((k) => [k, JSON.stringify(dados[k])?.length || 0, k in extras])
+      .sort((a, b) => (a[2] - b[2]) || (b[1] - a[1]));
+    for (const [k] of porTamanho) {
+      if (texto.length <= LIMITE_BYTES) break;
+      delete dados[k];
+      texto = JSON.stringify(dados);
+    }
+  }
   return texto.length > LIMITE_BYTES ? null : texto;
 }
 

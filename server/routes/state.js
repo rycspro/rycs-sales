@@ -155,7 +155,7 @@ function parseCampaign(row) {
 // com o JSON gravado duas vezes, por isso a segunda leitura abaixo.
 const CAMPOS_JSON_CAMPANHA = {
   fluxoDirecionamento: [], camposPersonalizados: {}, modelosCampos: [],
-  conteudosTreinamento: [], matsKitTreinamento: [], academySelecionados: [], rascunhoOperacao: {},
+  conteudosTreinamento: [], matsKitTreinamento: [], academySelecionados: [], rascunhoOperacao: {}, kitComercial: {},
   paisesRestritos: [], regioesRestritas: [], cidadesRestritas: [], mercadoPaises: [], mercadoRegioes: [],
   canais: [], idiomasExigidos: [], requisitosObrigatorios: [], requisitosDesejaveis: [],
   comissaoConfig: {}, acoesAtivas: [], icpEstruturado: {}, qualificacaoCriterios: [], reuniaoConfig: {},
@@ -176,6 +176,11 @@ function camposJsonCampanha(row) {
   const out = {};
   for (const [k, padrao] of Object.entries(CAMPOS_JSON_CAMPANHA)) {
     if (k in row) out[k] = jsonCampo(row[k], padrao);
+  }
+  // Kit salvo antes de ter coluna própria ficou em dadosWizard.
+  if (out.kitComercial && !Object.keys(out.kitComercial).length) {
+    const antigo = lerDadosWizard(row).kitComercial;
+    if (antigo && typeof antigo === "object" && !Array.isArray(antigo)) out.kitComercial = antigo;
   }
   return out;
 }
