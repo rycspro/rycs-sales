@@ -658,6 +658,16 @@ export function adicionarContatoLista(listaId, contatoId) {
   }
 }
 
+// Dono de pasta/lista: toda leitura ou mudança por id passa por aqui, para
+// ninguém abrir a lista de outra empresa só por conhecer o id.
+export function pastaEhDe(pastaId, entityId, entityRole) {
+  return !!db.prepare("SELECT 1 FROM loja_leads_pastas WHERE id = ? AND entityId = ? AND entityRole = ?").get(pastaId, entityId, entityRole);
+}
+
+export function listaEhDe(listaId, entityId, entityRole) {
+  return !!db.prepare("SELECT 1 FROM loja_leads_listas WHERE id = ? AND entityId = ? AND entityRole = ?").get(listaId, entityId, entityRole);
+}
+
 export function contatosDaLista(listaId) {
   return db.prepare(`
     SELECT c.* FROM loja_leads_contatos c

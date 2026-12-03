@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Download, Phone, Upload, Users, Info } from "lucide-react";
+import { CheckCircle2, Download, Phone, Upload, Users, Info, Store } from "lucide-react";
 import { api } from "../../lib/api.js";
 import { lerArquivoLeads, parseTabela, sugerirMapeamento } from "../../lib/importers.js";
+import EscolherListaLoja from "./EscolherListaLoja.jsx";
 
 // Configuração da discadora em 3 passos: subir a lista, marcar quem liga e
 // testar com o próprio número. Fila, membros e ativação são criados por trás;
@@ -36,6 +37,7 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
   const [mapa, setMapa] = useState({});
   const [ajustar, setAjustar] = useState(false);
   const [colar, setColar] = useState(false);
+  const [loja, setLoja] = useState(false);
   const [texto, setTexto] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [resumo, setResumo] = useState("");
@@ -96,7 +98,12 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
     const blob = new Blob(["nome;telefone;empresa;cargo;email\n"], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "modelo-discadora-rycs.csv"; a.click(); URL.revokeObjectURL(a.href);
   };
-  const limparLista = () => { setTabela({ colunas: [], linhas: [] }); setMapa({}); setTexto(""); setColar(false); };
+  const limparLista = () => { setTabela({ colunas: [], linhas: [] }); setMapa({}); setTexto(""); setColar(false); setLoja(false); };
+  // Contatos comprados na Loja de Leads entram pelo mesmo caminho da planilha.
+  const usarLoja = (contatos) => aplicar({
+    colunas: ["nome", "telefone", "empresa"],
+    linhas: contatos.map((c) => [c.nome || "", c.telefone || "", c.nome || ""]),
+  });
 
   // ── Profissionais ──
   const alternar = (id) => setSelecionados((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -242,11 +249,15 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
               <button type="button" className="vx-btn" style={ALVO} onClick={baixarModelo}>
                 <Download size={15} aria-hidden="true" /> Baixar modelo
               </button>
-              <button type="button" className="vx-btn" style={ALVO} aria-expanded={colar} onClick={() => setColar(!colar)}>
+              <button type="button" className="vx-btn" style={ALVO} aria-expanded={loja} onClick={() => { setLoja(!loja); setColar(false); }}>
+                <Store size={15} aria-hidden="true" /> Da Loja de Leads
+              </button>
+              <button type="button" className="vx-btn" style={ALVO} aria-expanded={colar} onClick={() => { setColar(!colar); setLoja(false); }}>
                 Prefiro colar
               </button>
             </div>
-            <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--muted)" }}>Basta ter uma coluna de nome e uma de telefone. O resto é opcional.</p>
+            <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--muted)" }}>Planilha, Loja de Leads ou colar: basta ter nome e telefone.</p>
+            {loja && <EscolherListaLoja onContatos={usarLoja} onCancelar={() => setLoja(false)} />}
             {colar && (
               <div style={{ marginTop: 10 }}>
                 <label htmlFor="disc-colar" className="vx-label">Cole a tabela (primeira linha com os títulos)</label>
