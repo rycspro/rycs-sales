@@ -7,6 +7,7 @@ import ConversaJarvas from "./ConversaJarvas.jsx";
 import ConfigQualificacao from "./qualificacao/ConfigQualificacao.jsx";
 import { useI18n } from "../../lib/i18n.jsx";
 import { nomeAssistente } from "../../../shared/jarvas.js";
+import { mascaraWhatsapp, numeroWhatsappLink } from "../../../shared/onboarding.js";
 import { money } from "../../lib/utils.js";
 import { ACOES } from "../../lib/constants.js";
 import { OBJETIVOS, ORDEM_OBJETIVOS, montarCampanha, custoEstimado } from "../../../shared/objetivosCampanha.js";
@@ -3349,9 +3350,17 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                       {sel && key === "whatsapp" && (
                         <div style={{ padding: "12px 16px", border: "1px solid var(--brand)", borderTop: "none", borderRadius: "0 0 10px 10px", background: "var(--brand-50)", marginBottom: 8 }}>
                           <div className="vx-label" style={{ marginBottom: 6 }}>Número de WhatsApp para suporte</div>
-                          <input className="vx-input" placeholder="+55 (11) 90000-0000"
-                            value={sup.whatsappSuporte !== undefined ? sup.whatsappSuporte : (emp.telefoneEmpresa || "")}
-                            onChange={(e) => setSup("whatsappSuporte", e.target.value)} />
+                          {(() => {
+                            const valorZap = mascaraWhatsapp(sup.whatsappSuporte !== undefined ? sup.whatsappSuporte : (emp.telefoneEmpresa || ""));
+                            const incompleto = valorZap && !numeroWhatsappLink(valorZap);
+                            return (<>
+                              <input className="vx-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+55 (11) 90000-0000"
+                                aria-label="Número de WhatsApp para suporte" aria-invalid={incompleto || undefined}
+                                value={valorZap}
+                                onChange={(e) => setSup("whatsappSuporte", mascaraWhatsapp(e.target.value))} />
+                              {incompleto && <div style={{ fontSize: 12, color: "var(--red)", marginTop: 6 }}>Informe DDD e número completos, por exemplo +55 (15) 99272-6799.</div>}
+                            </>);
+                          })()}
                         </div>
                       )}
                       {sel && key === "email" && (

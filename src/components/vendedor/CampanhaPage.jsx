@@ -22,6 +22,7 @@ import RoteiroGuiado from "../voice/RoteiroGuiado.jsx";
 import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO, STATUS_COMPROVACAO, METODOS_WHATSAPP } from "../../../shared/comprovacaoAtividades.js";
+import { numeroWhatsappLink } from "../../../shared/onboarding.js";
 
 // Campos JSON da campanha podem chegar já como lista/objeto ou como texto.
 const lerCampoJson = (v, padrao) => {
@@ -917,7 +918,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
             if (!sup?.canais?.length) return null;
             const canaisVisiveis = [
               { key: "chat", Icon: MessageCircle, label: "Chat da RYCS", acao: () => setAba("chat") },
-              { key: "whatsapp", Icon: Phone, label: "WhatsApp", acao: () => { const num = (sup.whatsappSuporte || "").replace(/\D/g, ""); if (num) window.open(`https://wa.me/${num}`, "_blank"); } },
+              { key: "whatsapp", Icon: Phone, label: "WhatsApp", acao: () => { const num = numeroWhatsappLink(sup.whatsappSuporte); if (num) window.open(`https://wa.me/${num}`, "_blank"); } },
               { key: "email", Icon: Mail, label: "E-mail", acao: () => { if (sup.emailSuporte) window.open(`mailto:${sup.emailSuporte}`, "_blank"); } },
             ].filter((c) => sup.canais.includes(c.key) && (c.key === "chat" || (c.key === "whatsapp" && sup.whatsappSuporte) || (c.key === "email" && sup.emailSuporte)));
             if (!canaisVisiveis.length) return null;
