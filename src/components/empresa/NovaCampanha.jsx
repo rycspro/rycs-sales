@@ -12,7 +12,7 @@ import { money } from "../../lib/utils.js";
 import { ACOES } from "../../lib/constants.js";
 import { OBJETIVOS, ORDEM_OBJETIVOS, montarCampanha, custoEstimado } from "../../../shared/objetivosCampanha.js";
 import { campanhaPodeSerPublicada, requisitosPublicacao, saldoDisponivel, isPosPago } from "../../../shared/empresa.js";
-import { sugerirValores, sugerirValorVisita } from "../../../shared/valorTarefa.js";
+import { sugerirValores, sugerirValorVisita, sugerirValoresAtividades } from "../../../shared/valorTarefa.js";
 import { takeRateDoPlano } from "../../../shared/planos.js";
 import MultiSelect from "../ui/MultiSelect.jsx";
 import RotaPaises from "../ui/RotaPaises.jsx";
@@ -28,7 +28,7 @@ import {
 } from "../../../shared/campaignEngine.js";
 import { FUNCOES, ORDEM_FUNCOES } from "../../../shared/funcoes.js";
 import { perguntaMetaQuantitativa, calcularPlanejamentoReverso } from "../../../shared/planejamentoReverso.js";
-import { calcularFunilProjecao, entradaDaCampanha } from "../../../shared/funilProjecao.js";
+import { calcularFunilProjecao, entradaDaCampanha, ticketDaCampanha, TAXAS_POR_ORIGEM } from "../../../shared/funilProjecao.js";
 import { CLASSIFICACOES, calcularScore, criarCriterio, perguntasVisiveis } from "../../../shared/qualificacaoLeads.js";
 import { CANAIS_CONFIRMACAO, configConfirmacaoPadrao } from "../../../shared/confirmacaoContato.js";
 import { investimentoRecomendado, capacidadeOperacional } from "../../../shared/otimizacaoVerba.js";
@@ -1372,25 +1372,40 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     setGerandoDescricao(false);
   };
 
+  // "Sugerir valores com IA" na remuneração: usa as atividades já escolhidas
+  // na função aberta (ou sugere as da função, se não houver nenhuma) e
+  // preenche os valores vazios a partir do ticket e das taxas do funil.
   const recomendarAtividades = async () => {
     if (!campanha || recomendandoAtividades) return;
     setRecomendandoAtividades(true);
     try {
-      const r = await api("/campaigns/recomendar-atividades", {
-        objetivo: campanha.objetivo, funcao: campanha.funcao,
-        mercado: campanha.mercado || "", origemLeads: campanha.origemLeads || "",
-        canais: campanha.canais || [], produto: campanha.produto || emp.produto || "",
-      });
-      if (r && !r.error && Array.isArray(r.atividades)) {
-        const novas = r.atividades.map((a) => a.id).filter((id) => !(campanha.acoesAtivas || []).includes(id));
-        if (novas.length > 0) set("acoesAtivas", [...(campanha.acoesAtivas || []), ...novas]);
-        if (r.valores) {
-          const t = { ...(campanha.tarefas || {}) };
-          for (const [k, v] of Object.entries(r.valores)) { if (!t[k]) t[k] = v; }
-          set("tarefas", t);
-        }
+      const isOp = campanha.estruturaComercial === "operacao";
+      const funcoes = isOp ? (campanha.funcoesOperacao || []) : campanha.funcao ? [campanha.funcao] : [];
+      const funcao = (isOp ? campanha.abaRemuneracaoAtiva : campanha.funcao) || funcoes[0] || "";
+      const cfg = isOp ? (campanha[`config_${funcao}`] || {}) : campanha;
+      let atividades = [...(cfg.acoesAtivas || [])];
+      if (!atividades.length) {
+        const r = await api("/campaigns/recomendar-atividades", {
+          objetivo: campanha.objetivo, funcao, mercado: campanha.mercado || "", origemLeads: campanha.origemLeads || "",
+          canais: campanha.canais || [], produto: campanha.produto || emp.produto || "",
+        });
+        atividades = (r && !r.error && Array.isArray(r.atividades) && r.atividades.map((a) => a.id)) || [];
+        if (!atividades.length) atividades = [...(SUGESTOES_ACOES[funcao] || [])];
       }
-    } catch (_) { /* silently fail */ }
+      const ticket = (ticketLocal ? parseBRL(ticketLocal) : 0) || ticketDaCampanha(campanha, emp).valor;
+      const taxas = TAXAS_POR_ORIGEM[campanha.origemLeads] || TAXAS_POR_ORIGEM.ambos;
+      const sug = sugerirValoresAtividades({ ticket, atividades, pctFecha: taxas.pctFecha });
+      const tarefas = { ...(cfg.tarefas || {}) };
+      let preenchidos = 0;
+      if (sug.disponivel) {
+        for (const [id, v] of Object.entries(sug.valores)) { if (!(Number(tarefas[id]) > 0)) { tarefas[id] = v; preenchidos++; } }
+      }
+      if (isOp) set(`config_${funcao}`, { ...cfg, acoesAtivas: atividades, tarefas });
+      else setCampanha((c) => ({ ...c, acoesAtivas: atividades, tarefas }));
+      if (!sug.disponivel) aviso?.(sug.motivo);
+      else if (preenchidos) aviso?.(`Valores sugeridos com base no ticket de ${money(sug.premissas.ticket)}, margem de 30% e fechamento de ${Math.round(sug.premissas.pctFecha * 100)}%. Confira e ajuste.`);
+      else aviso?.("As atividades já têm valores. Zere um valor para receber a sugestão nele.");
+    } catch (e) { aviso?.("Não foi possível sugerir os valores agora. Tente de novo."); }
     setRecomendandoAtividades(false);
   };
 

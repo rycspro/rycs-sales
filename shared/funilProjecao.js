@@ -7,7 +7,7 @@ const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(n(v) * 100) / 100;
 
 // Taxas da planilha por tipo de canal (colunas A e B). "ambos" é a média das duas.
-const TAXAS_POR_ORIGEM = {
+export const TAXAS_POR_ORIGEM = {
   empresa: { canal: "Lead próprio", pctAgenda: 0.247, pctFecha: 0.3, contatosSdrDia: 20 },
   profissional: { canal: "Mineração", pctAgenda: 0.12, pctFecha: 0.2, contatosSdrDia: 120 },
   ambos: { canal: "Lead próprio + mineração", pctAgenda: 0.1835, pctFecha: 0.25, contatosSdrDia: 70 },

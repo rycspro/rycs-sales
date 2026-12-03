@@ -191,3 +191,31 @@ export function valoresDaLiberacao(sub, plano) {
   const { taxa } = calcularValorTarefa(bruto, plano);
   return { bruto, taxa, liquido: bruto, totalDebito: Math.round((bruto + taxa) * 100) / 100 };
 }
+
+// Sugestão por atividade escolhida na campanha ("Remuneração inteligente").
+// Mesma âncora da sugerirValores (um terço da margem que uma reunião agendada
+// gera), com as taxas do funil que a projeção da campanha já usa (agenda,
+// comparecimento e fechamento por origem dos leads). Cada número sai com as
+// premissas, para a empresa conferir e ajustar.
+const PESO_ATIVIDADE = {
+  lead_encontrado: 0.04, lead_cadastrado: 0.05, lead_validado: 0.08,
+  abordagem: 0.15, contato: 0.2, ligacao: 0.35, follow: 0.12,
+  lead_qualificado: 0.5, agendamento: 1, bonus_comparecimento: 0.5,
+  realizada: 1.8, visita: 1, proposta: 3, venda: 12,
+};
+
+export function sugerirValoresAtividades({ ticket, atividades = [], pctComparece = 0.7, pctFecha = 0.25, margem = 0.3 }) {
+  const t = Number(ticket) || 0;
+  if (!t) return { disponivel: false, motivo: "Informe o preço do produto da campanha ou o ticket médio da empresa para sugerir valores." };
+  const base = (t * margem * pctComparece * pctFecha) / 3;
+  const valores = {};
+  for (const id of atividades) {
+    const peso = PESO_ATIVIDADE[id];
+    if (!peso) continue;
+    valores[id] = Math.max(1, arredondar(base * peso));
+  }
+  return {
+    disponivel: true, valores,
+    premissas: { ticket: t, margem, pctComparece, pctFecha },
+  };
+}
