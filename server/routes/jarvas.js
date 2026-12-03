@@ -210,4 +210,183 @@ router.post("/jarvas/voz", async (req, res) => {
   }
 });
 
+// ---- conversa inteligente ---------------------------------------------------
+
+function contextoEmpresa(companyId) {
+  const emp = db.prepare(`
+    SELECT nome, produto, ticket, icp, segmento, nicho, regiao, diferenciais, objecoes,
+           processo, suporteWhatsapp, whatsapp, suporteEmail, emailEmpresa
+    FROM companies WHERE id = ?
+  `).get(companyId);
+  if (!emp) return "Sem dados cadastrados.";
+
+  const materiais = db.prepare(
+    "SELECT categoria, nome FROM materiais WHERE companyId = ? AND ativo = 1 ORDER BY categoria LIMIT 15"
+  ).all(companyId);
+
+  const colaboradores = db.prepare(
+    "SELECT nome, funcao FROM colaboradores WHERE companyId = ? AND status = 'ativo' LIMIT 8"
+  ).all(companyId);
+
+  const produtos = db.prepare(`
+    SELECT titulo, dados FROM company_info_entries
+    WHERE companyId = ? AND secao = 'produtos' AND status = 'salvo' LIMIT 8
+  `).all(companyId);
+
+  const campanhasRecentes = db.prepare(`
+    SELECT titulo, objetivo, publico, regiao
+    FROM campaigns WHERE companyId = ? AND status IN ('ativa', 'encerrada')
+    ORDER BY criadoEm DESC LIMIT 2
+  `).all(companyId);
+
+  const linhas = [`Empresa: ${emp.nome || "—"}`];
+  if (emp.produto) linhas.push(`Produto/serviço: ${emp.produto}`);
+  if (emp.ticket) linhas.push(`Ticket médio: ${emp.ticket}`);
+  if (emp.icp) linhas.push(`Cliente ideal: ${emp.icp}`);
+  if (emp.segmento) linhas.push(`Segmento: ${emp.segmento}${emp.nicho ? ` / ${emp.nicho}` : ""}`);
+  if (emp.regiao) linhas.push(`Região de atuação: ${emp.regiao}`);
+  if (emp.processo) linhas.push(`Processo comercial: ${String(emp.processo).slice(0, 300)}`);
+  if (emp.diferenciais) linhas.push(`Diferenciais: ${String(emp.diferenciais).slice(0, 200)}`);
+  if (emp.objecoes) linhas.push(`Objeções comuns: ${String(emp.objecoes).slice(0, 200)}`);
+
+  if (produtos.length > 0) {
+    const lista = produtos.map((p) => {
+      let preco = "";
+      try { const d = JSON.parse(p.dados || "{}"); if (d.preco) preco = ` (R$ ${d.preco})`; } catch { /* noop */ }
+      return `${p.titulo}${preco}`;
+    }).join(", ");
+    linhas.push(`\nProdutos/serviços cadastrados: ${lista}`);
+  }
+
+  if (materiais.length > 0) {
+    const porCat = {};
+    for (const m of materiais) {
+      (porCat[m.categoria] = porCat[m.categoria] || []).push(m.nome);
+    }
+    linhas.push(`\nMateriais disponíveis: ${Object.entries(porCat).map(([c, ns]) => `${c}: ${ns.join(", ")}`).join(" | ")}`);
+  }
+
+  if (colaboradores.length > 0) {
+    linhas.push(`\nTime interno: ${colaboradores.map((c) => `${c.nome}${c.funcao ? ` (${c.funcao})` : ""}`).join(", ")}`);
+  }
+
+  if (campanhasRecentes.length > 0) {
+    linhas.push(`\nCampanhas anteriores: ${campanhasRecentes.map((c) => `"${c.titulo}" (${c.objetivo}, ${c.publico || "sem público"}, ${c.regiao || "sem região"})`).join("; ")}`);
+  }
+
+  return linhas.join("\n");
+}
+
+const SYSTEM_CONVERSA = `Você é o Rico, especialista comercial da RYCS, plataforma de vendas por comissão.
+Conduza uma conversa curta para coletar o que é essencial para montar a campanha.
+
+DADOS DA EMPRESA:
+{contexto}
+
+O QUE DESCOBRIR:
+1. Objetivo (vender, agendar reuniões, gerar leads, visitas, prospecção, reativação)
+2. Produto ou serviço (se já está no cadastro, confirme apenas se necessário)
+3. Perfil do cliente ideal (se já está no ICP, apenas confirme)
+4. Se já tem contatos ou precisa de clientes novos (origemLeads: empresa, profissional, ambos)
+5. Se vai usar equipe própria ou profissionais da RYCS (modeloTrabalho: remoto, presencial, hibrido)
+6. Quanto quer investir (orcamento em reais; aceite "não sei" como null)
+
+REGRAS:
+- Uma pergunta por vez, curta e simples
+- Se o dado já estiver no cadastro, não pergunte de novo (confirme só se ambíguo)
+- Nunca pergunte sobre: vagas, taxa de conversão, ROI, visitas por dia, remuneração
+- Quando o empresário não souber, recomende você mesmo
+- Respostas curtas e naturais, prontas para voz
+- Português do Brasil, sem jargão comercial
+
+FORMATO DE RESPOSTA (JSON puro, sem markdown):
+{
+  "mensagem": "texto curto para o empresário",
+  "chips": ["opção 1", "opção 2"],
+  "campanha": {
+    "objetivoChave": "vendas|reunioes|leads|visitas|prospeccao|campo|reativacao|completa|null",
+    "objetivo": "descrição do objetivo ou null",
+    "produto": "produto identificado ou null",
+    "publico": "público-alvo ou null",
+    "regiao": "região ou null",
+    "origemLeads": "empresa|profissional|ambos|null",
+    "modeloTrabalho": "remoto|presencial|hibrido|null",
+    "usaTimeInterno": true|false|null,
+    "orcamento": numero_ou_null,
+    "canais": ["whatsapp","ligacao","email"] ou null
+  },
+  "pendentes": ["campos ainda faltantes"],
+  "pronto": false
+}
+
+Regras do campo campanha:
+- Inclua TODOS os campos acumulados, não só os novos
+- pronto = true quando tiver objetivoChave, publico (ou empresa tem ICP), origemLeads e modeloTrabalho
+- chips com no máximo 4 strings simples; pode ser array vazio`;
+
+router.post("/jarvas/conversa", async (req, res) => {
+  if (!["empresa", "admin"].includes(req.user.role))
+    return res.status(403).json({ error: "Apenas empresas" });
+
+  if (!process.env.ANTHROPIC_API_KEY)
+    return res.status(503).json({ error: "IA não configurada.", fallback: true });
+
+  const companyId = req.user.role === "empresa" ? req.user.entityId : req.body.companyId;
+  if (!companyId) return res.status(400).json({ error: "companyId obrigatório" });
+
+  const { historico = [], mensagem = "" } = req.body;
+  if (!mensagem) return res.status(400).json({ error: "mensagem é obrigatória" });
+
+  const system = SYSTEM_CONVERSA.replace("{contexto}", contextoEmpresa(companyId));
+
+  // Monta turns: mantém alternância user/assistant, limitando a 20 turns
+  const turns = historico.slice(-20).filter((t) => t.role && t.content);
+  // Adiciona mensagem atual se não for a última
+  const ultimo = turns[turns.length - 1];
+  if (!ultimo || ultimo.role !== "user" || ultimo.content !== mensagem) {
+    turns.push({ role: "user", content: mensagem });
+  }
+
+  try {
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 30000 });
+
+    const r = await client.messages.create({
+      model: "claude-sonnet-5",
+      max_tokens: 500,
+      system,
+      messages: turns,
+    });
+
+    const texto = r.content.map((b) => b.text || "").join("").replace(/```json|```/g, "").trim();
+    const inicio = texto.indexOf("{");
+    const fim = texto.lastIndexOf("}");
+    if (inicio < 0 || fim <= inicio) throw new Error("resposta sem JSON");
+    const json = JSON.parse(texto.slice(inicio, fim + 1));
+
+    const c = json.campanha || {};
+    return res.json({
+      mensagem: String(json.mensagem || "Pode continuar.").slice(0, 500),
+      chips: Array.isArray(json.chips) ? json.chips.slice(0, 4).map(String) : [],
+      campanha: {
+        objetivoChave: c.objetivoChave || null,
+        objetivo: c.objetivo || null,
+        produto: c.produto || null,
+        publico: c.publico || null,
+        regiao: c.regiao || null,
+        origemLeads: c.origemLeads || null,
+        modeloTrabalho: c.modeloTrabalho || null,
+        usaTimeInterno: c.usaTimeInterno ?? null,
+        orcamento: c.orcamento != null ? Number(c.orcamento) : null,
+        canais: Array.isArray(c.canais) ? c.canais : null,
+      },
+      pendentes: Array.isArray(json.pendentes) ? json.pendentes : [],
+      pronto: !!json.pronto,
+    });
+  } catch (err) {
+    console.error("[jarvas/conversa]", err.message);
+    return res.status(502).json({ error: "A IA não respondeu agora. Tente de novo.", fallback: false });
+  }
+});
+
 export default router;
