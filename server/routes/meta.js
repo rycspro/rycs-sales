@@ -5,6 +5,7 @@ import { processarRespostas as processarRespostasReativacao } from "../services/
 import { randomBytes } from "crypto";
 import { separarAviso, receberAviso as receberAvisoWhatsapp } from "../services/canaisWhatsapp.js";
 import { receberAviso as receberAvisoInstagram } from "../services/canaisInstagram.js";
+import { receberAviso as receberAvisoMessenger } from "../services/canaisMessenger.js";
 import { receberAvisoGrupo } from "../services/grupoSuporte.js";
 import {
   metaConfigurada, urlLogin, concluirLogin, conexaoDe, resumoConexao, opcoesDisponiveis,
@@ -44,6 +45,8 @@ metaPublico.post("/webhooks/meta", (req, res) => {
   res.sendStatus(200);
   setImmediate(() => {
     if (req.body?.object === "instagram") return tratar("instagram", () => receberAvisoInstagram(req.body));
+    // Páginas: Messenger e comentários. Os leads de anúncios seguem abaixo.
+    if (req.body?.object === "page") tratar("messenger", () => receberAvisoMessenger(req.body));
     // Números das empresas e dos vendedores não passam pela caixa da RYCS.
     const { rycs, clientes } = separarAviso(req.body);
     if (clientes) tratar("canais", () => receberAvisoWhatsapp(clientes));

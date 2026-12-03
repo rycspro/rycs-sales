@@ -272,25 +272,21 @@ function ToggleCandidaturas({ c, onToggle }) {
   );
 }
 
-// Etapas do wizard (espelham PASSOS de NovaCampanha) — para rotular a etapa
-// atual do rascunho no card.
-const PASSOS_WIZARD = ["Objetivo", "Estrutura", "Perfil profissional", "Ações & Remuneração", "Revisão"];
+// Etapas do wizard (espelham PASSOS_CURTOS de NovaCampanha, índices 0-6)
+const PASSOS_WIZARD = [
+  "Tipo de campanha",
+  "O que você precisa?",
+  "Operação",
+  "Profissionais",
+  "Ações",
+  "Pagamentos",
+  "Revisão",
+];
 
-// Progresso REAL do rascunho: proporção de configurações significativas já
-// preenchidas. Sem percentual fictício — cada item reflete um dado de verdade.
+// Progresso baseado na etapa em que o rascunho foi salvo pela última vez.
 function progressoRascunho(c) {
-  const checks = [
-    !!(c.titulo && c.titulo.trim() && c.titulo !== "Campanha sem título"),
-    !!(c.objetivoUI || c.objetivo),
-    !!c.modeloTrabalho,
-    !!c.funcao,
-    !!(c.publico && String(c.publico).trim()),
-    Array.isArray(c.canais) && c.canais.length > 0,
-    Array.isArray(c.acoesAtivas) && c.acoesAtivas.length > 0,
-    Object.values(c.tarefas || {}).some((v) => Number(v) > 0),
-    Number(c.orcamento) > 0,
-  ];
-  return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  const passo = Number(c.passoWizard) || 0;
+  return Math.min(100, Math.round((passo / (PASSOS_WIZARD.length - 1)) * 100));
 }
 
 function dataEdicao(c) {
@@ -1008,7 +1004,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         // Criar campanha (manual ou com IA) é liberado em todos os planos,
         // inclusive o gratuito: todo mundo tem direito à campanha criada por IA.
         // O plano e o caixa só pesam na hora de PUBLICAR, não de criar.
-        setCriarComIA(ia); setCriando(true);
+        setRascunhoEdicao(null); setCriarComIA(ia); setCriando(true);
       }}
       onArquivar={arquivarCampanha}
       onExcluir={excluirCampanha}
@@ -1081,14 +1077,69 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     </section>
 
     {!!existente?.candidaturas?.length && <section className="vx-card" style={{ padding: 18, marginTop: 16 }}>
-      <div className="vx-disp" style={{ fontSize: 17, marginBottom: 10 }}>Candidaturas</div>
+      <div className="vx-disp" style={{ fontSize: 17, marginBottom: 10 }}>Candidaturas e treinamento</div>
       <div className="vx-grid">
         {existente.candidaturas.map((app) => {
           const profissional = db.sellers.find((s) => s.id === app.sellerId);
-          return <div key={app.id} className="vx-row" style={{ padding: 10, borderBottom: "1px solid var(--border)" }}>
-            <div><b style={{ fontSize: 13.5 }}>{profissional?.nome || "Profissional"}</b><div className="vx-mut" style={{ fontSize: 12 }}>{app.status}</div></div>
-            {app.status === "pendente" && <div style={{ display: "flex", gap: 7 }}><button className="vx-btn vx-btn-sm" onClick={() => decidirCandidatura(app, "recusado")}>Recusar</button><button className="vx-btn vx-btn-primary vx-btn-sm" onClick={() => decidirCandidatura(app, "aprovado")}>Aprovar</button></div>}
-          </div>;
+          const prog = app.progressoTreinamento || {};
+          const modulos = existente.treinamento || [];
+          const temTreinamento = (existente.modalidadeTreinamento && existente.modalidadeTreinamento !== "sem") || modulos.length > 0;
+          const totalMods = modulos.length + (existente.validacaoTreinamento === "teste" ? 1 : 0);
+          const concluidos = totalMods ? Object.keys(prog).filter((k) => prog[k]).length : 0;
+          const pct = totalMods ? Math.round((concluidos / totalMods) * 100) : 0;
+          const statusTrein = app.treinamentoStatus || (
+            !temTreinamento ? null :
+            app.treinamentoAprovado ? "aprovado" :
+            concluidos === 0 ? "nao_iniciado" :
+            concluidos < totalMods ? "em_andamento" :
+            existente.validacaoTreinamento === "avaliacao" ? "aguardando_avaliacao" : "aprovado"
+          );
+          const labelStatus = {
+            nao_iniciado: "Não iniciado",
+            em_andamento: "Em andamento",
+            aguardando_avaliacao: "Aguardando avaliação",
+            aprovado: "Aprovado",
+            nao_aprovado: "Não aprovado",
+          };
+          const corStatus = { nao_iniciado: "var(--muted)", em_andamento: "var(--amber,#D97706)", aguardando_avaliacao: "var(--brand)", aprovado: "#16a34a", nao_aprovado: "#dc2626" };
+          return (
+            <div key={app.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border)" }}>
+              <div className="vx-row" style={{ alignItems: "center" }}>
+                <div>
+                  <b style={{ fontSize: 13.5 }}>{profissional?.nome || "Profissional"}</b>
+                  <div className="vx-mut" style={{ fontSize: 12 }}>
+                    {app.status === "aprovado" ? "Aprovado na campanha" : app.status === "pendente" ? "Aguardando aprovação" : app.status}
+                    {temTreinamento && statusTrein && (
+                      <span style={{ marginLeft: 8, color: corStatus[statusTrein] || "var(--muted)", fontWeight: 600 }}>· {labelStatus[statusTrein] || statusTrein}</span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+                  {app.status === "pendente" && <>
+                    <button className="vx-btn vx-btn-sm" onClick={() => decidirCandidatura(app, "recusado")}>Recusar</button>
+                    <button className="vx-btn vx-btn-primary vx-btn-sm" onClick={() => decidirCandidatura(app, "aprovado")}>Aprovar</button>
+                  </>}
+                  {app.status === "aprovado" && temTreinamento && statusTrein === "aguardando_avaliacao" && (
+                    <button className="vx-btn vx-btn-sm vx-btn-primary"
+                      onClick={async () => {
+                        await apiPatch(`/campaigns/${existente.id}/candidatura/${app.id}`, { treinamentoAprovado: true, treinamentoStatus: "aprovado" });
+                        aviso("Treinamento aprovado. Profissional liberado.");
+                      }}>
+                      Aprovar treinamento
+                    </button>
+                  )}
+                </div>
+              </div>
+              {temTreinamento && app.status === "aprovado" && totalMods > 0 && (
+                <div style={{ marginTop: 6 }}>
+                  <div style={{ height: 4, borderRadius: 2, background: "var(--border)", overflow: "hidden" }}>
+                    <div style={{ height: "100%", width: `${pct}%`, background: pct === 100 ? "#16a34a" : "var(--brand)", borderRadius: 2, transition: "width .3s" }} />
+                  </div>
+                  <div className="vx-mut" style={{ fontSize: 11, marginTop: 2 }}>{concluidos}/{totalMods} módulos · {pct}%</div>
+                </div>
+              )}
+            </div>
+          );
         })}
       </div>
     </section>}
@@ -1102,14 +1153,14 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
           {diag.bloqueios.length > 0 && <div style={{ marginTop: 6 }}>
             {diag.bloqueios.map((b, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--red)", marginTop: 3 }}>
-                <AlertCircle size={13} /> {b}
+                <AlertCircle size={13} /> {b.msg}
               </div>
             ))}
           </div>}
           {diag.recomendacoes.length > 0 && <div style={{ marginTop: 6 }}>
             {diag.recomendacoes.map((r, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--amber)", marginTop: 3 }}>
-                <CheckCircle2 size={13} /> {r}
+                <CheckCircle2 size={13} /> {r.msg}
               </div>
             ))}
           </div>}

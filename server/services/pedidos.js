@@ -52,9 +52,23 @@ const serial = (p) => p && { ...p, cliente: ler(p.cliente, {}), itens: ler(p.ite
 const bruto = (companyId, id) => db.prepare("SELECT * FROM pedidos WHERE id = ? AND companyId = ?").get(String(id || ""), companyId);
 export const pedidoDe = (companyId, id) => serial(bruto(companyId, id));
 
-export function listarPedidos(companyId, { status = "" } = {}) {
-  return db.prepare(`SELECT p.id, p.numero, p.status, p.cliente, p.total, p.erpNumero, p.erro, p.criadoEm, p.enviadoEm, v.canal FROM pedidos p LEFT JOIN canais_conversas v ON v.id = p.conversaId
-    WHERE p.companyId = ? ${status ? "AND p.status = ?" : ""} ORDER BY p.criadoEm DESC LIMIT 300`).all(companyId, ...(status ? [status] : [])).map((p) => ({ ...p, cliente: ler(p.cliente, {}).nome || "" }));
+export function listarPedidos(companyId, { status = "", origem = "", dataInicio = null, dataFim = null } = {}) {
+  const conds = ["p.companyId = ?"];
+  const params = [companyId];
+  if (status) { conds.push("p.status = ?"); params.push(status); }
+  if (origem) { conds.push("v.canal = ?"); params.push(origem); }
+  if (dataInicio) { conds.push("p.criadoEm >= ?"); params.push(dataInicio); }
+  if (dataFim) { conds.push("p.criadoEm <= ?"); params.push(dataFim); }
+  return db.prepare(`SELECT p.id, p.numero, p.status, p.cliente, p.total, p.erpNumero, p.erro, p.criadoEm, p.enviadoEm, v.canal FROM pedidos p LEFT JOIN canais_conversas v ON v.id = p.conversaId WHERE ${conds.join(" AND ")} ORDER BY p.criadoEm DESC LIMIT 300`).all(...params).map((p) => ({ ...p, cliente: ler(p.cliente, {}).nome || "" }));
+}
+
+export function statsPedidos(companyId) {
+  const rows = db.prepare("SELECT status, COUNT(*) as cnt, SUM(total) as soma FROM pedidos WHERE companyId = ? AND status != 'cancelado' GROUP BY status").all(companyId);
+  const total = rows.reduce((s, r) => s + r.cnt, 0);
+  const valorTotal = rows.reduce((s, r) => s + (r.soma || 0), 0);
+  const aguardandoAprovacao = rows.find((r) => r.status === "rascunho")?.cnt || 0;
+  const aprovados = rows.filter((r) => ["aprovado", "enviado", "enviando"].includes(r.status)).reduce((s, r) => s + r.cnt, 0);
+  return { total, valorTotal, aguardandoAprovacao, aprovados };
 }
 
 // ── Catálogo: ERP + serviços cadastrados na RYCS ──────────────────────────
@@ -144,13 +158,26 @@ function inserir(companyId, userId, dados, extra = {}) {
 export const criarManual = (companyId, userId, dados) => inserir(companyId, userId, dados || {});
 
 export async function gerar(companyId, userId, { conversaId = "", leadId = "" }) {
-  const conversa = conversaId ? db.prepare(`SELECT * FROM canais_conversas WHERE id = ? AND companyId = ? AND (sellerId IS NULL OR leadId IS NOT NULL)`).get(conversaId, companyId) : null;
-  if (conversaId && !conversa) throw erro("Conversa não encontrada.", 404);
-  const lead = db.prepare("SELECT * FROM leads WHERE id = ? AND companyId = ?").get(leadId || conversa?.leadId || "", companyId) || null;
+  const r = await rascunho(companyId, { conversaIds: conversaId ? [conversaId] : [], leadId });
+  return inserir(companyId, userId, r, { conversaId: r.conversaId, leadId: r.leadId, fontes: r.fontes, motor: r.motor });
+}
+
+// Monta o rascunho cruzando as fontes escolhidas (conversas do WhatsApp/Instagram,
+// lead da RYCS e cliente do ERP) sem gravar nada: quem chama decide se salva.
+export async function rascunho(companyId, { conversaIds = [], leadId = "", erpClienteId = "" }) {
+  const conversas = [...new Set(conversaIds.map(String).filter(Boolean))].slice(0, 10).map((id) => {
+    const v = db.prepare(`SELECT * FROM canais_conversas WHERE id = ? AND companyId = ? AND (sellerId IS NULL OR leadId IS NOT NULL)`).get(id, companyId);
+    if (!v) throw erro("Conversa não encontrada.", 404);
+    return v;
+  });
+  const conversa = conversas[0] || null;
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ? AND companyId = ?").get(leadId || conversas.find((v) => v.leadId)?.leadId || "", companyId) || null;
   if (leadId && !lead) throw erro("Lead não encontrado.", 404);
-  if (!conversa && !lead) throw erro("Escolha uma conversa ou um lead.");
+  const erpCliente = erpClienteId ? db.prepare("SELECT * FROM erp_contatos WHERE companyId = ? AND externoId = ?").get(companyId, String(erpClienteId)) : null;
+  if (erpClienteId && !erpCliente) throw erro("Cliente do ERP não encontrado.", 404);
+  if (!conversas.length && !lead && !erpCliente) throw erro("Escolha ao menos uma fonte: conversa, lead ou cliente do ERP.");
   // Lead sem conversa informada: usa as conversas ligadas a ele.
-  const ids = conversa ? [conversa.id] : db.prepare("SELECT id FROM canais_conversas WHERE leadId = ? AND companyId = ?").all(lead.id, companyId).map((r) => r.id);
+  const ids = conversas.length ? conversas.map((v) => v.id) : lead ? db.prepare("SELECT id FROM canais_conversas WHERE leadId = ? AND companyId = ?").all(lead.id, companyId).map((r) => r.id) : [];
   const msgs = ids.length ? db.prepare(`SELECT m.id, m.direcao, m.tipo, m.texto, m.em, v.canal FROM canais_mensagens m JOIN canais_conversas v ON v.id = m.conversaId
     WHERE m.conversaId IN (${ids.map(() => "?").join(",")}) AND m.texto != '' ORDER BY m.em DESC LIMIT 120`).all(...ids).reverse() : [];
 
@@ -166,13 +193,19 @@ export async function gerar(companyId, userId, { conversaId = "", leadId = "" })
   const fontes = [];
   const c = {};
   const por = (campo, valor, origem, detalhe) => { if (valor && !c[campo]) { c[campo] = valor; fontes.push({ campo, origem, detalhe }); } };
+  // Cliente do ERP escolhido pela empresa vale mais que qualquer inferência.
+  if (erpCliente) {
+    c.erpId = erpCliente.externoId;
+    fontes.push({ campo: "erpId", origem: "erp", detalhe: `Cliente escolhido no ERP: ${erpCliente.nome}` });
+    for (const k of ["nome", "documento", "email", "telefone"]) por(k, erpCliente[k], "erp", "Cadastro do cliente");
+  }
   // Ordem: o que o cliente escreveu, o lead da RYCS, o perfil da conversa.
   const canal = conversa?.canal || msgs.at(-1)?.canal || "whatsapp";
   for (const [k, x] of Object.entries(lido.cliente)) por(k, x.valor, canal, x.mensagem ? trecho(x.mensagem) : "Escrito pelo cliente na conversa");
   if (lead) { por("nome", lead.nome, "rycs", "Lead"); por("telefone", lead.telefone, "rycs", "Lead"); por("email", lead.email, "rycs", "Lead"); }
   if (conversa) { por("nome", conversa.nome || (conversa.usuario ? `@${conversa.usuario}` : ""), canal, "Perfil do contato"); por("telefone", conversa.telefone, canal, "Número da conversa"); }
   // Cliente já cadastrado no ERP: completa o que faltou e evita cadastro repetido.
-  const noErp = contatoDoErp(companyId, c);
+  const noErp = erpCliente ? null : contatoDoErp(companyId, c);
   if (noErp) {
     c.erpId = noErp.externoId;
     fontes.push({ campo: "erpId", origem: "erp", detalhe: `Cliente encontrado no ERP: ${noErp.nome}` });
@@ -183,7 +216,7 @@ export async function gerar(companyId, userId, { conversaId = "", leadId = "" })
     fontes.push({ campo: "item", origem: canalDe.get(i.mensagem) || canal, detalhe: `${i.produto.nome}: "${trecho(i.mensagem)}"`, mensagem: i.mensagem, ...(i.quantidadeInformada ? {} : { aviso: "Quantidade não informada na conversa: confira." }) });
     return { erpId: i.produto.erpId, codigo: i.produto.codigo, nome: i.produto.nome, unidade: i.produto.unidade, quantidade: i.quantidade, valor: i.produto.preco, origem: i.produto.origem };
   });
-  return inserir(companyId, userId, { cliente: c, itens, observacoes: lido.observacoes }, { conversaId: conversa?.id || ids[0] || null, leadId: lead?.id || null, fontes, motor });
+  return { cliente: c, itens, observacoes: lido.observacoes, conversaId: conversa?.id || ids[0] || null, leadId: lead?.id || null, fontes, motor, canal: conversa ? canal : lead ? "rycs" : "erp" };
 }
 
 // ── Editar, aprovar e enviar ──────────────────────────────────────────────

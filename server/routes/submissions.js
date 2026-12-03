@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { bloqueioLeadQualificado, leadQualificadoJaRemunerado } from "../services/qualificacaoLeads.js";
 import { enviarDataUri } from "../services/midia.js";
 import { repassarSaldoAutomatico } from "./payments.js";
 import db, { uid, agora } from "../db.js";
@@ -53,6 +54,10 @@ router.post("/submissions", async (req, res) => {
       if (!lead) return res.status(422).json({ error: "Lead não pertence a esta campanha e profissional" });
       if (!dadosAgendamentoCorrespondemAoLead(prova, lead))
         return res.status(422).json({ error: "Nome e telefone da comprovação devem corresponder ao lead selecionado" });
+    }
+    if (tipo === "lead_qualificado") {
+      const bloqueio = bloqueioLeadQualificado({ campanha, sellerId, leadId });
+      if (bloqueio) return res.status(bloqueio.status).json({ error: bloqueio.error });
     }
   }
 
@@ -116,6 +121,10 @@ router.post("/submissions", async (req, res) => {
 
   const id = uid();
   try { db.transaction(() => {
+    // Rechecagem dentro da transação: dois envios simultâneos do mesmo lead
+    // qualificado não podem gerar dois pagamentos.
+    if (tipo === "lead_qualificado" && campanha && leadId && leadQualificadoJaRemunerado(campanha.id, leadId))
+      throw new Error("Este lead qualificado já gerou uma remuneração nesta campanha.");
     db.prepare(`
       INSERT INTO submissions (id, sellerId, companyId, campaignId, leadId, tipo, valor, liquido, prova, status, confianca, motivo, fonte, idempotencyKey, confirmacaoExigida, criadoEm)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

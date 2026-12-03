@@ -5,7 +5,7 @@ import {
   TrendingUp, Unlink, Upload, UserMinus, UsersRound, X,
   Laptop, MapPin, Building2, Globe, MessageCircle, Phone, Mail, Eye, EyeOff, Lock,
   FileText, Download, Trash2, Database, UserPlus, Shuffle, Filter, List, Users,
-  Sparkles, ChevronDown,
+  Sparkles, ChevronDown, HelpCircle, DollarSign, Handshake,
 } from "lucide-react";
 import { api, apiPatch } from "../../lib/api.js";
 import { money } from "../../lib/utils.js";
@@ -20,6 +20,7 @@ import { lerArquivoLeads, sugerirMapeamento } from "../../lib/importers.js";
 import PipelineKanban from "./PipelineKanban.jsx";
 import ComissoesPanel from "./ComissoesPanel.jsx";
 import CriadorCampos from "./CriadorCampos.jsx";
+import AcompanhamentoQualificacao from "./qualificacao/AcompanhamentoQualificacao.jsx";
 import { CLASSIFICACOES } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 
@@ -363,6 +364,7 @@ function MonitoramentoCampanha({ campanha, tarefas, leads, profissionais, dados 
     </Sec>
 
     <Sec id="qualificacao" titulo="Qualificação de leads">
+      {campanha.qualificacaoConfig?.ativa ? <AcompanhamentoQualificacao campanha={campanha} /> : <>
       <div style={{ display: "flex", gap: 16, marginBottom: 10, fontSize: 12.5 }}>
         <span>Total: <b>{totalLeads}</b></span>
         <span>Qualificados: <b>{leadsComScore.length}</b></span>
@@ -382,6 +384,7 @@ function MonitoramentoCampanha({ campanha, tarefas, leads, profissionais, dados 
       ) : (
         <div className="vx-mut" style={{ fontSize: 12.5 }}>Nenhum lead qualificado ainda.</div>
       )}
+      </>}
     </Sec>
 
     <Sec id="confirmacao" titulo="Confirmação de contato">
@@ -540,8 +543,14 @@ export default function CampaignDetail({ campanha, db, onVoltar, onEditar, onSta
   const [vinculos, setVinculos] = useState([]);
   const [duplicando, setDuplicando] = useState(false);
   const [removendoProf, setRemovendoProf] = useState(null);
+  const [projecaoFunil, setProjecaoFunil] = useState(null);
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: "auto" }); }, []);
+
+  useEffect(() => {
+    if (!campanha?.id) return;
+    api(`/campaigns/${campanha.id}/projecao-funil`).then(setProjecaoFunil).catch(() => {});
+  }, [campanha?.id]);
 
   useEffect(() => {
     let ativo = true;
@@ -758,6 +767,95 @@ export default function CampaignDetail({ campanha, db, onVoltar, onEditar, onSta
           <div className="vx-chart-source">Base: {dados.origem.investimento}.</div>
         </section>
       </div>
+
+      {/* ── Projeção de resultados com IA (lógica do funil) ─── */}
+      {projecaoFunil?.projecao && (() => {
+        const pf = projecaoFunil.projecao;
+        const f = pf.funil;
+        const fin = pf.financeiro;
+        const eq = pf.equipe;
+        const temTicket = projecaoFunil.ticketInformado;
+        if (f.contatos <= 0) return null;
+        const num = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+        const stats = [
+          { Icon: Phone, label: "Contatos trabalhados", valor: num(f.contatos) },
+          { Icon: CalendarCheck, label: "Reuniões agendadas", valor: num(f.agendamentos) },
+          { Icon: UsersRound, label: "Reuniões realizadas", valor: num(f.reunioesRealizadas) },
+          { Icon: Target, label: "Vendas estimadas", valor: num(f.vendas) },
+          { Icon: DollarSign, label: "Custo por venda", valor: f.vendas > 0 ? money(fin.cac) : "—", mono: true },
+          { Icon: TrendingUp, label: "ROI", valor: temTicket ? `${num(fin.roi)}%` : "—", mono: true },
+        ];
+        return <section className="vx-card" style={{ padding: 20, marginTop: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <Sparkles size={18} color="var(--brand)" />
+            <h2 className="vx-disp" style={{ margin: 0, fontSize: 16 }}>Projeção de resultados com IA</h2>
+          </div>
+          <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 16px" }}>Baseado no investimento e benchmarks comerciais.</p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10, marginBottom: 16 }}>
+            {stats.map(({ Icon, label, valor, mono }) => (
+              <div key={label} className="vx-card" style={{ padding: 14, textAlign: "center", position: "relative" }}>
+                <Icon size={18} color="var(--brand)" style={{ marginBottom: 6 }} />
+                <div style={{ fontSize: 24, fontWeight: 800, fontFamily: mono ? "var(--font-mono)" : undefined, color: "var(--brand)" }}>{valor}</div>
+                <div className="vx-mut" style={{ fontSize: 11.5 }}>{label}</div>
+                <HelpCircle size={14} color="var(--muted)" style={{ position: "absolute", top: 8, right: 8, cursor: "help" }} title={label} />
+              </div>
+            ))}
+          </div>
+
+          {temTicket ? (
+            <div style={{ background: "var(--brand)", borderRadius: 12, padding: "18px 24px", color: "#fff", textAlign: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 2 }}>
+                <span style={{ fontWeight: 800, fontSize: 14, letterSpacing: 0.5, textTransform: "uppercase" }}>Faturamento bruto estimado</span>
+                <HelpCircle size={14} style={{ opacity: 0.7, cursor: "help" }} title="Receita total projetada considerando o funil e o ticket médio do produto." />
+              </div>
+              <div style={{ fontSize: 32, fontWeight: 900, fontFamily: "var(--font-mono)", margin: "6px 0" }}>{money(fin.faturamento)}</div>
+              <div style={{ display: "flex", justifyContent: "center", gap: 20, fontSize: 12, opacity: 0.85, flexWrap: "wrap", marginTop: 8 }}>
+                <span>Lucro: <b>{money(fin.lucro)}</b></span>
+                <span>Margem: <b>{num(fin.margem)}%</b></span>
+                <span>Cada R$ 1 retorna: <b>{money(fin.retornoPorReal)}</b></span>
+              </div>
+            </div>
+          ) : (
+            <div style={{ background: "var(--brand)", borderRadius: 12, padding: "18px 24px", color: "#fff", textAlign: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 2 }}>
+                <span style={{ fontWeight: 800, fontSize: 14, letterSpacing: 0.5, textTransform: "uppercase" }}>Faturamento bruto estimado</span>
+                <HelpCircle size={14} style={{ opacity: 0.7 }} />
+              </div>
+              <div style={{ fontSize: 24, fontWeight: 700, margin: "6px 0" }}>—</div>
+              <div style={{ fontSize: 12.5, opacity: 0.8 }}>Informe o preço dos produtos para calcular</div>
+            </div>
+          )}
+
+          {(eq.sdrsNecessarios > 0 || eq.closersNecessarios > 0) && (
+            <div style={{ display: "flex", gap: 12, marginTop: 14, fontSize: 12.5 }}>
+              <span className="vx-chip"><UsersRound size={12} /> {eq.sdrsNecessarios} SDR(s) necessário(s)</span>
+              <span className="vx-chip"><Handshake size={12} /> {eq.closersNecessarios} closer(s) necessário(s)</span>
+            </div>
+          )}
+
+          {fin.custoTotal > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8, marginTop: 14, fontSize: 12 }}>
+              {[
+                ["Custo de mídia", fin.custoMidia],
+                ["Custo dos SDRs", fin.custoSdrs],
+                ["Custo dos closers", fin.custoClosers],
+                ["Taxas e impostos", fin.taxasImpostos],
+                ["Custo total", fin.custoTotal],
+                ["CAC aquisição", fin.cacAquisicao],
+              ].map(([label, valor]) => (
+                <div key={label} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+                  <span className="vx-mut">{label}</span>
+                  <b className="vx-mono">{money(valor)}</b>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="vx-chart-source" style={{ marginTop: 10 }}>Projeção baseada na verba, taxas de conversão e remuneração configurada. Ajuste os parâmetros da campanha para refinar.</div>
+        </section>;
+      })()}
+
       {vinculos.length > 0 && (
         <section className="vx-card" style={{ padding: 18, marginTop: 16 }}>
           <div className="vx-row" style={{ marginBottom: 10 }}>
@@ -1565,6 +1663,14 @@ function LeadsCampanha({ campanha, profissionais, onRecarregar }) {
             </div>
           )}
         </div>
+      )}
+
+      {campanha.qualificacaoConfig?.ativa && (
+        <section className="vx-card" style={{ padding: 16, marginBottom: 16 }} aria-labelledby={`qualif-leads-${campanha.id}`}>
+          <div className="vx-eyebrow">Qualificação</div>
+          <h3 id={`qualif-leads-${campanha.id}`} style={{ margin: "4px 0 10px", fontSize: 15, fontWeight: 700 }}>Acompanhamento da qualificação</h3>
+          <AcompanhamentoQualificacao campanha={campanha} />
+        </section>
       )}
 
       <div className="vx-grid vx-g2" style={{ marginBottom: 16 }}>

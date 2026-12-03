@@ -48,7 +48,8 @@ router.post("/erp/bling/iniciar", soEmpresa, rota((req, res) => {
 router.post("/erp/sincronizar", soEmpresa, rota((req, res) => { erp.sincronizarEmSegundoPlano(req.user.entityId); res.json({ ok: true }); }));
 router.delete("/erp", soEmpresa, rota((req, res) => { erp.desconectarErp(req.user.entityId); res.json({ ok: true }); }));
 
-router.get("/pedidos", soEmpresa, rota((req, res) => res.json({ pedidos: pedidos.listarPedidos(req.user.entityId, { status: String(req.query.status || "") }), erp: erp.resumoErp(req.user.entityId) })));
+router.get("/pedidos/stats", soEmpresa, rota((req, res) => res.json(pedidos.statsPedidos(req.user.entityId))));
+router.get("/pedidos", soEmpresa, rota((req, res) => res.json({ pedidos: pedidos.listarPedidos(req.user.entityId, { status: String(req.query.status || ""), origem: String(req.query.origem || ""), dataInicio: req.query.dataInicio ? Number(req.query.dataInicio) : null, dataFim: req.query.dataFim ? Number(req.query.dataFim) : null }), erp: erp.resumoErp(req.user.entityId) })));
 router.get("/pedidos/catalogo", soEmpresa, rota((req, res) => res.json({ produtos: pedidos.catalogo(req.user.entityId, String(req.query.busca || "")) })));
 router.get("/pedidos/clientes", soEmpresa, rota((req, res) => res.json({ clientes: erp.buscarContatos(req.user.entityId, String(req.query.busca || "")) })));
 router.post("/pedidos", soEmpresa, rota((req, res) => res.json(pedidos.criarManual(req.user.entityId, req.user.id, req.body))));

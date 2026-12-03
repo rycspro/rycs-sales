@@ -13,9 +13,12 @@ import { useRota, guardarConvite, guardarConviteOnboarding, lerConviteOnboarding
 import EtapaAcesso from "./components/onboarding/EtapaAcesso.jsx";
 import EntradaEmpresa from "./components/auth/EntradaEmpresa.jsx";
 import ConfirmarEmail from "./components/auth/ConfirmarEmail.jsx";
+import ConviteEquipe from "./components/auth/ConviteEquipe.jsx";
 import ConfirmarContato from "./components/auth/ConfirmarContato.jsx";
 const LandingPage = lazy(() => import("./components/LandingPage.jsx"));
+const EquipeApp = lazy(() => import("./components/equipe/EquipeApp.jsx"));
 const Vendedor = lazy(() => import("./components/vendedor/index.jsx"));
+const AreaEquipe = lazy(() => import("./components/admin/AreaEquipe.jsx"));
 const Empresa = lazy(() => import("./components/empresa/index.jsx"));
 const Admin = lazy(() => import("./components/admin/index.jsx"));
 const PropostaPlano = lazy(() => import("./components/empresa/PropostaPlano.jsx"));
@@ -84,7 +87,7 @@ export default function App() {
   const [user, setUser] = useState(() => previaQualificacao ? { role: "empresa", email: "preview@local" } : null);
   const [toast, setToast] = useState("");
   const [environment, setEnvironment] = useState("production");
-  const [nav, setNav] = useState({ vendedor: "oportunidades", empresa: previaQualificacao ? (previaEmpresa ? "inicio" : "academy") : "inicio", admin: "dashboard" });
+  const [nav, setNav] = useState({ vendedor: "oportunidades", empresa: previaQualificacao ? (previaEmpresa ? "inicio" : "academy") : "inicio", admin: "dashboard", cs: "roteiro-cs" });
   useEffect(() => {
     const isDark = document.documentElement.classList.contains("dark");
     const bg = isDark ? "#0B1121" : "#F2F4F8";
@@ -159,6 +162,8 @@ export default function App() {
   const carregarState = useCallback(async (usr) => {
     const u = usr || userRef.current;
     if (!u) return;
+    // Conta de membro de equipe não tem painel próprio: usa só o ambiente /equipe.
+    if (u.role === "membro") { setDb((d) => ({ ...d, role: u.role })); marcarCarga("ok"); return; }
     const state = await api("/state");
     if (!state?.sellers) {
       // Sem dados ainda: fixa o papel para a interface conseguir renderizar.
@@ -235,7 +240,7 @@ export default function App() {
     if (r?.error) { if (!silencioso) setToast(r.error); return { ok: false, error: r.error }; }
     if (r?.id) {
       const roleEsperado = tipoConta === "profissional" ? "vendedor" : tipoConta === "empresa" ? "empresa" : null;
-      if (roleEsperado && r.role !== roleEsperado) {
+      if (roleEsperado && r.role !== roleEsperado && r.role !== "membro") {
         await api("/auth/logout", {});
         return { ok: false, roleErrado: r.role };
       }
@@ -344,11 +349,24 @@ export default function App() {
 
   const entrarComoAdmin = async (u) => { setUser(u); userRef.current = u; await carregarState(u); };
 
+  // Equipe interna das empresas: convite e ambiente do colaborador.
+  if (rota.tipo === "equipe" || user?.role === "membro") {
+    return (
+      <div className="vx-app">
+        <style>{CSS}</style>
+        <Suspense fallback={<div className="vx-onb-estado" role="status">Carregando…</div>}>
+          <EquipeApp user={user} token={rota.token || ""} onLogin={(e, s) => login(e, s, { silencioso: true })} onLogout={logout}
+            onEntrou={(u) => { setUser(u); userRef.current = u; }} />
+        </Suspense>
+      </div>
+    );
+  }
+
   // As telas públicas de cadastro (profissional/empresa e a escolha) devem
   // respeitar a URL mesmo com uma sessão ativa: abrir /cadastro/profissional
   // logado deixava de mostrar a página e jogava direto no dashboard.
   const rotaLoginExplicita = /^\/(entrar|login)\/?$/i.test(window.location.pathname);
-  const rotaCadastro = rota.tipo === "cadastro" || rota.tipo === "escolha" || rotaLoginExplicita;
+  const rotaCadastro = rota.tipo === "cadastro" || rota.tipo === "escolha" || rota.tipo === "convite-equipe" || rotaLoginExplicita;
   if (!user || rotaCadastro) {
     if (rota.tipo === "landing") return <div className="vx-app"><style>{CSS}</style><Suspense fallback={<div className="vx-onb-estado" role="status">Carregando…</div>}><LandingPage /></Suspense><AvisoCookies /></div>;
     return (
@@ -365,6 +383,10 @@ export default function App() {
                 onRegister={(d) => registrar(d, { silencioso: true })} onLogin={(e, s) => login(e, s, { silencioso: true })} />
           : rota.tipo === "confirmar-contato" ? <ConfirmarContato token={rota.token} />
           : rota.tipo === "confirmar-email" ? <ConfirmarEmail token={rota.token} onLogin={loginDireto} />
+          : rota.tipo === "convite-equipe" ? <ConviteEquipe token={rota.token} onLogin={async (u) => {
+              await loginDireto(u);
+              window.dispatchEvent(new PopStateEvent("popstate"));
+            }} />
           : <Login onLogin={login} beta={environment === "beta"} />}
         <AvisoCookies />
         {toast && (
@@ -433,6 +455,7 @@ export default function App() {
               )}
             </>}
             {role === "admin" && <Admin {...ctx} aba={aba} />}
+            {role === "cs" && <AreaEquipe aba={aba} aviso={aviso} />}
             </>}
           </Suspense>
         </ErrorBoundary>

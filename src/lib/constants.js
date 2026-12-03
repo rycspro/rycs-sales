@@ -2,7 +2,7 @@ import {
   Video, Send, ClipboardList, Users, Banknote,
   CheckCircle2, Clock, AlertTriangle, XCircle, Sparkles,
   Building2, Wallet, User as UserIcon, SlidersHorizontal,
-  BarChart3, ShieldCheck, MessageSquare, UserCheck, GraduationCap, Sparkles as SparklesIcon, Gift, Megaphone, ContactRound, CreditCard, UserRoundSearch, RotateCcw, Mail, Link2, Target, Home, Settings, Ticket, Headphones, FolderOpen, Menu, Trophy, Route, Crown, Handshake, BriefcaseBusiness, Store, Smartphone, CalendarDays, Landmark, Phone, CircleDollarSign, ShoppingBag, Briefcase, Wrench, TrendingUp } from "lucide-react";
+  BarChart3, ShieldCheck, MessageSquare, UserCheck, GraduationCap, Sparkles as SparklesIcon, Gift, Megaphone, ContactRound, CreditCard, UserRoundSearch, RotateCcw, Mail, Link2, Target, Home, Settings, Ticket, Headphones, FolderOpen, Menu, Trophy, Route, Crown, Handshake, BriefcaseBusiness, Store, Smartphone, CalendarDays, Landmark, Phone, CircleDollarSign, ShoppingBag, Briefcase, Wrench, TrendingUp, ClipboardCheck, UserCog } from "lucide-react";
 
 // Re-export shared constants (used by both frontend and backend)
 export { CAMPOS, ORDEM_ACOES, TAXA } from "../../shared/acoes.js";
@@ -47,6 +47,7 @@ export const NAV = {
     { key: "trabalho", label: "Trabalho", Icon: Briefcase, children: [
       { key: "minhas-campanhas", label: "Minhas Campanhas" },
       { key: "whatsapp-direto", label: "WhatsApp" },
+      { key: "redes-sociais", label: "Redes sociais" },
     ] },
     { key: "ferramentas", label: "Ferramentas", Icon: Wrench, children: [
       { key: "discadora", label: "Discadora" },
@@ -70,6 +71,8 @@ export const NAV = {
     { key: "agenda-comercial", label: "Agenda RYCS", Icon: Clock },
     // Só aparece para quem o admin marcou como colaborador interno (Shell filtra).
     { key: "colaborador", label: "Colaborador RYCS", Icon: BriefcaseBusiness },
+    // Só para colaboradoras internas da RYCS (CS): o mesmo roteiro do admin (Shell filtra).
+    { key: "roteiro-cs", label: "Roteiro de onboarding", Icon: ClipboardCheck },
     { key: "suporte-conta", label: "Ajuda e suporte", Icon: Headphones },
   ],
   empresa: [
@@ -90,14 +93,12 @@ export const NAV = {
       { key: "campanhas-tarefas", label: "Tarefas" },
     ] },
     { key: "leads", label: "Leads", Icon: Target, children: [
-      { key: "leads", label: "Pipeline" },
-      { key: "discadora", label: "Discadora" },
-      { key: "pedidos", label: "Pedidos" },
       { key: "integracoes", label: "Integrações" },
       { key: "calendario", label: "Calendário" },
       { key: "loja-leads", label: "Loja de Leads" },
     ] },
-    { key: "conversas", label: "Conversas", Icon: MessageSquare, children: [
+    { key: "conversas", label: "Atendimentos", Icon: Headphones, children: [
+      { key: "discadora", label: "Discadora" },
       { key: "conversas", label: "Chat Rycs" },
       { key: "leads-whatsapp", label: "WhatsApp" },
       { key: "leads-instagram", label: "Redes Sociais" },
@@ -112,6 +113,7 @@ export const NAV = {
       { key: "meu-time", label: "Meu time" },
       { key: "metas-desempenho", label: "Metas e desempenho" },
       { key: "fechamentos", label: "Fechamentos" },
+      { key: "gestao-tarefas", label: "Gestão de tarefas" },
     ] },
     { divider: true },
     { key: "pagamentos", label: "Pagamentos", Icon: CreditCard, children: [
@@ -119,8 +121,15 @@ export const NAV = {
       { key: "pagamentos-campanhas", label: "Campanhas" },
       { key: "destaques", label: "Destaques" },
     ] },
-    { key: "suporte", label: "Ajuda e suporte", Icon: Headphones },
-    { key: "outros", label: "Outros", Icon: Settings },
+    { key: "outros", label: "Outros", Icon: Settings, children: [
+      { key: "suporte", label: "Ajuda e suporte" },
+    ] },
+  ],
+  // Equipe RYCS (CS) no admin: só roteiro, links de onboarding e consulta de empresas.
+  cs: [
+    { key: "roteiro-cs", label: "Roteiro de onboarding", Icon: ClipboardCheck },
+    { key: "onboarding", label: "Links de onboarding", Icon: Link2 },
+    { key: "empresas-cs", label: "Empresas", Icon: Building2 },
   ],
   admin: [
     { key: "dashboard", label: "Dashboard", Icon: BarChart3 },
@@ -134,6 +143,8 @@ export const NAV = {
     { key: "colaboradores", label: "Colaboradores", Icon: BriefcaseBusiness },
     { key: "triagem", label: "Triagem", Icon: ShieldCheck },
     { key: "onboarding", label: "Links de onboarding", Icon: Link2 },
+    { key: "roteiro-cs", label: "Roteiro de onboarding", Icon: ClipboardCheck },
+    { key: "equipe-admin", label: "Equipe RYCS", Icon: UserCog },
     { section: "Financeiro" },
     { key: "liberar", label: "Liberar", Icon: Banknote },
     { key: "planos", label: "Planos", Icon: Crown },
@@ -162,6 +173,11 @@ export const NAV = {
 // (Shell colapsa as telas de conta nesta aba para o destaque). Perfil, Academy
 // e Indicar do profissional também ficam dentro de "Minha conta".
 export const MOBILE_NAV = {
+  cs: [
+    { key: "roteiro-cs", label: "Roteiro", Icon: ClipboardCheck },
+    { key: "onboarding", label: "Links", Icon: Link2 },
+    { key: "empresas-cs", label: "Empresas", Icon: Building2 },
+  ],
   vendedor: [
     { key: "oportunidades", label: "Oportunidades", Icon: CircleDollarSign },
     { key: "academy", label: "Academy", Icon: GraduationCap },
@@ -171,7 +187,7 @@ export const MOBILE_NAV = {
   empresa: [
     { key: "inicio", label: "Início", Icon: Home },
     { key: "campanhas", label: "Campanhas", Icon: Megaphone },
-    { key: "conversas", label: "Conversas", Icon: MessageSquare },
+    { key: "conversas", label: "Atendimentos", Icon: Headphones },
     { key: "outros", label: "Menu", Icon: Menu },
   ],
   admin: [

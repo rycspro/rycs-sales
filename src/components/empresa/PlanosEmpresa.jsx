@@ -1,3 +1,4 @@
+import MundpayCheckout from "../MundpayCheckout.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle, CreditCard, Globe, Loader, ShieldCheck, X, XCircle, QrCode } from "lucide-react";
 import { api } from "../../lib/api.js";
@@ -27,6 +28,7 @@ export default function PlanosEmpresa({ emp, aviso, recarregar, onCancelar }) {
   const [salvarCartao, setSalvarCartao] = useState(false);
   const [cartoesSalvos, setCartoesSalvos] = useState([]);
   const [cardSalvoId, setCardSalvoId] = useState(null); // cartão salvo selecionado
+  const [prioridadeGateway, setPrioridadeGateway] = useState(['mundpay','stripe','asaas']);
   const [stripe, setStripe] = useState(null);
   const [embutido, setEmbutido] = useState(null);
   const [statusPagamento, setStatusPagamento] = useState(null);
@@ -332,12 +334,13 @@ export default function PlanosEmpresa({ emp, aviso, recarregar, onCancelar }) {
                 {/* Forma de pagamento — 1º escolhe a origem (nacional/internacional),
                     depois a forma específica. Nacional = Asaas (cartão/Pix, R$);
                     internacional = Stripe (cartão em US$). */}
+                <MundpayCheckout kind="empresa" product={selecionado.chave} cycle={ciclo} aviso={aviso} onContext={setPrioridadeGateway} />
                 <div className="vx-eyebrow" style={{ marginBottom: 10 }}>Forma de pagamento</div>
                 <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
                   {[
                     ...(empresaInternacional ? [] : [{ id: "nacional", titulo: "Pagamento nacional", sub: "Asaas · R$", icone: <span style={{ fontSize: 24 }} aria-label="Brasil">🇧🇷</span> }]),
                     ...(stripe?.ativo ? [{ id: "internacional", titulo: "Pagamento internacional", sub: "Stripe · US$", icone: <Globe size={26} strokeWidth={1.8} aria-hidden="true" /> }] : []),
-                  ].map(({ id, titulo, sub, icone }) => {
+                  ].sort((a,b) => prioridadeGateway.indexOf(a.id === 'nacional' ? 'asaas' : 'stripe') - prioridadeGateway.indexOf(b.id === 'nacional' ? 'asaas' : 'stripe')).map(({ id, titulo, sub, icone }) => {
                     const on = origem === id;
                     return (
                       <button key={id} type="button"

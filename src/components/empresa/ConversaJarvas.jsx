@@ -3,12 +3,32 @@ import { Check, Keyboard, Mic, Pause, RotateCcw, Send, Volume2, VolumeX } from "
 import ThinkingOrb from "../ThinkingOrb.jsx";
 import { API_URL } from "../../lib/api.js";
 import { useI18n } from "../../lib/i18n.jsx";
-import { montarCampanha } from "../../../shared/objetivosCampanha.js";
 import {
-  interpretarResposta, proximoCampo, perguntar, pedirDeNovo, reagir, saudacao, resumo,
-  calcularTarefasJarvas, FECHAMENTO, confirmaMontagem, paraFala, pareceEco, segmentosDeFala, fraseIncompleta,
-  aplicar, tituloPadrao, respostaCompleta, semEco, nomeAssistente,
+  confirmaMontagem, paraFala, pareceEco, segmentosDeFala, fraseIncompleta,
+  semEco, nomeAssistente, saudacao,
 } from "../../../shared/jarvas.js";
+
+const CHIPS_ABERTURA = [
+  { rotulo: "Fechar vendas" },
+  { rotulo: "Agendar reuniões" },
+  { rotulo: "Gerar leads" },
+  { rotulo: "Visitas presenciais" },
+];
+
+function resumoParaDisplay(c) {
+  if (!c) return null;
+  const linhas = [];
+  if (c.objetivo) linhas.push(["Objetivo", c.objetivo]);
+  if (c.publico) linhas.push(["Cliente ideal", c.publico]);
+  if (c.produto) linhas.push(["Produto", c.produto]);
+  if (c.regiao) linhas.push(["Região", c.regiao]);
+  const origens = { empresa: "Minha base de contatos", profissional: "Profissionais trazem leads", ambos: "Minha base + profissionais" };
+  if (c.origemLeads) linhas.push(["Origem dos leads", origens[c.origemLeads] || c.origemLeads]);
+  const modelos = { remoto: "Remoto", presencial: "Presencial", hibrido: "Híbrido" };
+  if (c.modeloTrabalho) linhas.push(["Trabalho", modelos[c.modeloTrabalho] || c.modeloTrabalho]);
+  if (c.orcamento > 0) linhas.push(["Investimento", `R$ ${Number(c.orcamento).toLocaleString("pt-BR")}`]);
+  return linhas.length > 0 ? linhas : null;
+}
 
 // Conversa assistida por voz com o Rico, sem botão de falar.
 //
@@ -74,6 +94,8 @@ export default function ConversaJarvas({ emp, onCampanha }) {
 
   const respostas = useRef({});
   const campo = useRef(null);
+  const historico = useRef([]);
+  const campanhaAcumulada = useRef({});
   const geracao = useRef(0);
   const faseRef = useRef("parado");
   const nivel = useRef(0);
@@ -174,7 +196,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     }
   };
 
-  const primeiraFala = () => `${saudacao(emp, nome)} ${perguntar("objetivo", {}, emp).texto}`;
+  const primeiraFala = () => `${saudacao(emp, nome)} O que você quer alcançar com essa campanha?`;
 
   // ---- som ---------------------------------------------------------------
 
@@ -358,9 +380,10 @@ export default function ConversaJarvas({ emp, onCampanha }) {
       if (faseRef.current !== "ouvindo") mudarFase("ouvindo");
       setOuvido(`${vez.current.final} ${vez.current.parcial}`.trim());
       clearTimeout(v.timer);
-      // Resposta completa ("3", "sim", "Sorocaba"): o Rico responde logo.
+      // Resposta curta ("3", "sim", "Sorocaba"): o Rico responde logo.
       // Frase longa ou parada no meio: espera a pessoa terminar.
-      const espera = !v.parcial && respostaCompleta(dito, campo.current, respostas.current, emp)
+      const palavrasDitas = (dito.match(/\S+/g) || []).length;
+      const espera = !v.parcial && palavrasDitas <= 5 && !fraseIncompleta(dito)
         ? PAUSA_RESPOSTA_COMPLETA
         : (v.parcial ? PAUSA_FIM_PARCIAL : PAUSA_FIM_FALA) + (fraseIncompleta(dito) ? PAUSA_EXTRA_INCOMPLETA : 0);
       v.timer = setTimeout(encerrarVez, espera);
@@ -386,19 +409,25 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     prepararAudio();
     const g = ++geracao.current;
     respostas.current = {};
-    campo.current = "objetivo";
+    campo.current = "conversa";
+    historico.current = [];
+    campanhaAcumulada.current = {};
     setLinhasResumo(null); setOuvido(""); setAviso("");
     mudarFase("conectando");
-    setChips(perguntar("objetivo", {}, emp).chips);
+    setChips(CHIPS_ABERTURA);
     escutando.current = !!SR && !modoTextoRef.current;
     await prepararMic();
     iniciarEscuta();
-    if (!(await falar(primeiraFala())) || g !== geracao.current) return;
+    const pf = primeiraFala();
+    historico.current = [{ role: "assistant", content: pf }];
+    if (!(await falar(pf)) || g !== geracao.current) return;
     depoisDeFalar();
   };
 
-  const responder = async (dito, patchDireto = null) => {
+  const responder = async (dito, _patchDireto = null) => {
     if (ocupado.current || faseRef.current === "montando") return;
+    // No resumo: "pode montar" confirma sem chamar a API.
+    if (campo.current === "ajuste" && confirmaMontagem(dito)) return montar();
     ocupado.current = true;
     const g = geracao.current;
     const id = ++respostaId.current;
@@ -407,36 +436,53 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     setOuvido(dito);
     setChips([]);
     mudarFase("pensando");
-    const atual = campo.current;
-    const anteriores = respostas.current;
-    const patch = patchDireto || interpretarResposta(dito, atual, anteriores, emp);
 
-    // No resumo: pedido de mudança vale antes do "pode montar".
-    if (atual === "ajuste" && !patchDireto && !Object.keys(patch).length && confirmaMontagem(dito)) {
-      ocupado.current = false;
-      return montar();
+    // Adiciona mensagem da pessoa ao histórico
+    historico.current = [...historico.current, { role: "user", content: dito }];
+
+    let fala = "Pode continuar.";
+    let novosChips = [];
+    let pronto = false;
+
+    try {
+      const r = await fetch(`${API_URL}/api/jarvas/conversa`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ historico: historico.current.slice(-20), mensagem: dito }),
+      }).then((res) => res.json());
+
+      if (g !== geracao.current || id !== respostaId.current) {
+        if (id === respostaId.current) ocupado.current = false;
+        return;
+      }
+
+      if (!r.error) {
+        fala = String(r.mensagem || "Pode continuar.").slice(0, 500);
+        novosChips = (r.chips || []).map((c) => ({ rotulo: typeof c === "string" ? c : c.rotulo }));
+        if (r.campanha) campanhaAcumulada.current = r.campanha;
+        pronto = !!r.pronto;
+        historico.current = [...historico.current, { role: "assistant", content: fala }];
+      } else {
+        fala = r.error || "Desculpe, tive um problema. Pode repetir?";
+      }
+    } catch {
+      if (g !== geracao.current || id !== respostaId.current) {
+        if (id === respostaId.current) ocupado.current = false;
+        return;
+      }
+      fala = "Desculpe, tive um problema técnico. Pode repetir?";
     }
-    const novas = aplicar(anteriores, patch);
-    let fala, proximo = atual, novosChips = [];
-    if (!Object.keys(patch).length) {
-      fala = atual === "ajuste" ? "Não entendi. O que mudo?" : pedirDeNovo(atual, novas, emp);
-      if (atual !== "ajuste") novosChips = perguntar(atual, novas, emp).chips;
-    } else {
-      const reacao = reagir(patch, novas, emp, anteriores);
-      const prox = proximoCampo(novas);
-      // Depois de uma mudança no resumo, só a pergunta final (sem repetir o "Pronto.").
-      if (!prox) { proximo = "ajuste"; fala = `${reacao} ${atual === "ajuste" ? "Posso montar?" : FECHAMENTO}`; }
-      else { proximo = prox; const q = perguntar(prox, novas, emp); fala = `${reacao} ${q.texto}`; novosChips = q.chips; }
+
+    if (g !== geracao.current || id !== respostaId.current) {
+      if (id === respostaId.current) ocupado.current = false;
+      return;
     }
-    fala = fala.trim();
-    obterAudio(fala);
-    await esperar(50);
-    // Recomeçou, ou a pessoa continuou falando: esta resposta não vale mais.
-    if (g !== geracao.current || id !== respostaId.current) { if (id === respostaId.current) ocupado.current = false; return; }
-    respostas.current = novas;
-    campo.current = proximo;
-    setLinhasResumo(proximo === "ajuste" ? resumo(novas) : null);
+
+    campo.current = pronto ? "ajuste" : "conversa";
+    setLinhasResumo(pronto ? resumoParaDisplay(campanhaAcumulada.current) : null);
     setChips(novosChips);
+    obterAudio(fala);
     ocupado.current = false;
     if (!(await falar(fala, () => id === respostaId.current))) return;
     depoisDeFalar();
@@ -449,21 +495,12 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     mudarFase("montando");
     escutando.current = false;
     pararEscuta();
-    const r = respostas.current;
-    const objetivo = r.objetivo || "reunioes";
-    const campanha = montarCampanha(objetivo, emp);
-    const { tarefas, orcamento } = calcularTarefasJarvas(r);
-    Object.assign(campanha, { objetivoChave: objetivo, regiao: r.regiao || "", vagas: Number(r.vagas) || 1, tarefas });
-    if (r.publico) campanha.publico = r.publico;
-    if (orcamento > 0) campanha.orcamento = orcamento;
-    if (r.prazoHoras) campanha.prazoHoras = r.prazoHoras;
-    // Tudo o que foi mudado no resumo (nome, valores, orçamento, prazo) vai
-    // para a campanha montada.
-    campanha.titulo = tituloPadrao(r);
+    const acc = campanhaAcumulada.current;
+    const objetivoChave = acc.objetivoChave || "reunioes";
     await falar("Montando sua campanha.");
     if (g !== geracao.current) return;
     mudarFase("montando");
-    onCampanha(objetivo, campanha);
+    onCampanha(objetivoChave, acc);
   };
 
   const recomecar = () => {
@@ -473,6 +510,8 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     pararFala();
     pararEscuta();
     respostas.current = {};
+    historico.current = [];
+    campanhaAcumulada.current = {};
     campo.current = null;
     mudarFase("parado");
     setLegenda({ palavras: [], ate: 0 });
@@ -506,11 +545,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   };
 
   const escolherChip = (c) => {
-    if (c.patch) return responder(c.rotulo, c.patch);
-    pararFala();
-    setChips([]);
-    setOuvido(c.rotulo);
-    (async () => { if (await falar(c.seguir || "Pode falar.")) depoisDeFalar(); })();
+    responder(c.rotulo);
   };
 
   const alternarTexto = () => {

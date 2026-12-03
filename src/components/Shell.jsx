@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { LogOut, ChevronDown, ChevronUp, Building2, X } from "lucide-react";
+import { LogOut, ChevronDown, ChevronUp, Building2, X, Users } from "lucide-react";
+import { navegar } from "../lib/rotas.js";
 import { NAV, MOBILE_NAV } from "../lib/constants.js";
 import { api } from "../lib/api.js";
 import ThemeSwitcher from "./ThemeSwitcher.jsx";
@@ -30,7 +31,7 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
     document.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = anterior; document.removeEventListener("keydown", onKey); };
   }, [menuMobile]);
-  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
+  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "roteiro-cs" || role === "admin" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
   const fimKeys = new Set(["outros"]);
   const fimItems = rawItems.filter((item) => fimKeys.has(item.key));
   const allItems = fimItems.length
@@ -44,9 +45,9 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
   // "Conta"; no lado empresa, a conta inteira acende "Conta" (configuracoes), e
   // Leads/Aprovações/Profissionais acendem "Campanhas".
   const mobileActive = (() => {
-    if (role === "vendedor" && ["conta", "configuracoes", "perfil", "testes", "indicar", "suporte-conta", "planos", "loja-leads", "minhas-campanhas", "whatsapp-direto", "calendario"].includes(active)) return "conta";
+    if (role === "vendedor" && ["conta", "configuracoes", "perfil", "testes", "indicar", "suporte-conta", "planos", "loja-leads", "minhas-campanhas", "whatsapp-direto", "redes-sociais", "calendario"].includes(active)) return "conta";
     if (role === "empresa") {
-      if (["conta", "configuracoes", "outros", "perfil", "carteira", "academy", "indicar", "suporte-conta", "pagamentos", "pagamentos-visibilidade"].includes(active)) return "outros";
+      if (["conta", "configuracoes", "outros", "perfil", "carteira", "academy", "indicar", "suporte-conta", "suporte", "pagamentos", "pagamentos-visibilidade"].includes(active)) return "outros";
       if (["leads-whatsapp", "leads-instagram"].includes(active)) return "conversas";
       if (["leads", "pedidos", "loja-leads", "integracoes", "materiais", "academy-empresa", "profissionais", "conferir-fila", "conferir-time"].includes(active)) return "campanhas";
       if (["campanhas-comissoes", "campanhas-tarefas", "pagamentos-campanhas"].includes(active)) return "campanhas";
@@ -61,7 +62,7 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
     const base = allItems.filter((item) => !item.divider);
     const out = [{ section: "Início" }];
     for (const item of base) {
-      if (item.key === "suporte") out.push({ section: "Configurações" });
+      if (item.key === "outros") out.push({ section: "Configurações" });
       out.push(item);
     }
     return out;
@@ -233,6 +234,9 @@ function AccountMenu({ user, entity, onSelect, onLogout, dropDown = false }) {
   const company = user?.role === 'empresa';
   const nome = entity?.nome || user?.email || 'Minha Conta';
   const avatar = company ? entity?.logo : entity?.foto;
+  // Contas que também fazem parte da equipe interna de alguma empresa.
+  const [vinculos, setVinculos] = useState([]);
+  useEffect(() => { api("/equipe/vinculos").then((r) => setVinculos(Array.isArray(r) ? r : [])); }, []);
   useEffect(() => {
     if (!open) return;
     menu.current?.querySelector('button')?.focus();
@@ -249,6 +253,7 @@ function AccountMenu({ user, entity, onSelect, onLogout, dropDown = false }) {
       buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length-1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     }}>
       {company && <button type="button" role="menuitem" onClick={() => choose(() => onSelect('configuracoes'))}><Building2 size={18} />Dados da empresa</button>}
+      {vinculos.length > 0 && <button type="button" role="menuitem" onClick={() => choose(() => navegar("/time", { manterQuery: false }))}><Users size={18} />Equipes de empresas</button>}
       <button type="button" role="menuitem" className="vx-account-sair" onClick={() => choose(onLogout)}><LogOut size={18} />Sair da conta</button>
     </div>}
     <button type="button" className="vx-account-logo" ref={trigger} aria-haspopup="menu" aria-expanded={open} aria-label={nome} title={nome} onClick={() => setOpen(!open)}>

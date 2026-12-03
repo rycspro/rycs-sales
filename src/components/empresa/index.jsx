@@ -25,6 +25,7 @@ const SuporteEmpresa = lazy(() => import("./SuporteEmpresa.jsx"));
 const LeadsEmpresa = lazy(() => import("./LeadsEmpresa.jsx"));
 const Integracoes = lazy(() => import("./integracoes/Integracoes.jsx"));
 const CaixaCanal = lazy(() => import("./leads/CaixaCanal.jsx"));
+const RedesSociais = lazy(() => import("./redesSociais/RedesSociais.jsx"));
 const Pedidos = lazy(() => import("./Pedidos.jsx"));
 const LojaLeads = lazy(() => import("./LojaLeads.jsx"));
 const MateriaisEmpresa = lazy(() => import("./MateriaisEmpresa.jsx"));
@@ -33,6 +34,7 @@ const AcademyEmpresa = lazy(() => import("./AcademyEmpresa.jsx"));
 const MeuTime = lazy(() => import("../gestao/MeuTime.jsx"));
 const MetasDesempenho = lazy(() => import("../gestao/MetasDesempenho.jsx"));
 const Fechamentos = lazy(() => import("../gestao/Fechamentos.jsx"));
+const GestaoTarefas = lazy(() => import("../gestao/GestaoTarefas.jsx"));
 const DiscadoraEmpresa = lazy(() => import("../voice/DiscadoraEmpresa.jsx"));
 
 const CAMPOS_SORT = {
@@ -78,19 +80,37 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
     } else if (volta === "cancelado") aviso?.("Pagamento internacional não concluído.");
   }, []);
 
-  // Volta do login do Instagram (?instagram=) e do Bling (?erp=).
+  // Volta do login do Bling (?erp=).
+  useEffect(() => {
+    const erp = new URLSearchParams(window.location.search).get("erp");
+    if (!erp) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    setAba?.("integracoes");
+    const avisos = { conectado: "ERP conectado.", cancelado: "Conexão com o ERP cancelada.", sessao: "A sessão de conexão expirou. Tente de novo." };
+    aviso?.(avisos[erp] || "Não foi possível conectar o ERP. Tente de novo.");
+  }, []);
+  // Volta do login da Meta (Instagram/Facebook): a tela de Redes sociais lê o resultado.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    const instagram = q.get("instagram"), erp = q.get("erp");
-    if (!instagram && !erp) return;
+    const instagram = q.get("instagram"), messenger = q.get("messenger");
+    if (!instagram && !messenger) return;
+    try { sessionStorage.setItem("rycs:retorno-redes", JSON.stringify({ instagram, messenger, pendente: q.get("pendente") })); } catch { /* sem armazenamento */ }
     window.history.replaceState(null, "", window.location.pathname);
-    setAba?.(instagram ? "leads-instagram" : "integracoes");
-    const nome = instagram ? "Instagram" : "ERP";
-    const avisos = { conectado: `${nome} conectado.`, cancelado: `Conexão com o ${nome} cancelada.`, sessao: "A sessão de conexão expirou. Tente de novo.", em_uso: "Este Instagram já está conectado em outra empresa." };
-    aviso?.(avisos[instagram || erp] || `Não foi possível conectar o ${nome}. Tente de novo.`);
+    setAba?.("leads-instagram");
   }, []);
-  const [pedidoAberto, setPedidoAberto] = useState("");
-  const abrirPedido = (id) => { setPedidoAberto(id); setAba?.("pedidos"); };
+
+  // "Gerar pedido" nas conversas e na ficha do lead abre a Nova venda em Fechamentos
+  // com as fontes já escolhidas; a empresa confere antes de salvar.
+  const [vendaInicial, setVendaInicial] = useState(null);
+  // "Conectar ERP" em Fechamentos abre Integrações já no filtro de ERP.
+  const [filtroIntegracoes, setFiltroIntegracoes] = useState("todas");
+  useEffect(() => { if (aba !== "integracoes") setFiltroIntegracoes("todas"); }, [aba]);
+  const abrirPedido = (fontes) => { setVendaInicial({ ...fontes, k: Date.now() }); setAba?.("fechamentos"); };
+  useEffect(() => {
+    const ouvir = (e) => abrirPedido(e.detail || {});
+    window.addEventListener("rycs:gerar-pedido", ouvir);
+    return () => window.removeEventListener("rycs:gerar-pedido", ouvir);
+  }, []);
 
   const emp = db.companies.find((c) => c.id === db.companyId) || db.companies[0];
   const filtroAtual = filtros[aba] || null;
@@ -197,23 +217,36 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
       {aba === "info-empresa" && <MateriaisEmpresa emp={emp} db={db} aviso={aviso} secao="informacoes" />}
       {aba === "biblioteca" && <MateriaisEmpresa emp={emp} db={db} aviso={aviso} secao="biblioteca" />}
       {aba === "academy-empresa" && <AcademyEmpresa emp={emp} db={db} aviso={aviso} onIrParaMateriais={() => setAba?.("biblioteca")} />}
-      {(aba === "leads-whatsapp" || aba === "leads-instagram") && (
-        <CaixaCanal key={aba} canal={aba === "leads-instagram" ? "instagram" : "whatsapp"} aviso={aviso}
+      {aba === "leads-whatsapp" && (
+        <CaixaCanal key="leads-whatsapp" canal="whatsapp" aviso={aviso}
           time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
           campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
           onGerarPedido={abrirPedido} onAbrirPipeline={() => setAba?.("integracoes")} />
+      )}
+      {aba === "leads-instagram" && (
+        <RedesSociais aviso={aviso} papel="empresa"
+          time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
+          campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
+          onGerarPedido={abrirPedido} onIr={(destino) => setAba?.(destino)} />
       )}
       {aba === "discadora" && <DiscadoraEmpresa emp={emp} aviso={aviso}
         time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")} />}
       {aba === "loja-leads" && <LojaLeads aviso={aviso} />}
       {aba === "calendario" && <CalendarioComercial />}
       {aba === "integracoes" && (
-        <Integracoes aviso={aviso} campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
-          onAbrirCanal={(canal) => setAba?.(`leads-${canal}`)} />
+        <Integracoes key={filtroIntegracoes} aviso={aviso} campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
+          onAbrirCanal={(canal) => setAba?.(`leads-${canal}`)} filtroInicial={filtroIntegracoes} />
       )}
-      {aba === "meu-time" && <MeuTime aviso={aviso} />}
+      {aba === "meu-time" && <MeuTime aviso={aviso} onIr={(destino) => setAba?.(destino)} />}
       {aba === "metas-desempenho" && <MetasDesempenho aviso={aviso} />}
-      {aba === "fechamentos" && <Fechamentos aviso={aviso} />}
+      {(aba === "fechamentos" || aba === "gerador-pedidos") && (
+        <Fechamentos aviso={aviso}
+          time={(db.sellers || []).filter((s) => s.aplicacoes?.[emp.id] === "aprovado")}
+          campanhas={(db.campaigns || []).filter((c) => c.companyId === emp.id)}
+          inicial={vendaInicial} onInicialUsado={() => setVendaInicial(null)}
+          onIrIntegracoes={() => { setFiltroIntegracoes("erp"); setAba?.("integracoes"); }} />
+      )}
+      {aba === "gestao-tarefas" && <GestaoTarefas aviso={aviso} />}
       {(aba === "planos" || aba === "pagamentos" || aba === "pagamentos-visibilidade") && (
         <PagamentosEmpresa emp={emp} db={db} up={up} aviso={aviso} recarregar={recarregar}
           secao="plano" onTrocarSecao={() => {}} />

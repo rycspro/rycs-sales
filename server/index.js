@@ -32,9 +32,11 @@ import subscriptionRoutes from "./routes/subscriptions.js";
 import referralRoutes, { parceriaPublico } from "./routes/referrals.js";
 import depositRoutes from "./routes/deposits.js";
 import leadRoutes from "./routes/leads.js";
+import qualificacaoRoutes from "./routes/qualificacao.js";
 import triagemRoutes from "./routes/triagem.js";
 import knowledgeRoutes from "./routes/knowledge.js";
 import companyInfoRoutes from "./routes/companyInfo.js";
+import companyIdentityRoutes from "./routes/companyIdentity.js";
 import contactsRoutes from "./routes/contacts.js";
 import reportRoutes from "./routes/reports.js";
 import auditRoutes from "./routes/audit.js";
@@ -64,6 +66,8 @@ import comunicacaoAvaliacaoRoutes from "./routes/comunicacaoAvaliacao.js";
 import clubeRoutes from "./routes/clube.js";
 import jarvasRoutes, { aquecerVozJarvas } from "./routes/jarvas.js";
 import stripeRoutes, { stripePublico } from "./routes/stripe.js";
+import mundpayRoutes, { mundpayPublico, protegerTrocaGateway } from "./routes/mundpay.js";
+import { iniciarMundpay } from "./services/mundpay.js";
 import metaRoutes, { metaPublico } from "./routes/meta.js";
 import jornadaRoutes, { jornadaPublico } from "./routes/jornada.js";
 import whatsappVerificacaoRoutes from "./routes/whatsappVerificacao.js";
@@ -75,7 +79,8 @@ import evolutionRoutes, { evolutionPublico } from "./routes/evolution.js";
 import googleSheetsRoutes from "./routes/googleSheets.js";
 import { iniciarWorkerGoogleSheets } from "./services/googleSheets.js";
 import calendarioRoutes from "./routes/calendario.js";
-import gestaoInternaRoutes from "./routes/gestaoInterna.js";
+import gestaoInternaRoutes, { equipePublico } from "./routes/gestaoInterna.js";
+import equipeRoutes from "./routes/equipe.js";
 import lojaLeadsRoutes from "./routes/lojaLeads.js";
 import enriquecimentoRoutes from "./routes/enriquecimento.js";
 import planosProfissionalRoutes from "./routes/planosProfissional.js";
@@ -208,11 +213,14 @@ const apiLimiter = rateLimit({
 app.use("/api/auth/login", authLimiter);
 app.use("/api/auth/register", authLimiter);
 app.use("/api/auth/admin/login", authLimiter);
+app.use("/api/auth/convite-equipe", authLimiter);
 app.use("/api/auth/forgot-password", authLimiter);
 app.use("/api/auth/reset-password", authLimiter);
 app.use("/api/auth/change-password", authLimiter);
 app.use("/api/onboarding/convites", authLimiter);
 app.use("/api/parceiros/inscricao", authLimiter);
+// Botão de compra das landing pages avulsas: cada clique cria uma sessão na Stripe.
+app.use("/api/lp/checkout", rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false }));
 app.use("/api", apiLimiter);
 app.use("/api/webhooks/meta", rateLimit({ windowMs: 60 * 1000, max: 3000, standardHeaders: true, legacyHeaders: false }));
 app.use("/api/webhooks/evolution", rateLimit({ windowMs: 60 * 1000, max: 1000, standardHeaders: true, legacyHeaders: false }));
@@ -231,10 +239,13 @@ app.use("/api", grupoSuportePublico);
 app.use("/api", canaisPublico);
 // Retorno do login do Bling e entrada do ERP (auth = token na URL).
 app.use("/api", erpPublico);
+app.use("/api", equipePublico);
 // Webhook e retorno do login da Meta: chegam sem cookie de sessão.
 app.use("/api", metaPublico);
 // Webhook do Stripe (pagamento internacional): também chega sem cookie.
 app.use("/api", stripePublico);
+app.use("/api", mundpayPublico);
+iniciarMundpay();
 // Pré-visualização assinada de materiais: o visualizador do Office busca sem cookie.
 app.use("/api", materiaisPublico);
 // Entrada de leads por webhook: sistemas externos chamam sem cookie (auth = token na URL).
@@ -250,6 +261,7 @@ app.use("/api", parceriaPublico);
 app.use("/api", sequenciasPublico);
 
 // Bloqueia ações de escrita para empresas "livre" com onboarding incompleto.
+app.use("/api", authMiddleware, protegerTrocaGateway, mundpayRoutes);
 app.use("/api", authMiddleware, onboardingGuard);
 
 app.use("/api", authMiddleware, stateRoutes);
@@ -268,9 +280,11 @@ app.use("/api", authMiddleware, subscriptionRoutes);
 app.use("/api", authMiddleware, referralRoutes);
 app.use("/api", authMiddleware, depositRoutes);
 app.use("/api", authMiddleware, leadRoutes);
+app.use("/api", authMiddleware, qualificacaoRoutes);
 app.use("/api", authMiddleware, triagemRoutes);
 app.use("/api", authMiddleware, knowledgeRoutes);
 app.use("/api", authMiddleware, companyInfoRoutes);
+app.use("/api", authMiddleware, companyIdentityRoutes);
 app.use("/api", authMiddleware, contactsRoutes);
 app.use("/api", authMiddleware, reportRoutes);
 app.use("/api", authMiddleware, auditRoutes);
@@ -309,6 +323,7 @@ app.use("/api", authMiddleware, colaboradoresRoutes);
 app.use("/api", authMiddleware, agendaRoutes);
 app.use("/api", authMiddleware, calendarioRoutes);
 app.use("/api", authMiddleware, gestaoInternaRoutes);
+app.use("/api", authMiddleware, equipeRoutes);
 app.use("/api", authMiddleware, grupoSuporteRoutes);
 app.use("/api", authMiddleware, canaisRoutes);
 app.use("/api", authMiddleware, evolutionRoutes);
@@ -364,12 +379,85 @@ if (isProd) {
   const { dirname, join } = await import("path");
   const { fileURLToPath } = await import("url");
   const __dirname = dirname(fileURLToPath(import.meta.url));
+  // Páginas avulsas: rotas explícitas ANTES do express.static para evitar
+  // redirect 301 de diretório e garantir que nunca caiam no SPA catch-all.
+  // /low e /low/ → LP standalone, sem sessão, sem React.
+  const sendLP = (res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.sendFile(join(__dirname, "../dist/low/index.html"));
+  };
+  // /agencias → LP das 15 ferramentas em português (antes /low2).
+  // /agency   → mesma LP em inglês.
+  //
+  // Velocidade: o HTML nunca fica em cache, mas os JS/CSS das páginas avulsas
+  // ficam um ano no navegador. Para isso ser seguro, os links ganham ?h=<hash
+  // do conteúdo do arquivo> na hora de servir (calculado uma vez por deploy):
+  // mudou o arquivo, muda o link. O ?v= manual do HTML vira irrelevante.
+  const { readFileSync } = await import("fs");
+  const { createHash } = await import("crypto");
+  const ASSET_LP = /(["'])(\/(?:agencias|agency|low)\/[\w.-]+\.(?:js|css))(?:\?v=[^"']*)?\1/g;
+  const htmlLP = new Map();
+  const htmlVersionado = (file) => {
+    if (!htmlLP.has(file)) {
+      const html = readFileSync(join(__dirname, "../dist/" + file), "utf8").replace(ASSET_LP, (m, q, caminho) => {
+        try {
+          const h = createHash("sha256").update(readFileSync(join(__dirname, "../dist" + caminho))).digest("hex").slice(0, 12);
+          return `${q}${caminho}?h=${h}${q}`;
+        } catch {
+          return m;
+        }
+      });
+      htmlLP.set(file, html);
+    }
+    return htmlLP.get(file);
+  };
+  const sendStatic = (file, extra) => (req, res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    if (extra) extra(req, res);
+    let html;
+    try { html = htmlVersionado(file); } catch { return res.sendFile(join(__dirname, "../dist/" + file)); }
+    res.type("html").send(html);
+  };
+  // Em 30/11/2026, por alguns minutos, /agency respondeu 301 → /agencias. O
+  // navegador guarda 301 e passa a pular direto para /agencias sem consultar o
+  // servidor. Na primeira visita a /agencias o navegador recebe
+  // Clear-Site-Data: "cache" (só o cache HTTP de app.rycs.pro: não mexe em
+  // login, cookies nem armazenamento), o que apaga esse 301 guardado; daí em
+  // diante /agency abre a versão em inglês. Uma vez por navegador (cookie), e
+  // só para quem já tinha cookie do app.rycs.pro (visitou antes): o Chrome
+  // segura a página enquanto limpa — mediu 6 s num navegador com cache cheio —,
+  // e visitante novo vindo do anúncio não tem esse 301 guardado.
+  // Temporário: pode sair depois de 31/12/2026.
+  const LIMPA_301_AGENCY_ATE = Date.UTC(2026, 11, 31, 23, 59, 59);
+  const COOKIE_LIMPOU_301 = "rycs_limpou301";
+  const limpaRedirectAntigo = (req, res) => {
+    const restante = LIMPA_301_AGENCY_ATE - Date.now();
+    const jaVisitou = Object.keys(req.cookies || {}).some((c) => c !== COOKIE_LIMPOU_301);
+    if (restante <= 0 || !jaVisitou || req.cookies?.[COOKIE_LIMPOU_301]) return;
+    res.setHeader("Clear-Site-Data", '"cache"');
+    res.cookie(COOKIE_LIMPOU_301, "1", { maxAge: restante, path: "/", sameSite: "lax", secure: req.secure, httpOnly: true });
+  };
+  // Endereços antigos redirecionam mantendo a query (UTMs dos anúncios).
+  const redirectAgencias = (req, res) => {
+    const qs = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+    res.redirect(301, "/agencias" + qs);
+  };
+  app.get("/low", (req, res) => sendLP(res));
+  app.get("/low/", (req, res) => sendLP(res));
+  app.get(["/agencias", "/agencias/"], sendStatic("agencias/index.html", limpaRedirectAntigo));
+  app.get(["/agency", "/agency/"], sendStatic("agency/index.html"));
+  app.get(["/low2", "/low2/"], redirectAgencias);
   // Assets com hash no nome → cache longo (1 ano). HTML sempre sem cache.
   app.use("/assets", express.static(join(__dirname, "../dist/assets"), { maxAge: "1y", immutable: true }));
   app.use(express.static(join(__dirname, "../dist"), {
     maxAge: 0,
     setHeaders: (res, filePath) => {
       if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      // JS/CSS das páginas avulsas pedidos com o hash do conteúdo (?h=, ver
+      // htmlVersionado): podem ficar um ano no navegador.
+      else if (res.req?.query?.h && /\.(js|css)$/.test(filePath)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      // Imagens soltas (favicon, logos): um dia.
+      else if (/\.(png|jpe?g|webp|svg|ico)$/i.test(filePath)) res.setHeader("Cache-Control", "public, max-age=86400");
     },
   }));
   app.get("*", (req, res) => {

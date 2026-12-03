@@ -18,6 +18,7 @@ import { motorAtual, geracaoAtual, serializarGeracao, criarGeracao, tentarDeNovo
 import { acessoDaEmpresa } from "../../shared/assinatura.js";
 import { PLANOS, ORDEM_PLANOS } from "../../shared/planos.js";
 import { requisitosPublicacao, saldoDisponivel } from "../../shared/empresa.js";
+import { soAdminOuEquipe } from "./equipe.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const conviteDoToken = (token) =>
@@ -589,7 +590,7 @@ const soAdmin = (req, res) => {
 };
 
 router.post("/admin/onboarding-convites", (req, res) => {
-  if (!soAdmin(req, res)) return;
+  if (!soAdminOuEquipe(req, res)) return;
   const email = String(req.body?.email || "").trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return res.status(400).json({ error: "Informe o e-mail da empresa." });
   const trialDias = req.body?.comTrial ? TRIAL_ONBOARDING_DIAS : 0;
@@ -615,7 +616,7 @@ router.post("/admin/onboarding-convites", (req, res) => {
 });
 
 router.get("/admin/onboarding-convites", (req, res) => {
-  if (!soAdmin(req, res)) return;
+  if (!soAdminOuEquipe(req, res)) return;
   const convites = db.prepare("SELECT * FROM onboarding_convites ORDER BY criadoEm DESC LIMIT 200").all().map((c) => {
     const empresa = c.usadoPor ? db.prepare("SELECT nome FROM companies WHERE id = ?").get(c.usadoPor) : null;
     const estado = estadoConviteOnboarding(c);
@@ -629,7 +630,7 @@ router.get("/admin/onboarding-convites", (req, res) => {
 });
 
 router.post("/admin/onboarding-convites/:id/revogar", (req, res) => {
-  if (!soAdmin(req, res)) return;
+  if (!soAdminOuEquipe(req, res)) return;
   const r = db.prepare("UPDATE onboarding_convites SET revogadoEm = ? WHERE id = ? AND usadoEm IS NULL AND revogadoEm IS NULL")
     .run(agora(), req.params.id);
   if (!r.changes) return res.status(409).json({ error: "Este convite já foi usado ou cancelado." });

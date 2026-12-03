@@ -11,11 +11,15 @@ import { obterOperacaoCampanha, obterVisaoGeralCampanhas } from "../services/cam
 import { registrarEventoCampanha } from "../services/campaignEvents.js";
 import { sanearAlcance, sanearPaisesAceitos, parsePaisesAceitos } from "../../shared/oportunidades.js";
 import { calcularPlanejamentoReverso } from "../../shared/planejamentoReverso.js";
+import { calcularFunilProjecao, entradaDaCampanha } from "../../shared/funilProjecao.js";
 import { investimentoRecomendado, capacidadeOperacional } from "../../shared/otimizacaoVerba.js";
 import { criarPergunta, criarCriterio } from "../../shared/qualificacaoLeads.js";
+import { normalizarConfig } from "../../shared/qualificacaoFicha.js";
 import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
 import { randomBytes, createHash } from "crypto";
 import { enviarConfirmacao, verificarLimiteReenvio } from "../services/confirmacaoService.js";
+import { listarComprovacoes, solicitarConfirmacaoWhatsapp, inicializarComprovacoes, processarResposta as processarRespostaComprovacao, adicionarPessoaLead, pessoasDoLead } from "../services/comprovacaoService.js";
+import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO } from "../../shared/comprovacaoAtividades.js";
 
 const router = Router();
 
@@ -270,11 +274,12 @@ router.post("/campaigns", (req, res) => {
       "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
       "selecaoLeadsFiltros", "distribuicaoVerba",
       "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
-      "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA"];
+      "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
+      "validacaoAtividades"];
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
     for (const k of v2Plain) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k]); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
-    for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(req.body[k])); } }
+    for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(k === "qualificacaoConfig" ? normalizarConfig(req.body[k]) : req.body[k])); } }
     // Distribuição automática: aplica defaults operacionais seguros.
     if ((req.body.distribuicaoLeads || "automatica") === "automatica") {
       for (const [k, v] of [["limiteLeadsSimultaneos", 5], ["limiteLeadsDia", 10], ["prazoContatoHoras", 4], ["prazoInatividadeHoras", 48]]) {
@@ -291,6 +296,18 @@ router.post("/campaigns", (req, res) => {
 
   res.json({ id });
 });
+
+// Normaliza a configuração da qualificação e versiona os critérios: cada
+// análise guarda a versão usada, e mudar critérios não reescreve o passado.
+function configQualificacaoParaSalvar(campaign, recebido) {
+  let atual = {};
+  try { atual = JSON.parse(campaign?.qualificacaoConfig || "{}") || {}; } catch { atual = {}; }
+  const nova = normalizarConfig(recebido);
+  const ant = normalizarConfig(atual);
+  const assinatura = (c) => JSON.stringify([c.percentualMinimo, c.criterios.map(({ id, requisitoId, condicao, respostaEsperada, positivas, negativas, peso, obrigatorio, eliminatorio }) => [id, requisitoId, condicao, respostaEsperada, positivas, negativas, peso, obrigatorio, eliminatorio])]);
+  nova.versao = assinatura(nova) === assinatura(ant) ? ant.versao : ant.versao + 1;
+  return nova;
+}
 
 router.patch("/campaigns/:id", (req, res) => {
   const { role, entityId } = req.user;
@@ -316,7 +333,8 @@ router.patch("/campaigns/:id", (req, res) => {
     "comissaoConfig", "acoesAtivas", "icpEstruturado", "qualificacaoCriterios", "reuniaoConfig",
     "selecaoLeadsFiltros", "distribuicaoVerba",
     "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
-    "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA"];
+    "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
+    "validacaoAtividades"];
   const sets = [];
   const vals = [];
   for (const [k, v] of Object.entries(req.body)) {
@@ -324,6 +342,7 @@ router.patch("/campaigns/:id", (req, res) => {
       sets.push(`${k} = ?`);
       vals.push(["aceitaLeadProprio", "exigeCertificacao", "candidaturasAbertas", "temComissao", "remuneracaoCumulativa"].includes(k) ? (v ? 1 : 0) : v);
     }
+    else if (k === "qualificacaoConfig") { sets.push(`${k} = ?`); vals.push(JSON.stringify(configQualificacaoParaSalvar(campaign, v))); }
     else if (jsonFields.includes(k)) { sets.push(`${k} = ?`); vals.push(JSON.stringify(v)); }
   }
   // Alcance + países aceitos são co-dependentes: normaliza juntos contra o país
@@ -624,8 +643,20 @@ function parseCampaign(row) {
     icpEstruturado: JSON.parse(row.icpEstruturado || "{}"),
     qualificacaoCriterios: JSON.parse(row.qualificacaoCriterios || "[]"),
     reuniaoConfig: JSON.parse(row.reuniaoConfig || "{}"),
+    selecaoLeadsFiltros: JSON.parse(row.selecaoLeadsFiltros || "{}"),
+    distribuicaoVerba: JSON.parse(row.distribuicaoVerba || "{}"),
+    planejamentoReverso: JSON.parse(row.planejamentoReverso || "{}"),
+    perguntasQualificacao: JSON.parse(row.perguntasQualificacao || "[]"),
+    criteriosQualificacaoLeads: JSON.parse(row.criteriosQualificacaoLeads || "[]"),
+    confirmacaoContato: JSON.parse(row.confirmacaoContato || "{}"),
+    remuneracaoPorOrigem: JSON.parse(row.remuneracaoPorOrigem || "{}"),
+    otimizacaoVerba: JSON.parse(row.otimizacaoVerba || "{}"),
+    recomendacoesIA: JSON.parse(row.recomendacoesIA || "{}"),
+    qualificacaoConfig: (() => { try { const v = JSON.parse(row.qualificacaoConfig || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
+    validacaoAtividades: (() => { try { const v = JSON.parse(row.validacaoAtividades || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
     temComissao: !!row.temComissao,
     remuneracaoCumulativa: !!row.remuneracaoCumulativa,
+    incluirNovosAutomaticamente: !!row.incluirNovosAutomaticamente,
   };
 }
 
@@ -1397,10 +1428,10 @@ router.post("/campaigns/:id/recomendacoes", async (req, res) => {
   // Recomendações determinísticas baseadas no diagnóstico
   const recomendacoes = [];
   for (const r of diagnostico.recomendacoes || []) {
-    recomendacoes.push({ tipo: "recomendacao", texto: r, fonte: "diagnostico" });
+    recomendacoes.push({ tipo: "recomendacao", texto: r.msg, fonte: "diagnostico" });
   }
   for (const b of diagnostico.bloqueios || []) {
-    recomendacoes.push({ tipo: "bloqueio", texto: b, fonte: "diagnostico" });
+    recomendacoes.push({ tipo: "bloqueio", texto: b.msg, fonte: "diagnostico" });
   }
 
   // Recomendações adicionais baseadas no estado da campanha
@@ -1927,6 +1958,97 @@ router.patch("/campaigns/:id/configuracao-confirmacao", (req, res) => {
   res.json({ ok: true });
 });
 
+// ── Comprovação de atividades ────────────────────────────────────────────────
+
+function autorizadoCampanha(req, camp) {
+  const { role, entityId } = req.user;
+  if (role === "empresa") return camp.companyId === entityId;
+  if (role === "vendedor") return !!db.prepare("SELECT 1 FROM campaign_applications WHERE campaignId = ? AND sellerId = ? AND status = 'aprovado'").get(camp.id, entityId);
+  return false;
+}
+
+router.get("/campaigns/:id/leads/:leadId/comprovacoes", (req, res) => {
+  const { role, entityId } = req.user;
+  const camp = db.prepare("SELECT id, companyId, titulo, objetivoUI, validacaoAtividades FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!camp) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (!autorizadoCampanha(req, camp)) return res.status(403).json({ error: "Sem permissão" });
+
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(req.params.leadId);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+
+  const comprovacoes = listarComprovacoes(lead.id, camp.id);
+  const pessoas = pessoasDoLead(lead.id);
+  const objetivoUI = camp.objetivoUI || "personalizar";
+  let validacaoAtividades = {};
+  try { validacaoAtividades = JSON.parse(camp.validacaoAtividades || "{}") || {}; } catch {}
+
+  res.json({ comprovacoes, pessoas, objetivoUI, validacaoAtividades, campanhaNome: camp.titulo });
+});
+
+router.post("/campaigns/:id/leads/:leadId/solicitar-comprovacao", async (req, res) => {
+  const { role, entityId } = req.user;
+  const camp = db.prepare("SELECT id, companyId, titulo FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!camp) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (!autorizadoCampanha(req, camp)) return res.status(403).json({ error: "Sem permissão" });
+
+  const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(req.params.leadId);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+
+  const { atividadeId, metodoId, pessoaContato, camposExtras } = req.body;
+  if (!atividadeId || !metodoId) return res.status(400).json({ error: "atividadeId e metodoId obrigatórios" });
+
+  const sellerId = role === "vendedor" ? entityId : (lead.sellerId || "");
+  let nomeProfissional = "";
+  if (sellerId) {
+    const seller = db.prepare("SELECT nome FROM sellers WHERE id = ?").get(sellerId);
+    nomeProfissional = seller?.nome || "";
+  }
+
+  const result = await solicitarConfirmacaoWhatsapp({
+    leadId: lead.id, campaignId: camp.id, sellerId,
+    atividadeId, metodoId, pessoaContato: pessoaContato || { nome: lead.nome, telefone: lead.telefone, whatsapp: lead.telefone },
+    nomeEmpresa: camp.titulo, nomeProfissional, camposExtras: camposExtras || {},
+  });
+
+  res.json(result);
+});
+
+router.post("/campaigns/:id/leads/:leadId/pessoas", (req, res) => {
+  const camp = db.prepare("SELECT id, companyId FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!camp) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (!autorizadoCampanha(req, camp)) return res.status(403).json({ error: "Sem permissão" });
+
+  const lead = db.prepare("SELECT id FROM leads WHERE id = ?").get(req.params.leadId);
+  if (!lead) return res.status(404).json({ error: "Lead não encontrado" });
+
+  const { nome, cargo, telefone, email, principal } = req.body;
+  if (!nome?.trim()) return res.status(400).json({ error: "Nome obrigatório" });
+
+  const pessoa = adicionarPessoaLead({ leadId: lead.id, nome: nome.trim(), cargo, telefone, email, principal: !!principal });
+  res.json(pessoa);
+});
+
+// Token público — sem autenticação — para página de resposta do cliente
+router.get("/comprovar/:token", (req, res) => {
+  const hash = createHash("sha256").update(req.params.token).digest("hex");
+  const comprov = db.prepare("SELECT id, atividadeId, status, expiraEm, pessoaContato FROM comprovacao_atividades WHERE tokenHash = ?").get(hash);
+  if (!comprov) return res.status(404).json({ error: "Link inválido ou expirado" });
+  const agoraMs = Date.now();
+  if (comprov.expiraEm && agoraMs > comprov.expiraEm) {
+    db.prepare("UPDATE comprovacao_atividades SET status = 'expirada', atualizadoEm = ? WHERE id = ?").run(agoraMs, comprov.id);
+    return res.json({ status: "expirada", atividadeId: comprov.atividadeId });
+  }
+  const def = DEFINICAO_ATIVIDADES[comprov.atividadeId] || {};
+  res.json({ atividadeNome: def.nome || comprov.atividadeId, status: comprov.status, pergunta: def.perguntaCliente || "Você confirma esta atividade?" });
+});
+
+router.post("/comprovar/:token", (req, res) => {
+  const hash = createHash("sha256").update(req.params.token).digest("hex");
+  const { confirmada } = req.body;
+  const r = processarRespostaComprovacao({ tokenHash: hash, confirmada: !!confirmada });
+  res.json(r);
+});
+
 // ── Cobertura financeira ─────────────────────────────────────────────────
 router.get("/campaigns/:id/cobertura-financeira", (req, res) => {
   const { role, entityId } = req.user;
@@ -2085,6 +2207,49 @@ router.post("/campaigns/recomendar-atividades", async (req, res) => {
   }
 });
 
+// ── Gerar descrição da campanha com IA ──────────────────────────────────
+router.post("/campaigns/gerar-descricao", async (req, res) => {
+  const { role, entityId } = req.user;
+  if (role !== "empresa") return res.status(403).json({ error: "Apenas empresa" });
+  const { titulo, objetivo, funcao, publico } = req.body;
+  const empresa = db.prepare("SELECT nome, produto, ticket, icp FROM companies WHERE id = ?").get(entityId);
+  if (!empresa) return res.status(404).json({ error: "Empresa não encontrada" });
+
+  const produto = empresa.produto || "";
+  const tit = titulo || "campanha comercial";
+  const funcaoLabel = (funcao || "SDR").toUpperCase();
+
+  const atividadesPorFuncao = {
+    sdr: "qualificar leads, fazer ligações de prospecção, enviar mensagens e agendar reuniões para o time de vendas",
+    bdr: "prospectar ativamente novos clientes, mapear contas e gerar demanda outbound",
+    closer: "conduzir reuniões de vendas, apresentar propostas, negociar e fechar contratos",
+    pap: "visitar clientes presencialmente, fazer demonstrações in loco e fechar vendas no campo",
+  };
+  const atividadePadrao = atividadesPorFuncao[funcao] || "realizar atividades comerciais de prospecção e vendas";
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    const partes = [`Profissional na função de ${funcaoLabel} responsável por ${atividadePadrao}`];
+    if (produto) partes.push(`do produto/serviço "${produto}"`);
+    if (objetivo) partes.push(`com foco em ${objetivo}`);
+    return res.json({ descricao: partes.join(" ") + "." });
+  }
+
+  try {
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 20000 });
+    const resp = await client.messages.create({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 200,
+      system: "Escreva 2-3 frases descrevendo as ATIVIDADES E TAREFAS do profissional comercial: o que ele vai fazer no dia a dia (ligar, prospectar, apresentar, fechar, visitar, etc.). NÃO mencione quem ele vai abordar, NÃO descreva o público-alvo. Foque exclusivamente nas ações e responsabilidades do profissional. Responda APENAS o texto, sem aspas nem JSON. Use português do Brasil.",
+      messages: [{ role: "user", content: `Campanha: ${tit}\nEmpresa: ${empresa.nome || "—"}\nProduto: ${produto || "—"}\nTicket médio: ${empresa.ticket || "—"}\nObjetivo: ${objetivo || "vendas"}\nFunção: ${funcaoLabel}\nAtividades típicas da função: ${atividadePadrao}` }],
+    });
+    const descricao = resp.content.map(b => b.text || "").join("").trim();
+    res.json({ descricao });
+  } catch (e) {
+    res.json({ descricao: `Profissional na função de ${funcaoLabel} responsável por ${atividadePadrao}${produto ? ` do produto/serviço "${produto}"` : ""}.` });
+  }
+});
+
 // ── F1-020: Recomendar comprovações com IA ──────────────────────────────
 router.post("/campaigns/recomendar-comprovacoes", async (req, res) => {
   const { role } = req.user;
@@ -2164,7 +2329,7 @@ router.get("/campaigns/:id/metas-projecoes", (req, res) => {
   const diasRestantes = Math.max(0, duracaoDias - diasDecorridos);
 
   const totalLeadsTrabalhados = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ? AND status != 'disponivel'").get(cid).n;
-  const totalQualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media')").get(cid).n;
+  const totalQualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media','qualificado')").get(cid).n;
   const totalReunioes = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status IN ('agendada','confirmada','realizada','venda')").get(cid).n;
   const totalReunioesRealizadas = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status IN ('realizada','venda')").get(cid).n;
   const totalVendas = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status = 'venda'").get(cid).n;
@@ -2203,6 +2368,25 @@ router.get("/campaigns/:id/metas-projecoes", (req, res) => {
   res.json({ meta, diasDecorridos, diasRestantes, duracaoDias, realizado: { leadsTrabalhados: totalLeadsTrabalhados, qualificados: totalQualificados, reunioes: totalReunioes, reunioesRealizadas: totalReunioesRealizadas, vendas: totalVendas }, ritmo, projecao, comparacao, metasIntermediarias: { diaria: metasDiarias, semanal: Math.round(metasDiarias * 7), meta, duracaoDias }, planejamento });
 });
 
+// ── Projeção de ROI do funil (lógica da planilha) ───────────────────────
+
+router.get("/campaigns/:id/projecao-funil", (req, res) => {
+  const { role, entityId } = req.user;
+  if (role !== "empresa" && role !== "admin") return res.status(403).json({ error: "Apenas empresa" });
+  const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(req.params.id);
+  if (!campaign) return res.status(404).json({ error: "Campanha não encontrada" });
+  if (role === "empresa" && entityId !== campaign.companyId) return res.status(403).json({ error: "Sem permissão" });
+
+  const empresa = db.prepare("SELECT nome, segmento, produto, ticket FROM companies WHERE id = ?").get(campaign.companyId) || {};
+  const formasGanho = db.prepare("SELECT * FROM formas_ganho WHERE campaignId = ? AND ativo = 1").all(campaign.id);
+
+  const parsed = parseCampaign(campaign);
+  const entradas = entradaDaCampanha(parsed, empresa, formasGanho);
+  const projecao = calcularFunilProjecao(entradas);
+
+  res.json({ projecao, entradas, ticketInformado: entradas.ticketMensal > 0 });
+});
+
 // ── F3: Alertas proativos ───────────────────────────────────────────────
 
 router.get("/campaigns/:id/alertas", (req, res) => {
@@ -2222,7 +2406,7 @@ router.get("/campaigns/:id/alertas", (req, res) => {
   }
 
   const trabalhados = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ? AND status != 'disponivel'").get(cid).n;
-  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media')").get(cid).n;
+  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media','qualificado')").get(cid).n;
   if (trabalhados >= 20 && qualificados / trabalhados < 0.05) {
     alertas.push({ tipo: "baixa_conversao", severidade: "alta", mensagem: `Apenas ${Math.round((qualificados / trabalhados) * 100)}% dos contatos trabalhados foram qualificados.`, sugestao: "Revise os critérios de qualificação ou o perfil dos contatos." });
   }
@@ -2398,7 +2582,7 @@ router.get("/campaigns/:id/analise-rico", async (req, res) => {
   const totalLeads = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ?").get(cid).n;
   const disponiveis = db.prepare("SELECT COUNT(*) n FROM campaign_leads WHERE campaignId = ? AND status = 'disponivel'").get(cid).n;
   const trabalhados = totalLeads - disponiveis;
-  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media')").get(cid).n;
+  const qualificados = db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = ? AND qualificacaoClassificacao IN ('alta','media','qualificado')").get(cid).n;
   const reunioes = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status IN ('agendada','confirmada','realizada','venda')").get(cid).n;
   const vendas = db.prepare("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ? AND status = 'venda'").get(cid).n;
   const profissionais = db.prepare("SELECT COUNT(*) n FROM campaign_applications WHERE campaignId = ? AND status = 'aprovado'").get(cid).n;

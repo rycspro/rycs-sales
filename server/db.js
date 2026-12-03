@@ -1175,6 +1175,11 @@ db.exec(`
 // criadas antes desta coluna eram só Pix.
 adicionarColuna("propostas_plano", "formaPagamento", "TEXT DEFAULT 'PIX'");
 adicionarColuna("propostas_plano", "editadoEm", "INTEGER");
+// Até quantas vezes a proposta pode ser paga no cartão (1 = à vista).
+adicionarColuna("propostas_plano", "parcelas", "INTEGER DEFAULT 1");
+// Assinatura paga em cobrança parcelada: asaasId é o id do parcelamento
+// (/installments), não de uma assinatura recorrente (/subscriptions).
+adicionarColuna("subscriptions", "parcelas", "INTEGER DEFAULT 1");
 
 // Lista de contatos por campanha
 db.prepare(`
@@ -3603,6 +3608,34 @@ adicionarColuna("campaigns", "configConfirmacao", "TEXT DEFAULT '{}'");
 adicionarColuna("campaigns", "icpEstruturado", "TEXT DEFAULT '{}'");
 adicionarColuna("leads", "qualificacaoParcial", "TEXT DEFAULT '[]'");
 
+// Qualificação de leads (ficha individual por lead). Tudo aditivo: as
+// perguntas continuam em campaigns.perguntasQualificacao.
+adicionarColuna("campaigns", "qualificacaoConfig", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "qualificacaoFicha", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "qualificacaoStatus", "TEXT DEFAULT 'nao_iniciado'");
+adicionarColuna("leads", "qualificacaoAderencia", "INTEGER");
+adicionarColuna("leads", "qualificacaoPreenchimento", "INTEGER DEFAULT 0");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS lead_ficha_arquivos (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    campaignId TEXT,
+    companyId TEXT NOT NULL,
+    requisitoId TEXT NOT NULL,
+    nome TEXT DEFAULT '',
+    mimetype TEXT DEFAULT '',
+    tamanho INTEGER DEFAULT 0,
+    chave TEXT NOT NULL,
+    autorId TEXT DEFAULT '',
+    autorRole TEXT DEFAULT '',
+    validacao TEXT DEFAULT 'pendente',
+    observacao TEXT DEFAULT '',
+    validadoPor TEXT DEFAULT '',
+    criadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_lead_ficha_arquivos_lead ON lead_ficha_arquivos (leadId);
+`);
+
 // Leads: tokens criptográficos de confirmação
 adicionarColuna("leads", "confirmacaoTokenHash", "TEXT");
 adicionarColuna("leads", "confirmacaoExpiraEm", "INTEGER");
@@ -3760,6 +3793,107 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_notif_user ON notificacoes(userId, lida);
 `);
+
+// =====================================================================
+// IDENTIDADE ESTRUTURADA DA EMPRESA — base de conhecimento por seleção
+//
+// Tabela separada das company_info_entries (blocos de texto livre). Aqui
+// ficam os campos estruturados: segmentos, modelo de negócio, porte, etc.
+// A IA usa esses dados para gerar os blocos institucionais e alimentar
+// campanhas, playbooks e treinamentos.
+// =====================================================================
+db.exec(`
+  CREATE TABLE IF NOT EXISTS company_identity (
+    id TEXT PRIMARY KEY,
+    companyId TEXT NOT NULL UNIQUE,
+    segmentos TEXT DEFAULT '[]',
+    segmentoCustom TEXT DEFAULT '',
+    modelosNegocio TEXT DEFAULT '[]',
+    porte TEXT DEFAULT '',
+    tempoMercado TEXT DEFAULT '',
+    abrangencias TEXT DEFAULT '[]',
+    abrangenciaDetalhes TEXT DEFAULT '{}',
+    modelosAtendimento TEXT DEFAULT '[]',
+    produtosVinculados TEXT DEFAULT '[]',
+    modelosReceita TEXT DEFAULT '[]',
+    tiposCliente TEXT DEFAULT '[]',
+    necessidades TEXT DEFAULT '[]',
+    processoVenda TEXT DEFAULT '[]',
+    cicloVenda TEXT DEFAULT '',
+    diferenciais TEXT DEFAULT '[]',
+    reconhecimento TEXT DEFAULT '[]',
+    tomComunicacao TEXT DEFAULT '[]',
+    valores TEXT DEFAULT '[]',
+    objetivos TEXT DEFAULT '[]',
+    infoComplementar TEXT DEFAULT '',
+    conteudoGerado TEXT DEFAULT '{}',
+    criadoEm INTEGER NOT NULL,
+    atualizadoEm INTEGER NOT NULL,
+    FOREIGN KEY (companyId) REFERENCES companies(id)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_company_identity_co ON company_identity (companyId);
+`);
+
+// ── Comprovação de atividades comerciais ────────────────────────────────────
+// Rastreia o status de comprovação de cada método por atividade/lead/campanha.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS comprovacao_atividades (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    campaignId TEXT NOT NULL,
+    sellerId TEXT NOT NULL,
+    atividadeId TEXT NOT NULL,
+    metodoId TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'nao_solicitada',
+    token TEXT,
+    tokenHash TEXT,
+    expiraEm INTEGER,
+    pessoaContato TEXT DEFAULT '{}',
+    wamid TEXT DEFAULT '',
+    enviosCount INTEGER DEFAULT 0,
+    ultimoEnvioEm INTEGER,
+    respondidaEm INTEGER,
+    dadosExtras TEXT DEFAULT '{}',
+    criadoEm INTEGER NOT NULL,
+    atualizadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_comprov_lead ON comprovacao_atividades(leadId, campaignId);
+  CREATE INDEX IF NOT EXISTS idx_comprov_token ON comprovacao_atividades(tokenHash);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_comprov_uniq ON comprovacao_atividades(leadId, campaignId, atividadeId, metodoId);
+`);
+
+// Pessoas de contato vinculadas ao lead (além do próprio lead).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS lead_pessoas (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    nome TEXT NOT NULL DEFAULT '',
+    cargo TEXT DEFAULT '',
+    telefone TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    principal INTEGER DEFAULT 0,
+    criadoEm INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_lead_pessoas_lead ON lead_pessoas(leadId);
+`);
+
+// campaigns: coluna validacaoAtividades (config de métodos por atividade)
+adicionarColuna("campaigns", "validacaoAtividades", "TEXT DEFAULT '{}'");
+// leads: coluna pessoas (array JSON de contatos adicionais)
+adicionarColuna("leads", "pessoas", "TEXT DEFAULT '[]'");
+
+// Ficha completa do lead — campos adicionais para o ambiente de relacionamento comercial
+adicionarColuna("leads", "cnpj", "TEXT DEFAULT ''");
+adicionarColuna("leads", "razaoSocial", "TEXT DEFAULT ''");
+adicionarColuna("leads", "cidade", "TEXT DEFAULT ''");
+adicionarColuna("leads", "estado", "TEXT DEFAULT ''");
+adicionarColuna("leads", "site", "TEXT DEFAULT ''");
+adicionarColuna("leads", "redesSociais", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "endereco", "TEXT DEFAULT ''");
+adicionarColuna("leads", "infosComerciais", "TEXT DEFAULT '{}'");
+adicionarColuna("leads", "tipoPessoa", "TEXT DEFAULT 'empresa'");
+adicionarColuna("leads", "etapaComercial", "TEXT DEFAULT ''");
+adicionarColuna("leads", "dataRetorno", "INTEGER");
 
 export default db;
 export { uid, agora };

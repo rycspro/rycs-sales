@@ -101,7 +101,7 @@ export function calcularScore(respostas = [], criterios = []) {
 }
 
 // Avalia se uma resposta atende a um critério
-function avaliarCriterio(valor, criterio) {
+export function avaliarCriterio(valor, criterio) {
   if (!criterio.respostaEsperada && !criterio.condicao) return true;
 
   const condicao = criterio.condicao || "igual";

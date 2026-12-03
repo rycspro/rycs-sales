@@ -25,6 +25,8 @@ const ColaboradoresAdmin = lazy(() => import("./ColaboradoresAdmin.jsx"));
 const LojaLeadsAdmin = lazy(() => import("./LojaLeadsAdmin.jsx"));
 const EvolutionAdmin = lazy(() => import("./EvolutionAdmin.jsx"));
 const TelefoniaAdmin = lazy(() => import("./TelefoniaAdmin.jsx"));
+const RoteiroOnboarding = lazy(() => import("./RoteiroOnboarding.jsx"));
+const EquipeAdmin = lazy(() => import("./EquipeAdmin.jsx"));
 
 export default function Admin({ db, setDb, up, aviso, aba, recarregar }) {
   const triagem = db.sellers.filter((s) => s.status === "triagem");
@@ -107,6 +109,8 @@ export default function Admin({ db, setDb, up, aviso, aba, recarregar }) {
   if (aba === "emails") return <CentralEmails aviso={aviso} />;
   if (aba === "whatsapp") return <DisparoWhatsapp aviso={aviso} />;
   if (aba === "onboarding") return <ConvitesOnboarding aviso={aviso} />;
+  if (aba === "equipe-admin") return <Suspense fallback={<div className="vx-spinner" />}><EquipeAdmin aviso={aviso} /></Suspense>;
+  if (aba === "roteiro-cs") return <Suspense fallback={<div className="vx-spinner" />}><RoteiroOnboarding db={db} /></Suspense>;
   if (aba === "jornada") return <JornadaAdmin />;
   if (aba === "anuncios") return <CampanhasAdmin />;
   if (aba === "loja-leads-admin") return <Suspense fallback={<div className="vx-spinner" />}><LojaLeadsAdmin aviso={aviso} /></Suspense>;

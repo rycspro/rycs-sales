@@ -21,6 +21,7 @@ import { jornadasVendedores, jornadasEmpresas } from "./jornada.js";
 import { META_PIXEL_ID, COOKIE_CONSENTIMENTO, CONSENTIU, CATEGORIA_META, camposCorrespondencia } from "../../shared/metaPixel.js";
 
 export { normalizarTelefone } from "../../shared/metaPixel.js";
+import { normalizarTelefone as normalizarTelefoneMeta } from "../../shared/metaPixel.js";
 
 const DIA = 24 * 60 * 60 * 1000;
 // A Meta recusa evento de site com mais de 7 dias.
@@ -167,6 +168,20 @@ const PASSOS_META = { cadastro_aberto: "ViewContent", cadastro_etapa: "EtapaCada
 
 export function registrarPassoMeta(req, corpo = {}) {
   try {
+    if (corpo.evento === "visita") {
+      const meta = metaDoCorpo(corpo);
+      const visitanteId = String(corpo.visitanteId || "");
+      const pagina = String(corpo.pagina || "").replace(/\/$/, "");
+      if (!capiAtiva() || !["/agency", "/agencias"].includes(pagina) || !ID_VISITANTE.test(visitanteId) || !ID_EVENTO.test(String(meta.eventId || "")) || !consentiu(req, meta)) return;
+      const userData = {
+        ...dadosCorrespondencia({ visitanteId }),
+        ...sinaisNavegador(req, meta, fbcDoClique(corpo.origem, visitanteId, agora())),
+      };
+      enviarUmaVez({ userId: `v:${visitanteId}`, dados: { userData, url: `${urlApp()}${pagina}` } }, "PageView", {
+        eventId: meta.eventId, tempoMs: agora(), chave: `PageView:${meta.eventId}`,
+      }).catch(() => null);
+      return;
+    }
     const nome = PASSOS_META[corpo.evento];
     const categoria = CATEGORIA_META[corpo.papel];
     const meta = metaDoCorpo(corpo);
@@ -207,6 +222,69 @@ export function registrarAgendamentoMeta(req, reunioId, contato = {}) {
     }).catch(() => null);
   } catch (e) {
     console.error("[meta-capi] agendamento:", e?.message);
+  }
+}
+
+// Landing pages avulsas pagas pela Stripe (ex.: /agency). No clique em
+// comprar: InitiateCheckout; com o pagamento confirmado pelo webhook:
+// Purchase, com e-mail, nome, telefone e país que a Stripe coletou. Os dois
+// usam o event_id do pixel, então a Meta junta navegador e servidor.
+//
+// sinaisCheckoutLP guarda, no clique, o que só o navegador tem (IP, user
+// agent, fbp/fbc, id do visitante). Sem aceite de cookies volta vazio e
+// nenhum evento sai pelo servidor.
+export function sinaisCheckoutLP(req, corpo = {}) {
+  try {
+    const meta = metaDoCorpo(corpo);
+    if (!consentiu(req, meta)) return "";
+    const visitanteId = ID_VISITANTE.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
+    return JSON.stringify({ visitanteId, sinais: sinaisNavegador(req, meta, fbcDoClique(corpo.origem, visitanteId, agora())) });
+  } catch {
+    return "";
+  }
+}
+
+// Telefone das landing pages: com "+" já vem com DDI (fica como está); sem
+// "+", só no Brasil dá para supor o 55. Fora disso, vai o que foi digitado.
+function telefoneLP(valor, pais) {
+  const bruto = String(valor ?? "").trim();
+  const d = bruto.replace(/\D/g, "");
+  if (!d) return "";
+  if (bruto.startsWith("+")) return d.length >= 8 && d.length <= 15 ? d : "";
+  return String(pais || "").toUpperCase() === "BR" ? normalizarTelefoneMeta(d, "BR") : (d.length >= 8 && d.length <= 15 ? d : "");
+}
+
+function dadosLP(metaDados, { telefone, ...extra } = {}) {
+  const m = json(metaDados);
+  const dados = { ...dadosCorrespondencia({ visitanteId: m.visitanteId, ...extra }), ...(m.sinais || {}) };
+  const ph = telefoneLP(telefone, extra.pais);
+  if (ph) dados.ph = [sha(ph)];
+  return dados;
+}
+
+export function registrarInicioCheckoutLPMeta({ eventId, metaDados, oferta, valor, moeda, url, lead = null, pais = "" }) {
+  try {
+    if (!capiAtiva() || !metaDados || !ID_EVENTO.test(String(eventId || ""))) return;
+    const extra = lead ? { email: lead.email, nome: lead.nome, telefone: lead.telefone, pais } : {};
+    enviarUmaVez({ userId: `lp:${eventId}`, dados: { userData: dadosLP(metaDados, extra), url } }, "InitiateCheckout", {
+      eventId, tempoMs: agora(),
+      customData: { value: valor, currency: moeda, content_name: `LP ${oferta}`, content_type: "product", content_ids: [`lp_${oferta}`], num_items: 1 },
+    }).catch(() => null);
+  } catch (e) {
+    console.error("[meta-capi] lp checkout:", e?.message);
+  }
+}
+
+export function registrarCompraLPMeta({ sessionId, eventId, metaDados, oferta, valor, moeda, email, nome, telefone, pais, cidade, url }) {
+  try {
+    if (!capiAtiva() || !metaDados || !sessionId) return;
+    const userData = dadosLP(metaDados, { email, nome, telefone, pais, cidade });
+    enviarUmaVez({ userId: `lp:${sessionId}`, dados: { userData, url } }, "Purchase", {
+      eventId: ID_EVENTO.test(String(eventId || "")) ? eventId : undefined, tempoMs: agora(),
+      customData: { value: valor, currency: moeda, content_name: `LP ${oferta}`, content_type: "product", content_ids: [`lp_${oferta}`], num_items: 1 },
+    }).catch(() => null);
+  } catch (e) {
+    console.error("[meta-capi] lp compra:", e?.message);
   }
 }
 

@@ -36,14 +36,14 @@ function Avatar({ nome, tam = 42 }) {
   return <span aria-hidden="true" style={{ width: tam, height: tam, borderRadius: "50%", background: "var(--brand-100)", color: "var(--brand)", display: "grid", placeItems: "center", fontWeight: 600, fontSize: tam * 0.36, flexShrink: 0 }}>{iniciais(nome)}</span>;
 }
 
-export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [], campanhas = [], onGerarPedido, onAbrirPipeline }) {
+export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [], campanhas = [], onGerarPedido, onAbrirPipeline, tipoInicial = "" }) {
   const id = useId();
   const largura = useLargura();
   const largo = largura >= 900;
   const [info, setInfo] = useState(null);
   const [contas, setContas] = useState(false);
   const [novaConta, setNovaConta] = useState(false);
-  const [tipo, setTipo] = useState("");
+  const [tipo, setTipo] = useState(tipoInicial);
   const [busca, setBusca] = useState("");
   const [lista, setLista] = useState(null);
   const [aberta, setAberta] = useState("");
@@ -162,7 +162,6 @@ function Conversa({ id, canal, papel, largura, aviso, time, campanhas, onVoltar,
   const [texto, setTexto] = useState("");
   const [privado, setPrivado] = useState(false);
   const [enviando, setEnviando] = useState(false);
-  const [gerando, setGerando] = useState(false);
   const [auditoria, setAuditoria] = useState(largura >= 1280);
   const [criarLead, setCriarLead] = useState(false);
   const [destaque, setDestaque] = useState("");
@@ -193,13 +192,8 @@ function Conversa({ id, canal, papel, largura, aviso, time, campanhas, onVoltar,
     if (!r || r.error) return aviso?.(r?.error || "Não foi possível enviar.");
     setTexto(""); carregar(); onMudou?.();
   };
-  const pedido = async () => {
-    setGerando(true);
-    const r = await api("/pedidos/gerar", { conversaId: id });
-    setGerando(false);
-    if (!r || r.error) return aviso?.(r?.error || "Não foi possível gerar o pedido.");
-    onGerarPedido?.(r.id);
-  };
+  // O pedido é montado e conferido em Gestão interna → Fechamentos; nada é confirmado sozinho.
+  const pedido = () => onGerarPedido?.({ conversaIds: [id], canal: c?.canal === "instagram" ? "instagram" : "whatsapp", nome: c?.nome || "" });
 
   if (!c) return <div style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
   const comentario = c.tipo === "comentario";
@@ -223,7 +217,7 @@ function Conversa({ id, canal, papel, largura, aviso, time, campanhas, onVoltar,
             {c.lead
               ? <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={onAbrirPipeline} disabled={!onAbrirPipeline}>Lead: {ETAPAS[c.lead.etapa]?.nome || c.lead.etapa}</button>
               : papel === "empresa" && <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={() => setCriarLead(!criarLead)} aria-expanded={criarLead}><UserPlus size={14} aria-hidden="true" /> Criar lead</button>}
-            {papel === "empresa" && <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} disabled={gerando} onClick={pedido}><ReceiptText size={14} aria-hidden="true" /> {gerando ? "Gerando…" : "Gerar pedido"}</button>}
+            {papel === "empresa" && <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={pedido}><ReceiptText size={14} aria-hidden="true" /> Gerar pedido</button>}
             <button type="button" className={`vx-btn vx-btn-sm${auditoria ? " vx-btn-primary" : ""}`} style={{ minHeight: 44 }} aria-pressed={auditoria} onClick={() => setAuditoria(!auditoria)}><Sparkles size={14} aria-hidden="true" /> Auditoria</button>
           </div>
         </div>

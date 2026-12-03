@@ -3,11 +3,15 @@ import db, { uid, agora } from "../db.js";
 import { PLANOS, CICLOS, ORDEM_PLANOS, normalizarCiclo, DESTAQUES } from "../../shared/planos.js";
 import { MOEDA_INTERNACIONAL, valorInternacionalNoCiclo } from "../../shared/precosInternacionais.js";
 import { trialDoOnboarding } from "../services/onboarding.js";
-import { asaas, asaasAtivo } from "../services/asaas.js";
+import { asaas, asaasAtivo, rotaAsaasDaAssinatura } from "../services/asaas.js";
 import {
   stripeAtivo, modoStripe, chavePublicaStripe, assinaturaValida, processarEvento, criarCheckoutAssinatura,
-  encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe,
+  encerrarCheckoutPendente, portalDoCliente, criarCheckoutDestaque, ErroStripe, criarCheckoutLP,
+  validarLeadLP, gravarLeadLP, statusCompraLP,
 } from "../services/stripe.js";
+import { OFERTAS_LP } from "../../shared/ofertasLP.js";
+import { sinaisCheckoutLP, registrarInicioCheckoutLPMeta } from "../services/metaConversoes.js";
+import { criarCheckoutLPAsaas, criarPixLP } from "../services/lpAsaas.js";
 import { validarVoucher, calcularVoucher } from "../services/vouchers.js";
 
 // Mesmo prazo de teste do checkout em reais (server/routes/subscriptions.js).
@@ -26,6 +30,56 @@ stripePublico.post("/webhooks/stripe", async (req, res) => {
     console.error("[stripe] webhook:", req.body?.type, e.message);
     res.status(500).json({ error: "Falha ao processar; o Stripe tenta de novo." });
   }
+});
+
+// --- Sem login: botão de compra das landing pages avulsas (ex.: /agency) ---
+// Cria a Checkout Session de pagamento único e devolve a URL da Stripe. A
+// compra só vale pelo webhook (checkout.session.completed).
+const ID_LP = /^[A-Za-z0-9_-]{8,64}$/;
+stripePublico.post("/lp/checkout", async (req, res) => {
+  const corpo = req.body || {};
+  const oferta = String(corpo.oferta || "");
+  const o = OFERTAS_LP[oferta];
+  if (!o) return res.status(400).json({ error: "Invalid offer." });
+  // Nome, e-mail, empresa e telefone do pop-up: obrigatórios antes de pagar.
+  const pixDireto = o.gateway === "asaas" && corpo.forma !== "cartao";
+  const { lead, erro, campo } = validarLeadLP(corpo.lead, o.idioma, { exigirDocumento: pixDireto, exigirPais: oferta === "agencias" || oferta === "agency" });
+  if (!lead) return res.status(400).json({ error: erro, campo });
+  const eventId = ID_LP.test(String(corpo.eventId || "")) ? String(corpo.eventId) : uid();
+  const visitanteId = ID_LP.test(String(corpo.visitanteId || "")) ? String(corpo.visitanteId) : "";
+  const metaDados = sinaisCheckoutLP(req, corpo);
+  try {
+    // Pagamento dentro do pop-up: Pix direto (Asaas) ou Stripe embutido. O
+    // cartão em reais segue pela página do Asaas; sem chave pública, a Stripe
+    // também volta para a página dela.
+    const embutidoStripe = o.gateway !== "asaas" && corpo.embutido === true && !!chavePublicaStripe();
+    let r;
+    if (pixDireto && corpo.embutido === true) r = await criarPixLP({ oferta, eventId, visitanteId, metaDados, lead });
+    else if (o.gateway === "asaas") r = await criarCheckoutLPAsaas({ oferta, eventId, visitanteId, metaDados, lead, forma: corpo.forma });
+    else r = await criarCheckoutLP({ oferta, eventId, visitanteId, metaDados, lead, embutido: embutidoStripe });
+    if (!r.url && !r.clientSecret && !r.pix) throw new ErroStripe("Checkout sem URL", { status: 502 });
+    gravarLeadLP(r.sessionId, lead);
+    registrarInicioCheckoutLPMeta({
+      eventId, metaDados, oferta, valor: o.valor, moeda: o.moeda, lead, pais: o.gateway === "asaas" ? "BR" : "",
+      url: `${(process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "")}${o.pagina}`,
+    });
+    if (r.pix) return res.json({ modo: "pix", sessionId: r.sessionId, valor: r.valor, pix: r.pix });
+    if (embutidoStripe && r.clientSecret) return res.json({ modo: "stripe", sessionId: r.sessionId, clientSecret: r.clientSecret, chavePublica: chavePublicaStripe() });
+    res.json({ url: r.url });
+  } catch (e) {
+    console.error("[lp] checkout:", oferta, e?.status || "", e?.message, e?.corpo?.errors ? JSON.stringify(e.corpo.errors).slice(0, 500) : "");
+    const status = e instanceof ErroStripe && e.status === 503 ? 503 : 502;
+    res.status(status).json({ error: o.idioma === "pt"
+      ? "O pagamento está indisponível no momento. Tente de novo em instantes."
+      : "Checkout is temporarily unavailable. Please try again in a moment." });
+  }
+});
+
+// O pop-up consulta se a compra já foi confirmada pelo webhook.
+stripePublico.get("/lp/checkout/status", (req, res) => {
+  const r = statusCompraLP(String(req.query.id || "").slice(0, 120), String(req.query.e || "").slice(0, 64));
+  if (!r) return res.status(404).json({ error: "Not found" });
+  res.set("Cache-Control", "no-store").json(r);
 });
 
 // --- Empresa logada ---
@@ -71,7 +125,7 @@ router.post("/subscription/stripe", soEmpresa, async (req, res) => {
     else if (p.asaasId || p.asaasAutorizacaoId) {
       if (!asaasAtivo()) return res.status(503).json({ error: "Não foi possível encerrar o checkout em reais aberto. Tente de novo em instantes." });
       try {
-        if (p.asaasId) await asaas(`/subscriptions/${p.asaasId}`, { method: "DELETE" });
+        if (p.asaasId) await asaas(rotaAsaasDaAssinatura(p), { method: "DELETE" });
         else await asaas(`/pix/automatic/authorizations/${p.asaasAutorizacaoId}`, { method: "DELETE" });
       } catch (e) {
         if (e.status !== 404) {

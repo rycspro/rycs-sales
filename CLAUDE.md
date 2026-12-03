@@ -45,6 +45,15 @@ Regras:
 
 Nunca armazenar token, senha ou secret (AWS, GitHub ou qualquer outro) no CLAUDE.md.
 
+### Fluxo obrigatório de toda alteração solicitada (definido pelo dono do projeto)
+
+Implementação → Testes → Commit → Push → Merge na `main` → Build → Deploy → Validação em produção.
+
+- Este fluxo é a autorização permanente do dono para publicar: concluída e validada a alteração, ela vai para a `main` sem esperar novo pedido. Exceções: o usuário dizer "não publique", "somente analise" ou "não altere nada"; alteração destrutiva ou com risco de dados (confirmar antes); build ou testes falhando (corrigir antes).
+- Trabalho em branch não está publicado. Antes de publicar, traga a `main` atual para a branch (`git fetch origin main` + merge), resolva conflitos preservando o que outras frentes já colocaram na `main`, rode `npm run build` e `npm test`, e só então faça push para a `main` (fast-forward).
+- Depois do push, acompanhe o workflow "Deploy to AWS" até o fim. O job `verificar-publicacao` confere que `https://app.rycs.pro/api/health` responde com o commit publicado e que o frontend servido está íntegro. Workflow vermelho = não publicado.
+- Valide em produção as páginas alteradas. A tarefa só termina com a confirmação de que a versão publicada mostra a mudança, informando o commit em produção.
+
 ## Git
 
 Git é usado para versionamento e histórico de commits.

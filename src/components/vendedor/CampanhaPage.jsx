@@ -1,20 +1,34 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   ArrowLeft, Target, BookOpen, Zap, Users, BarChart2, Award,
   CheckCircle, XCircle, TrendingUp, Calendar,
   DollarSign, Shield, ChevronDown, ChevronUp, ClipboardCheck,
-  ShieldCheck, AlertCircle, ArrowRight, MessageCircle
+  ShieldCheck, AlertCircle, ArrowRight, MessageCircle, Phone, Mail, Clock,
+  GraduationCap, Lock, FileText, Video, Sparkles, Check,
+  MapPin, HandCoins, Filter, CalendarCheck, RotateCcw, Settings, UserPlus,
+  Upload, X, Plus, Info
 } from "lucide-react";
 import { money } from "../../lib/utils.js";
 import { ACOES, TAXA } from "../../lib/constants.js";
 import { api, apiPatch } from "../../lib/api.js";
 import CertificacaoCampanha from "./CertificacaoCampanha.jsx";
+import FichaLeadCompleta from "./FichaLeadCompleta.jsx";
 import Tarefas from "./Tarefas.jsx";
 import MeusEnvios from "./MeusEnvios.jsx";
 import Curso from "./Curso.jsx";
 import Chat from "../Chat.jsx";
+import FichaQualificacaoLead, { StatusFichaChip } from "./FichaQualificacaoLead.jsx";
 import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/qualificacaoLeads.js";
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
+import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO, STATUS_COMPROVACAO, METODOS_WHATSAPP } from "../../../shared/comprovacaoAtividades.js";
+
+// Campos JSON da campanha podem chegar já como lista/objeto ou como texto.
+const lerCampoJson = (v, padrao) => {
+  let val = v;
+  for (let i = 0; i < 2 && typeof val === "string"; i++) { try { val = JSON.parse(val || "null"); } catch { return padrao; } }
+  if (Array.isArray(padrao)) return Array.isArray(val) ? val : padrao;
+  return val && typeof val === "object" && !Array.isArray(val) ? val : padrao;
+};
 
 const ABAS = [
   { id: "visao", label: "Visão Geral", Icon: Target },
@@ -122,43 +136,125 @@ function AcaoCard({ tipo, valor, acoes, onRegistrar }) {
   );
 }
 
-function TreinamentoModulos({ campanha, onIrCertificacao, quizAprovado }) {
+function PrepararBlock({ campanha, eu, onConcluirModulo }) {
   const [aberto, setAberto] = useState({});
-  const modulos = campanha.treinamento || [];
-  const temQuiz = campanha.quiz?.length > 0;
+  const mod = campanha.modalidadeTreinamento || (campanha.exigeCertificacao ? "obrigatorio" : "sem");
+  const obrigatorio = mod === "obrigatorio";
+
+  // Coleta todos os módulos disponíveis
+  const modulos = [];
+  const conts = campanha.conteudosTreinamento || [];
+  if (conts.includes("kit") || (!conts.length && campanha.treinamento?.length)) {
+    (campanha.treinamento || []).forEach((m, i) => modulos.push({ id: m.id || `m${i}`, tipo: "proprio", label: m.titulo || `Módulo ${i + 1}`, Icon: FileText, conteudo: m.conteudo }));
+  }
+  if (conts.includes("academy") && (campanha.academySelecionados || []).length) {
+    campanha.academySelecionados.forEach((t) => modulos.push({ id: t.id, tipo: "academy", label: t.titulo || t.nome || "Treinamento", Icon: GraduationCap }));
+  }
+  if (conts.includes("ia") && campanha.treinamento?.length && !conts.includes("proprio")) {
+    campanha.treinamento.forEach((m, i) => modulos.push({ id: m.id || `ia${i}`, tipo: "ia", label: m.titulo || `Módulo ${i + 1}`, Icon: Sparkles, conteudo: m.conteudo }));
+  }
+  const temQuiz = campanha.validacaoTreinamento === "teste" && (campanha.perguntas || campanha.quiz || []).length > 0;
+  if (temQuiz) modulos.push({ id: "quiz", tipo: "quiz", label: "Teste de conhecimento", Icon: ClipboardCheck });
+
+  // Fallback legado
+  if (!modulos.length && campanha.treinamento?.length) {
+    campanha.treinamento.forEach((m, i) => modulos.push({ id: m.id || `leg${i}`, tipo: "proprio", label: m.titulo || `Módulo ${i + 1}`, Icon: FileText, conteudo: m.conteudo }));
+  }
+
+  const progresso = campanha.progressoTreinamento || {};
+  const concluidos = modulos.filter((m) => progresso[m.id]).length;
+  const pct = modulos.length ? Math.round((concluidos / modulos.length) * 100) : 0;
+  const tudo = pct === 100;
+  const proximoPendente = modulos.find((m) => !progresso[m.id]);
+
+  if (mod === "sem" && !campanha.treinamento?.length) {
+    return (
+      <div className="vx-card" style={{ padding: 20, textAlign: "center" }}>
+        <BookOpen size={22} color="var(--muted)" />
+        <p className="vx-mut" style={{ marginTop: 8 }}>Nenhum treinamento configurado para esta campanha.</p>
+      </div>
+    );
+  }
 
   return (
     <div>
-      {modulos.length === 0 && (
-        <div className="vx-card" style={{ padding: 20, textAlign: "center" }}>
-          <BookOpen size={22} color="var(--muted)" />
-          <p className="vx-mut" style={{ marginTop: 8 }}>Nenhum módulo de treinamento configurado.</p>
+      {/* Header: Prepare-se para começar */}
+      <div className="vx-card" style={{ padding: 18, marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+          <div style={{ width: 40, height: 40, borderRadius: 10, background: tudo ? "#dcfce7" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <GraduationCap size={20} color={tudo ? "#16a34a" : "var(--brand)"} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 1 }}>Prepare-se para começar</div>
+            <div className="vx-mut" style={{ fontSize: 12.5 }}>Conclua seu treinamento para liberar as atividades.</div>
+          </div>
+          <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, color: tudo ? "#16a34a" : "var(--brand)" }}>{pct}%</div>
+            <div className="vx-mut" style={{ fontSize: 11 }}>{concluidos}/{modulos.length}</div>
+          </div>
+        </div>
+        <div style={{ height: 8, borderRadius: 4, background: "var(--border)", overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${pct}%`, background: tudo ? "#16a34a" : "var(--brand)", borderRadius: 4, transition: "width .4s" }} />
+        </div>
+      </div>
+
+      {/* Lista de módulos */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
+        {modulos.map((m) => {
+          const feito = !!progresso[m.id];
+          const { Icon } = m;
+          return (
+            <div key={m.id}
+              className="vx-card"
+              style={{ padding: 0, overflow: "hidden", border: feito ? "1px solid #bbf7d0" : undefined }}>
+              <button
+                style={{ width: "100%", padding: "12px 14px", display: "flex", alignItems: "center", gap: 12, background: feito ? "#f0fdf4" : "transparent", border: "none", cursor: m.conteudo ? "pointer" : "default", textAlign: "left" }}
+                onClick={() => m.conteudo && setAberto((p) => ({ ...p, [m.id]: !p[m.id] }))}
+              >
+                <div style={{ width: 32, height: 32, borderRadius: 8, background: feito ? "#dcfce7" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <Icon size={15} color={feito ? "#16a34a" : "var(--brand)"} />
+                </div>
+                <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600 }}>{m.label}</span>
+                {feito
+                  ? <CheckCircle size={18} color="#16a34a" />
+                  : m.conteudo ? (aberto[m.id] ? <ChevronUp size={14} /> : <ChevronDown size={14} />) : null}
+              </button>
+              {aberto[m.id] && m.conteudo && (
+                <div style={{ padding: "0 14px 14px", fontSize: 13, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{m.conteudo}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Certificação / quiz */}
+      {temQuiz && !campanha.quizAprovado && (
+        <div style={{ marginBottom: 12 }}>
+          <CertificacaoCampanha campanha={campanha} eu={eu} onAprovado={() => {}} />
         </div>
       )}
-      {modulos.map((m, i) => (
-        <div key={m.id || i} className="vx-card" style={{ padding: 0, overflow: "hidden", marginBottom: 10 }}>
-          <button
-            style={{ width: "100%", padding: "12px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", background: "none", border: "none", cursor: "pointer" }}
-            onClick={() => setAberto((p) => ({ ...p, [i]: !p[i] }))}
-          >
-            <span style={{ fontWeight: 600, fontSize: 13.5, textAlign: "left" }}>
-              <span style={{ color: "var(--brand)", marginRight: 8 }}>{String(i + 1).padStart(2, "0")}</span>
-              {m.titulo}
-            </span>
-            {aberto[i] ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-          {aberto[i] && (
-            <div style={{ padding: "0 14px 14px", fontSize: 13, lineHeight: 1.7, color: "var(--ink)", whiteSpace: "pre-wrap" }}>{m.conteudo}</div>
-          )}
+      {temQuiz && campanha.quizAprovado && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#16a34a", fontWeight: 600, fontSize: 13, marginBottom: 12 }}>
+          <CheckCircle size={15} /> Teste de conhecimento concluído
         </div>
-      ))}
-      {modulos.length > 0 && temQuiz && (
-        <div style={{ textAlign: "center", marginTop: 8 }}>
-          {quizAprovado
-            ? <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, color: "#16a34a", fontWeight: 600, fontSize: 13 }}>
-                <CheckCircle size={15} /> Certificado — pronto para operar
-              </div>
-            : <button className="vx-btn" onClick={onIrCertificacao}>Fazer a certificação</button>}
+      )}
+
+      {/* Botão continuar */}
+      {!tudo && proximoPendente && (
+        <button className="vx-btn vx-btn-primary" style={{ width: "100%", background: "var(--brand)", borderColor: "var(--brand)", justifyContent: "center", gap: 8 }}>
+          <BookOpen size={15} /> Continuar treinamento
+        </button>
+      )}
+
+      {/* Aviso bloqueio */}
+      {obrigatorio && !tudo && (
+        <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 12.5, color: "var(--muted)", justifyContent: "center" }}>
+          <Lock size={13} /> Atividades aguardando liberação
+        </div>
+      )}
+      {tudo && obrigatorio && (
+        <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 12.5, color: "#16a34a", fontWeight: 600, justifyContent: "center" }}>
+          <CheckCircle size={13} /> Treinamento concluído — atividades liberadas
         </div>
       )}
     </div>
@@ -258,8 +354,8 @@ function MeusResultadosCard({ campanha, eu, db }) {
 
 // ── Fase 02: Qualificação do lead pelo profissional ────────────────────
 function QualificacaoLeadCard({ lead, campanha, onQualificado }) {
-  const perguntas = JSON.parse(campanha?.perguntasQualificacao || "[]");
-  const criterios = JSON.parse(campanha?.criteriosQualificacaoLeads || "[]");
+  const perguntas = lerCampoJson(campanha?.perguntasQualificacao, []);
+  const criterios = lerCampoJson(campanha?.criteriosQualificacaoLeads, []);
   const [respostas, setRespostas] = useState(() => {
     try { return JSON.parse(lead?.qualificacaoParcial || lead?.qualificacaoRespostas || "[]"); } catch { return []; }
   });
@@ -367,6 +463,296 @@ function QualificacaoLeadCard({ lead, campanha, onQualificado }) {
   );
 }
 
+// ── Comprovação de atividades ────────────────────────────────────────────────
+
+const ICONES_ATIVIDADE = {
+  cadastro_lead: UserPlus, autenticidade_lead: ShieldCheck,
+  contato_efetivo: MessageCircle, lead_qualificado: Filter,
+  reuniao_agendada: CalendarCheck, reuniao_realizada: Users,
+  negociacao: TrendingUp, venda_realizada: HandCoins,
+  visita_presencial: MapPin, atendimento: ClipboardCheck,
+  reativacao_cliente: RotateCcw, atividades_personalizadas: Settings,
+};
+
+const COR_STATUS = {
+  nao_solicitada: "var(--muted)",
+  aguardando_envio: "#F59E0B",
+  enviada: "#3B82F6",
+  aguardando_resposta: "#6366F1",
+  confirmada: "#16A34A",
+  nao_reconhecida: "#EF4444",
+  expirada: "#F59E0B",
+  falha_envio: "#DC2626",
+  em_analise: "#8B5CF6",
+};
+
+const NOME_STATUS = {
+  nao_solicitada: "Não solicitada",
+  aguardando_envio: "Aguardando envio",
+  enviada: "Enviada",
+  aguardando_resposta: "Aguardando resposta",
+  confirmada: "Confirmada",
+  nao_reconhecida: "Não reconhecida",
+  expirada: "Expirada",
+  falha_envio: "Falha no envio",
+  em_analise: "Em análise",
+};
+
+function ModalSolicitarConfirmacao({ campanha, lead, atividadeId, metodoId, pessoas, onEnviado, onFechar, aviso }) {
+  const [pessoaSel, setPessoaSel] = useState(null);
+  const [addPessoa, setAddPessoa] = useState(false);
+  const [novaPessoa, setNovaPessoa] = useState({ nome: "", cargo: "", telefone: "" });
+  const [salvandoPessoa, setSalvandoPessoa] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+
+  const def = DEFINICAO_ATIVIDADES[atividadeId] || {};
+  const contatos = pessoas.length > 0 ? pessoas : [{ id: "lead", nome: lead.nome, cargo: lead.cargo || "", telefone: lead.telefone || "", principal: 1 }];
+  const sel = pessoaSel || contatos[0];
+
+  const previaMensagem = `Olá, ${sel?.nome || ""}! Tudo bem?\nO profissional [nome], que está atuando comercialmente em nome da ${campanha.titulo}, informou que realizou um atendimento com você.\n\n${def.perguntaCliente || "Você confirma esta atividade?"}`;
+
+  async function cadastrarPessoa() {
+    if (!novaPessoa.nome.trim()) { aviso("Informe o nome."); return; }
+    setSalvandoPessoa(true);
+    const r = await api(`/campaigns/${campanha.id}/leads/${lead.id}/pessoas`, novaPessoa);
+    setSalvandoPessoa(false);
+    if (r?.id) {
+      pessoas.push(r);
+      setPessoaSel(r);
+      setAddPessoa(false);
+      setNovaPessoa({ nome: "", cargo: "", telefone: "" });
+    } else {
+      aviso(r?.error || "Não foi possível salvar.");
+    }
+  }
+
+  async function enviar() {
+    if (!sel?.telefone) { aviso("Selecione um contato com telefone."); return; }
+    setEnviando(true);
+    const r = await api(`/campaigns/${campanha.id}/leads/${lead.id}/solicitar-comprovacao`, {
+      atividadeId, metodoId, pessoaContato: sel,
+    });
+    setEnviando(false);
+    if (r?.enviado) {
+      aviso("Solicitação enviada!");
+      onEnviado({ atividadeId, metodoId, status: "aguardando_resposta", pessoaContato: sel });
+    } else {
+      aviso(r?.motivo === "limite_reenvio" ? "Limite de reenvios atingido." : r?.motivo === "numero_invalido" ? "Número de WhatsApp inválido." : "Falha ao enviar.");
+    }
+  }
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div className="vx-card" style={{ width: "100%", maxWidth: 480, maxHeight: "90vh", overflowY: "auto", padding: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>Solicitar confirmação pelo WhatsApp</div>
+          <button onClick={onFechar} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}><X size={18} color="var(--muted)" /></button>
+        </div>
+
+        <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--brand-50, #EFF6FF)", marginBottom: 16, display: "flex", gap: 10, alignItems: "center" }}>
+          <MessageCircle size={16} color="var(--brand)" />
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--brand)" }}>{def.nome || atividadeId}</div>
+            <div className="vx-mut" style={{ fontSize: 11.5 }}>{def.descricaoBreve}</div>
+          </div>
+        </div>
+
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>Destinatário</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+          {contatos.map((p) => (
+            <button key={p.id || p.nome} type="button" onClick={() => setPessoaSel(p)} style={{
+              display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 8, textAlign: "left",
+              border: `1.5px solid ${(pessoaSel?.id || contatos[0]?.id) === (p.id) ? "var(--brand)" : "var(--border)"}`,
+              background: (pessoaSel?.id || contatos[0]?.id) === (p.id) ? "var(--brand-50, #EFF6FF)" : "var(--surface)",
+              cursor: "pointer", width: "100%",
+            }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{p.nome}</div>
+                {p.cargo && <div className="vx-mut" style={{ fontSize: 11.5 }}>{p.cargo}</div>}
+                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{p.telefone || "Sem telefone"}</div>
+              </div>
+              {(pessoaSel?.id || contatos[0]?.id) === p.id && <Check size={14} color="var(--brand)" />}
+            </button>
+          ))}
+        </div>
+
+        {addPessoa ? (
+          <div style={{ padding: "12px", borderRadius: 8, border: "1px solid var(--border)", marginBottom: 10 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>Novo responsável</div>
+            <input className="vx-input" placeholder="Nome *" value={novaPessoa.nome} onChange={(e) => setNovaPessoa((p) => ({ ...p, nome: e.target.value }))} style={{ marginBottom: 6 }} />
+            <input className="vx-input" placeholder="Cargo" value={novaPessoa.cargo} onChange={(e) => setNovaPessoa((p) => ({ ...p, cargo: e.target.value }))} style={{ marginBottom: 6 }} />
+            <input className="vx-input" placeholder="WhatsApp *" value={novaPessoa.telefone} onChange={(e) => setNovaPessoa((p) => ({ ...p, telefone: e.target.value }))} style={{ marginBottom: 10 }} />
+            <div style={{ display: "flex", gap: 6 }}>
+              <button className="vx-btn vx-btn-primary vx-btn-sm" onClick={cadastrarPessoa} disabled={salvandoPessoa}>{salvandoPessoa ? "Salvando..." : "Salvar"}</button>
+              <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setAddPessoa(false)}>Cancelar</button>
+            </div>
+          </div>
+        ) : (
+          <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ marginBottom: 14, gap: 6 }} onClick={() => setAddPessoa(true)}>
+            <Plus size={13} /> Cadastrar outro responsável
+          </button>
+        )}
+
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 6 }}>Prévia da mensagem</div>
+        <div style={{ padding: "10px 12px", borderRadius: 8, background: "#E7F9EE", border: "1px solid #A7F3C0", fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-line", color: "#166534", marginBottom: 16 }}>
+          {previaMensagem}
+        </div>
+
+        <button className="vx-btn vx-btn-primary" style={{ width: "100%", justifyContent: "center", gap: 8 }} onClick={enviar} disabled={enviando || !sel?.telefone}>
+          <MessageCircle size={14} /> {enviando ? "Enviando..." : "Enviar solicitação"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CardAtividadeComprovacao({ atividadeId, metodos, comprovacoes, onSolicitarWpp, valorRemuneracao }) {
+  const [expandido, setExpandido] = useState(false);
+  const def = DEFINICAO_ATIVIDADES[atividadeId];
+  if (!def) return null;
+  const Icon = ICONES_ATIVIDADE[atividadeId] || ClipboardCheck;
+
+  const getComprovacao = (metodoId) => comprovacoes.find((c) => c.atividadeId === atividadeId && c.metodoId === metodoId);
+  const total = metodos.length;
+  const confirmados = metodos.filter((m) => getComprovacao(m)?.status === "confirmada").length;
+  const temPendente = metodos.some((m) => {
+    const st = getComprovacao(m)?.status || "nao_solicitada";
+    return st !== "confirmada";
+  });
+
+  const statusGeral = confirmados === total && total > 0 ? "confirmada"
+    : metodos.some((m) => getComprovacao(m)?.status === "aguardando_resposta") ? "aguardando_resposta"
+    : metodos.some((m) => getComprovacao(m)?.status === "nao_reconhecida") ? "nao_reconhecida"
+    : "nao_solicitada";
+
+  return (
+    <div style={{ border: "1.5px solid var(--border)", borderRadius: 12, overflow: "hidden", background: "var(--surface)", marginBottom: 8 }}>
+      <button type="button" onClick={() => setExpandido((v) => !v)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
+        <div style={{ width: 36, height: 36, borderRadius: 8, background: statusGeral === "confirmada" ? "#DCFCE7" : "var(--brand-50, #EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Icon size={18} color={statusGeral === "confirmada" ? "#16A34A" : "var(--brand)"} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>{def.nome}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {valorRemuneracao > 0 && <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--brand)" }}>R$ {valorRemuneracao.toFixed(2)}</span>}
+            <span style={{ fontSize: 11.5, color: COR_STATUS[statusGeral] || "var(--muted)", fontWeight: 600 }}>{NOME_STATUS[statusGeral] || statusGeral}</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <span style={{ fontSize: 11, color: confirmados === total && total > 0 ? "#16A34A" : "var(--muted)", fontWeight: 600 }}>{confirmados}/{total}</span>
+          {expandido ? <ChevronUp size={16} color="var(--muted)" /> : <ChevronDown size={16} color="var(--muted)" />}
+        </div>
+      </button>
+
+      {expandido && (
+        <div style={{ borderTop: "1px solid var(--border)", padding: "12px 16px" }}>
+          {metodos.map((metodoId) => {
+            const metDef = def.metodos.find((m) => m.id === metodoId);
+            if (!metDef) return null;
+            const comprov = getComprovacao(metodoId);
+            const status = comprov?.status || "nao_solicitada";
+            const cor = COR_STATUS[status] || "var(--muted)";
+            const podeEnviarWpp = metDef.exigeWhatsapp && !["confirmada", "nao_reconhecida", "aguardando_resposta"].includes(status);
+            const podeReenviar = metDef.exigeWhatsapp && ["expirada", "falha_envio", "nao_reconhecida"].includes(status);
+            return (
+              <div key={metodoId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-light, var(--border))" }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, color: "var(--ink)" }}>{metDef.label}</div>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: cor }}>{NOME_STATUS[status] || status}</div>
+                </div>
+                {(podeEnviarWpp || podeReenviar) && (
+                  <button className="vx-btn vx-btn-sm" style={{ gap: 5, flexShrink: 0, marginLeft: 10 }} onClick={() => onSolicitarWpp(atividadeId, metodoId)}>
+                    <MessageCircle size={12} />
+                    {podeReenviar ? "Reenviar" : "Solicitar confirmação"}
+                  </button>
+                )}
+                {metDef.automatico && status === "nao_solicitada" && (
+                  <span className="vx-mut" style={{ fontSize: 11, flexShrink: 0, marginLeft: 8 }}>Automático</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ComprovacaoAtividades({ campanha, lead, eu, aviso }) {
+  const [dados, setDados] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [modal, setModal] = useState(null); // { atividadeId, metodoId }
+
+  const carregarComprovacoes = useCallback(async () => {
+    if (!lead?.id || !campanha?.id) return;
+    setLoading(true);
+    const r = await api(`/campaigns/${campanha.id}/leads/${lead.id}/comprovacoes`, null, "GET");
+    setLoading(false);
+    if (r && !r.error) setDados(r);
+  }, [lead?.id, campanha?.id]);
+
+  useEffect(() => { carregarComprovacoes(); }, [carregarComprovacoes]);
+
+  if (!dados && !loading) return null;
+  if (loading) return <div className="vx-mut" style={{ fontSize: 12.5, padding: "10px 0" }}>Carregando comprovações...</div>;
+  if (!dados) return null;
+
+  const { comprovacoes = [], pessoas = [], objetivoUI = "personalizar", validacaoAtividades = {} } = dados;
+  const atividadesDoObjetivo = ATIVIDADES_POR_OBJETIVO[objetivoUI] || ATIVIDADES_POR_OBJETIVO.personalizar;
+
+  const metodosDaAtividade = (atId) => {
+    if (validacaoAtividades[atId]) return validacaoAtividades[atId];
+    return DEFINICAO_ATIVIDADES[atId]?.recomendados || [];
+  };
+
+  const handleEnviado = ({ atividadeId, metodoId, status, pessoaContato }) => {
+    setDados((prev) => {
+      const existing = (prev.comprovacoes || []).find((c) => c.atividadeId === atividadeId && c.metodoId === metodoId);
+      const updated = existing
+        ? prev.comprovacoes.map((c) => c.atividadeId === atividadeId && c.metodoId === metodoId ? { ...c, status, pessoaContato } : c)
+        : [...prev.comprovacoes, { atividadeId, metodoId, status, pessoaContato, leadId: lead.id, campaignId: campanha.id }];
+      return { ...prev, comprovacoes: updated };
+    });
+    setModal(null);
+  };
+
+  return (
+    <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Comprovação das atividades</div>
+      <p className="vx-mut" style={{ fontSize: 12, marginTop: 0, marginBottom: 12 }}>Requisitos de comprovação definidos pela empresa para esta campanha.</p>
+
+      {atividadesDoObjetivo.map((atId) => {
+        const metodos = metodosDaAtividade(atId);
+        if (!metodos.length) return null;
+        const valor = campanha.tarefas?.[atId] || 0;
+        return (
+          <CardAtividadeComprovacao
+            key={atId}
+            atividadeId={atId}
+            metodos={metodos}
+            comprovacoes={comprovacoes}
+            valorRemuneracao={valor}
+            onSolicitarWpp={(atividadeId, metodoId) => setModal({ atividadeId, metodoId })}
+          />
+        );
+      })}
+
+      {modal && (
+        <ModalSolicitarConfirmacao
+          campanha={{ id: campanha.id, titulo: campanha.titulo || campanha.objetivo || "campanha" }}
+          lead={lead}
+          atividadeId={modal.atividadeId}
+          metodoId={modal.metodoId}
+          pessoas={pessoas}
+          onEnviado={handleEnviado}
+          onFechar={() => setModal(null)}
+          aviso={aviso}
+        />
+      )}
+    </div>
+  );
+}
+
 // ── Fase 02: Recomendação de próxima atividade ─────────────────────────
 function ProximaAtividadeCard({ lead, campanha, onAcao }) {
   const [rec, setRec] = useState(null);
@@ -436,6 +822,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
   const quizAprovado = campanha.quizAprovado || !campanha.exigeCertificacao || !(campanha.quiz?.length);
   const tarefas = campanha.tarefas || {};
   const tiposAtivos = Object.entries(tarefas).filter(([, v]) => v > 0);
+  const fichaAtiva = !!lerCampoJson(campanha.qualificacaoConfig, {}).ativa;
 
   function abrirOperacao(tipo) {
     setTipoAcao(tipo);
@@ -523,34 +910,58 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
               ))}
             </div>
           )}
+          {/* Suporte da empresa */}
+          {(() => {
+            const sup = campanha.suporte;
+            if (!sup?.canais?.length) return null;
+            const canaisVisiveis = [
+              { key: "chat", Icon: MessageCircle, label: "Chat da RYCS", acao: () => setAba("chat") },
+              { key: "whatsapp", Icon: Phone, label: "WhatsApp", acao: () => { const num = (sup.whatsappSuporte || "").replace(/\D/g, ""); if (num) window.open(`https://wa.me/${num}`, "_blank"); } },
+              { key: "email", Icon: Mail, label: "E-mail", acao: () => { if (sup.emailSuporte) window.open(`mailto:${sup.emailSuporte}`, "_blank"); } },
+            ].filter((c) => sup.canais.includes(c.key) && (c.key === "chat" || (c.key === "whatsapp" && sup.whatsappSuporte) || (c.key === "email" && sup.emailSuporte)));
+            if (!canaisVisiveis.length) return null;
+            const descDisp = {
+              comercial: "Seg–Sex, 09h–18h",
+              sempre: "24 horas, 7 dias por semana",
+              personalizado: (() => {
+                const h = sup.horariosPersonalizados || {};
+                const nomes = { seg: "Seg", ter: "Ter", qua: "Qua", qui: "Qui", sex: "Sex", sab: "Sáb", dom: "Dom" };
+                const dias = (h.dias || []).map((d) => nomes[d] || d).join(", ");
+                return [dias, h.inicio && h.fim ? `${h.inicio}–${h.fim}` : ""].filter(Boolean).join(", ");
+              })(),
+            }[sup.disponibilidade || "comercial"];
+            return (
+              <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 3 }}>Precisa de ajuda nesta campanha?</div>
+                <div className="vx-mut" style={{ fontSize: 12.5, marginBottom: 12 }}>Entre em contato com a equipe responsável.</div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {canaisVisiveis.map(({ key, Icon: Ic, label, acao }) => (
+                    <button key={key} onClick={acao} style={{
+                      display: "flex", flexDirection: "column", alignItems: "center", gap: 7, padding: "12px 18px",
+                      border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface)", cursor: "pointer",
+                      flex: "1 0 auto", minWidth: 90, transition: "border-color .15s",
+                    }}>
+                      <Ic size={20} color="var(--brand)" />
+                      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>{label}</span>
+                    </button>
+                  ))}
+                </div>
+                {descDisp && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, fontSize: 12 }} className="vx-mut">
+                    <Clock size={13} /> {descDisp}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
       {/* TREINAMENTO */}
       {aba === "treinamento" && (
         <div className="vx-fade">
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Treinamento da campanha</div>
-            <p className="vx-mut" style={{ fontSize: 12.5, margin: 0 }}>
-              Conheça o produto, público, abordagem e regras desta operação antes de começar.
-            </p>
-          </div>
-          <TreinamentoModulos
-            campanha={campanha}
-            onIrCertificacao={() => document.getElementById("certificacao-campanha")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-            quizAprovado={campanha.quizAprovado}
-          />
-          {campanha.quiz?.length > 0 && (
-            <div id="certificacao-campanha" style={{ marginTop: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 10 }}>Certificação</div>
-              <CertificacaoCampanha
-                campanha={campanha}
-                eu={eu}
-                onAprovado={() => recarregar && recarregar()}
-              />
-            </div>
-          )}
-          {/* Curso da empresa também disponível */}
+          <PrepararBlock campanha={campanha} eu={eu} />
+          {/* Academy da empresa */}
           <div style={{ marginTop: 20 }}>
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 10 }}>Academy da empresa</div>
             <Curso empresa={empresa} eu={eu} up={up} aviso={aviso} />
@@ -610,64 +1021,19 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
 
           {leadSelecionado ? (
             <div>
-              <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ marginBottom: 12, marginLeft: -8 }} onClick={() => setLeadSelecionado(null)}>
-                <ArrowLeft size={14} /> Voltar aos leads
-              </button>
-
-              <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>{leadSelecionado.nome || "Lead sem nome"}</div>
-                {leadSelecionado.empresa && <div className="vx-mut" style={{ fontSize: 12 }}>{leadSelecionado.empresa}</div>}
-                {leadSelecionado.telefone && <div style={{ fontSize: 12.5, marginTop: 4 }}>{leadSelecionado.telefone}</div>}
-                {leadSelecionado.email && <div style={{ fontSize: 12.5 }}>{leadSelecionado.email}</div>}
-                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                  {leadSelecionado.etapa && <span className="vx-chip">{leadSelecionado.etapa}</span>}
-                  {leadSelecionado.origemLead && <span className="vx-chip">{leadSelecionado.origemLead}</span>}
-                  {leadSelecionado.qualificacaoScore > 0 && (
-                    <span className="vx-chip" style={{ background: "var(--brand-50)", color: "var(--brand)" }}>
-                      Score: {leadSelecionado.qualificacaoScore}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <ConfirmacaoStatusCard lead={leadSelecionado} />
-              {campanha.confirmacaoContato && JSON.parse(campanha.confirmacaoContato || "{}").habilitada && (<>
-                {(!leadSelecionado.confirmacaoStatus || leadSelecionado.confirmacaoStatus === "nao_enviada") && (
-                  <button className="vx-btn vx-btn-sm" style={{ marginBottom: 10, gap: 6 }} onClick={async () => {
-                    const cfg = JSON.parse(campanha.confirmacaoContato || "{}");
-                    const canal = (cfg.canais || [])[0] || "whatsapp";
-                    const r = await api(`/campaigns/${campanha.id}/enviar-confirmacao`, { leadId: leadSelecionado.id, canal });
-                    if (r?.enviado) {
-                      setLeadSelecionado((prev) => ({ ...prev, confirmacaoStatus: "aguardando" }));
-                      setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, confirmacaoStatus: "aguardando" } : l));
-                      aviso("Confirmação enviada!");
-                    } else {
-                      aviso(r?.error || "Não foi possível enviar.");
-                    }
-                  }}>
-                    <MessageCircle size={14} /> Enviar confirmação de contato
-                  </button>
-                )}
-                {leadSelecionado.confirmacaoStatus === "aguardando" && (
-                  <button className="vx-btn vx-btn-sm vx-btn-ghost" style={{ marginBottom: 10, gap: 6 }} onClick={async () => {
-                    const cfg = JSON.parse(campanha.confirmacaoContato || "{}");
-                    const canal = (cfg.canais || [])[0] || "whatsapp";
-                    const r = await api(`/campaigns/${campanha.id}/enviar-confirmacao`, { leadId: leadSelecionado.id, canal });
-                    if (r?.enviado) aviso("Confirmação reenviada!");
-                    else aviso(r?.error || "Não foi possível reenviar.");
-                  }}>
-                    <MessageCircle size={14} /> Reenviar confirmação
-                  </button>
-                )}
-              </>)}
-              <ProximaAtividadeCard lead={leadSelecionado} campanha={campanha} onAcao={(tipo) => { setTipoAcao(tipo); setAba("operacao"); }} />
-              <QualificacaoLeadCard
+              <FichaLeadCompleta
                 lead={leadSelecionado}
                 campanha={campanha}
-                onQualificado={(r) => {
-                  setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) } : l));
-                  setLeadSelecionado((prev) => ({ ...prev, qualificacaoScore: r.score, qualificacaoClassificacao: r.classificacao, qualificacaoRespostas: JSON.stringify(r.respostas) }));
-                  aviso("Qualificação salva!");
+                eu={eu}
+                empresa={empresa}
+                db={db}
+                aviso={aviso}
+                recarregar={recarregar}
+                onVoltar={() => setLeadSelecionado(null)}
+                onLeadAtualizado={(patch) => {
+                  const limpo = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+                  setLeadsLocal((prev) => prev.map((l) => l.id === leadSelecionado.id ? { ...l, ...limpo } : l));
+                  setLeadSelecionado((prev) => ({ ...prev, ...limpo }));
                 }}
               />
             </div>
@@ -689,8 +1055,9 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
                             <div style={{ fontWeight: 600, fontSize: 13.5 }}>{lead.nome || "Lead"}</div>
                             {lead.empresa && <div className="vx-mut" style={{ fontSize: 11.5 }}>{lead.empresa}</div>}
                           </div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            {lead.qualificacaoScore > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                            {fichaAtiva && <StatusFichaChip compacto status={lead.qualificacaoStatus || "nao_iniciado"} aderencia={lead.qualificacaoAderencia ?? null} />}
+                            {!fichaAtiva && lead.qualificacaoScore > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 700, color: cls?.cor || "var(--ink)", background: "var(--surface-2)", padding: "2px 8px", borderRadius: 10 }}>
                                 {lead.qualificacaoScore}
                               </span>

@@ -1,3 +1,4 @@
+import MundpayAdmin from "./MundpayAdmin.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { Search, AlertTriangle, Gift, Link2, Copy } from "lucide-react";
 import { api } from "../../lib/api.js";
@@ -88,6 +89,7 @@ export default function AssinaturasAdmin() {
 
   return (
     <div className="vx-fade">
+      <MundpayAdmin />
       <div className="vx-row" style={{ marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div className="vx-disp" style={{ fontSize: 22 }}>Cobrança</div>

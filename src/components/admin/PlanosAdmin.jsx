@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, Link2, X, FileText } from "lucide-react";
 import { api, apiPut } from "../../lib/api.js";
 import { money } from "../../lib/utils.js";
-import { PLANOS, ORDEM_PLANOS, CICLOS, precoCheioNoCiclo, mesesDoCiclo, PROPOSTA_VALIDADE_DIAS, FORMAS_PROPOSTA } from "../../../shared/planos.js";
+import { PLANOS, ORDEM_PLANOS, CICLOS, precoCheioNoCiclo, mesesDoCiclo, PROPOSTA_VALIDADE_DIAS, FORMAS_PROPOSTA, PARCELAS_MAX_PROPOSTA } from "../../../shared/planos.js";
 import PricingPlanos from "../empresa/PricingPlanos.jsx";
 
 // Planos, na visão da plataforma.
@@ -41,7 +41,7 @@ const MODELO_CONDICOES = [
 const FORM_INICIAL = {
   cliente: "", companyId: "", planoBase: "growth", ciclo: CICLOS.SEMESTRAL,
   desconto: "0", valorFinal: "", nicho: "", territorio: "", condicoes: "",
-  validadeDias: String(PROPOSTA_VALIDADE_DIAS), formaPagamento: "PIX",
+  validadeDias: String(PROPOSTA_VALIDADE_DIAS), formaPagamento: "PIX", parcelas: "1",
 };
 
 const arred2 = (n) => Math.round(Number(n) * 100) / 100;
@@ -81,7 +81,7 @@ export default function PlanosAdmin({ db, aviso }) {
       cliente: p.cliente, companyId: p.companyId || "", planoBase: p.planoBase, ciclo: p.ciclo,
       desconto: base > 0 ? String(arred2((1 - p.valorFinal / base) * 100)) : "0",
       valorFinal: String(p.valorFinal), nicho: p.nicho || "", territorio: p.territorio || "",
-      condicoes: p.condicoes || "", formaPagamento: p.formaPagamento || "PIX",
+      condicoes: p.condicoes || "", formaPagamento: p.formaPagamento || "PIX", parcelas: String(p.parcelas || 1),
       validadeDias: String(restam > 0 ? Math.min(restam, 90) : PROPOSTA_VALIDADE_DIAS),
     });
     setEditando(p);
@@ -124,6 +124,7 @@ export default function PlanosAdmin({ db, aviso }) {
       territorio: form.territorio,
       condicoes: form.condicoes,
       formaPagamento: form.formaPagamento,
+      parcelas: form.formaPagamento === "PIX" ? 1 : Number(form.parcelas) || 1,
       validadeDias: Number(form.validadeDias) || PROPOSTA_VALIDADE_DIAS,
     };
     const r = editando ? await apiPut(`/admin/propostas/${editando.id}`, corpo) : await api("/admin/propostas", corpo);
@@ -242,6 +243,14 @@ export default function PlanosAdmin({ db, aviso }) {
               <select className="vx-input" value={form.formaPagamento} onChange={(e) => mudar("formaPagamento", e.target.value)}>
                 {Object.entries(FORMAS_PROPOSTA).map(([k, rotulo]) => <option key={k} value={k}>{rotulo}</option>)}
               </select></label>
+            {form.formaPagamento !== "PIX" && (
+              <label><div className="vx-label">Cartão em até</div>
+                <select className="vx-input" value={form.parcelas} onChange={(e) => mudar("parcelas", e.target.value)}>
+                  {Array.from({ length: PARCELAS_MAX_PROPOSTA }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>{n === 1 ? "1x (à vista)" : `${n}x de ${money(valorFinalNum / n || 0)}`}</option>
+                  ))}
+                </select></label>
+            )}
             <label><div className="vx-label">{editando ? "Link vale por (dias, a partir de hoje)" : "Link vale por (dias)"}</div>
               <input className="vx-input vx-mono" inputMode="numeric" value={form.validadeDias} onChange={(e) => mudar("validadeDias", e.target.value.replace(/\D/g, "").slice(0, 2))} /></label>
           </div>
@@ -303,7 +312,7 @@ export default function PlanosAdmin({ db, aviso }) {
                             <div className="vx-mut" style={{ whiteSpace: "pre-wrap", fontSize: 12, lineHeight: 1.6, marginTop: 6, maxWidth: 420 }}>{p.condicoes}</div>
                           )}
                         </td>
-                        <td style={celula}>{p.planoNome} · {CICLO_ROTULO[p.ciclo]?.toLowerCase()}<div className="vx-mut" style={{ fontSize: 11.5 }}>{FORMA_CURTA[p.formaPagamento] || "Pix"}</div></td>
+                        <td style={celula}>{p.planoNome} · {CICLO_ROTULO[p.ciclo]?.toLowerCase()}<div className="vx-mut" style={{ fontSize: 11.5 }}>{FORMA_CURTA[p.formaPagamento] || "Pix"}{p.formaPagamento !== "PIX" && p.parcelas > 1 ? ` em até ${p.parcelas}x` : ""}</div></td>
                         <td className="vx-mono" style={{ ...celula, textAlign: "right", whiteSpace: "nowrap" }}>
                           {money(p.valorFinal)}
                           {p.valorOriginal > p.valorFinal && <div className="vx-mut" style={{ fontSize: 11, textDecoration: "line-through" }}>{money(p.valorOriginal)}</div>}

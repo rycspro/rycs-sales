@@ -17,6 +17,7 @@
 // Sem dependência nova: a API REST do Stripe é chamada com fetch, como na
 // integração da Meta, e o fetch é injetável nos testes.
 
+import { normalizarPaisMundpay } from "../../shared/mundpayCountries.js";
 import { createHmac, timingSafeEqual } from "crypto";
 import db, { agora } from "../db.js";
 import { notificar } from "../routes/notifications.js";
@@ -30,6 +31,9 @@ import { registrarMovimento } from "./financeiro.js";
 import { qualificarIndicacao } from "./indicacoes.js";
 import { aoPagarPlano } from "./grupoSuporte.js";
 import { concluir as concluirEtapaOnboarding } from "./onboarding.js";
+import { OFERTAS_LP } from "../../shared/ofertasLP.js";
+import { registrarCompraLPMeta } from "./metaConversoes.js";
+import { cpfValido, cnpjValido } from "./regras.js";
 
 const API = "https://api.stripe.com/v1";
 
@@ -43,6 +47,31 @@ adicionarColuna("subscriptions", "stripeSessionId", "TEXT");
 adicionarColuna("subscriptions", "stripeSubscriptionId", "TEXT");
 adicionarColuna("companies", "stripeCustomerId", "TEXT");
 db.exec("CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe ON subscriptions(stripeSubscriptionId)");
+// Compras das landing pages avulsas (ex.: /agency). metaDados guarda só o que
+// a Meta precisa para casar a compra com o anúncio (id do visitante, IP,
+// navegador, fbp/fbc), e só de quem aceitou cookies; é apagado após 30 dias.
+db.exec(`CREATE TABLE IF NOT EXISTS lp_checkouts (
+  sessionId TEXT PRIMARY KEY,
+  oferta TEXT NOT NULL,
+  valor REAL NOT NULL,
+  moeda TEXT NOT NULL,
+  eventId TEXT,
+  visitanteId TEXT,
+  metaDados TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'aberto',
+  email TEXT,
+  nome TEXT,
+  pais TEXT,
+  criadoEm INTEGER NOT NULL,
+  pagoEm INTEGER
+)`);
+// Dados que o visitante preenche no pop-up antes de pagar (nome e e-mail vão
+// nas colunas nome/email). companyId: empresa já cadastrada na RYCS com o
+// mesmo e-mail, quando existe.
+adicionarColuna("lp_checkouts", "empresa", "TEXT");
+adicionarColuna("lp_checkouts", "telefone", "TEXT");
+adicionarColuna("lp_checkouts", "companyId", "TEXT");
+adicionarColuna("lp_checkouts", "documento", "TEXT"); // CPF/CNPJ (Pix pelo Asaas)
 
 let fetchImpl = (...a) => fetch(...a);
 export function usarFetch(f) { fetchImpl = f; }
@@ -260,6 +289,140 @@ export async function criarCheckoutDeposito({ empresa, email, depositId, valor, 
   return { url: sessao.url || null, sessionId: sessao.id, valor: bruto, moeda: cur };
 }
 
+// Landing page avulsa (ex.: /agency): pagamento único, sem conta na RYCS. O
+// Checkout coleta o e-mail; a compra só vale quando o webhook confirma.
+const URL_BASE = () => (process.env.PUBLIC_URL || process.env.FRONTEND_URL || "https://app.rycs.pro").replace(/\/+$/, "");
+
+// Pop-up antes do pagamento: nome, e-mail, empresa e telefone (obrigatórios).
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MSG_LEAD = {
+  pt: { nome: "Informe seu nome.", email: "Informe um e-mail válido.", empresa: "Informe o nome da empresa.", telefone: "Informe um telefone com DDD.", documento: "Informe um CPF ou CNPJ válido." },
+  en: { nome: "Please enter your name.", email: "Please enter a valid email.", empresa: "Please enter your company name.", telefone: "Please enter a valid phone number." },
+};
+// exigirDocumento: o Pix do Asaas precisa de CPF ou CNPJ (página em português).
+export function validarLeadLP(dados, idioma = "en", { exigirDocumento = false, exigirPais = false } = {}) {
+  const d = dados && typeof dados === "object" ? dados : {};
+  const limpa = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const lead = {
+    nome: limpa(d.nome, 120),
+    email: limpa(d.email, 160).toLowerCase(),
+    empresa: limpa(d.empresa, 160),
+    telefone: limpa(d.telefone, 30),
+  };
+  const m = MSG_LEAD[idioma === "pt" ? "pt" : "en"];
+  const digitos = lead.telefone.replace(/\D/g, "").length;
+  if (lead.nome.length < 2) return { erro: m.nome, campo: "nome" };
+  if (!EMAIL_OK.test(lead.email)) return { erro: m.email, campo: "email" };
+  if (exigirPais) {
+    lead.pais = limpa(d.pais, 3).toUpperCase();
+    if (!/^[A-Z]{2}$/.test(lead.pais) || normalizarPaisMundpay(lead.pais).length !== 3) return { erro: idioma === "pt" ? "Selecione um país válido." : "Please select a valid country.", campo: "pais" };
+  }
+  if (!exigirPais && lead.empresa.length < 2) return { erro: m.empresa, campo: "empresa" };
+  if (digitos < 8 || digitos > 15) return { erro: m.telefone, campo: "telefone" };
+  if (exigirDocumento) {
+    const doc = String(d.documento ?? "").replace(/\D/g, "");
+    if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false))
+      return { erro: (MSG_LEAD.pt.documento), campo: "documento" };
+    lead.documento = doc;
+  }
+  return { lead };
+}
+
+// Empresa já cadastrada na RYCS com o mesmo e-mail de login.
+export function empresaPorEmailLP(email) {
+  if (!email) return null;
+  const u = db.prepare("SELECT entityId FROM users WHERE role = 'empresa' AND lower(email) = lower(?) AND entityId IS NOT NULL LIMIT 1").get(email);
+  return u?.entityId || null;
+}
+
+export function gravarLeadLP(sessionId, lead) {
+  if (!sessionId || !lead) return null;
+  const companyId = empresaPorEmailLP(lead.email);
+  db.prepare("UPDATE lp_checkouts SET nome = ?, email = ?, empresa = ?, telefone = ?, documento = COALESCE(?, documento), companyId = COALESCE(?, companyId), pais = COALESCE(?, pais) WHERE sessionId = ?")
+    .run(lead.nome, lead.email, lead.empresa, lead.telefone, lead.documento || null, companyId, lead.pais || null, sessionId);
+  return companyId;
+}
+
+// embutido: o formulário da Stripe abre dentro do pop-up da página (Embedded
+// Checkout, ui_mode "embedded_page" na versão da API da conta). Sem embutido,
+// devolve a URL da página da Stripe.
+export async function criarCheckoutLP({ oferta, eventId, visitanteId = "", metaDados = "", lead = null, embutido = false }) {
+  const o = OFERTAS_LP[oferta];
+  if (!o) throw new ErroStripe("Oferta inválida.", { status: 400 });
+  const metadados = {
+    type: "lp", oferta, eventId, visitanteId,
+    ...(lead && { lead_nome: lead.nome, lead_empresa: lead.empresa, lead_telefone: lead.telefone }),
+  };
+  const pagina = `${URL_BASE()}${o.pagina}`;
+  const sessao = await stripe("/checkout/sessions", {
+    method: "POST",
+    idempotencia: `lp-${oferta}-${eventId}${embutido ? "-e" : ""}`,
+    body: {
+      mode: "payment",
+      locale: o.idioma || "auto",
+      customer_creation: "always",
+      ...(lead?.email && { customer_email: lead.email }),
+      client_reference_id: eventId,
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: o.moeda.toLowerCase(),
+          unit_amount: paraMenorUnidade(o.valor, o.moeda),
+          product_data: { name: o.nome, ...(o.descricao && { description: o.descricao }) },
+        },
+      }],
+      payment_intent_data: { description: o.nome, metadata: metadados },
+      metadata: metadados,
+      ...(o.aposPagamento && { custom_text: { submit: { message: o.aposPagamento } } }),
+      ...(embutido
+        ? { ui_mode: "embedded_page", redirect_on_completion: "if_required", return_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}` }
+        : { success_url: `${pagina}?checkout=success&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${pagina}?checkout=cancel#offer` }),
+    },
+  });
+  const t = agora();
+  db.prepare(`INSERT OR IGNORE INTO lp_checkouts (sessionId, oferta, valor, moeda, eventId, visitanteId, metaDados, criadoEm)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(sessao.id, oferta, o.valor, o.moeda, eventId, visitanteId, metaDados, t);
+  db.prepare("UPDATE lp_checkouts SET metaDados = '' WHERE metaDados != '' AND criadoEm < ?").run(t - 30 * 24 * 60 * 60 * 1000);
+  return { url: sessao.url || null, clientSecret: sessao.client_secret || null, sessionId: sessao.id, valor: o.valor, moeda: o.moeda };
+}
+
+// O pop-up pergunta se já foi pago (Pix no Asaas; Stripe embutido). Só com o
+// event_id do clique, para ninguém consultar compra alheia pelo id.
+export function statusCompraLP(sessionId, eventId) {
+  if (!sessionId || !eventId) return null;
+  const l = db.prepare("SELECT status FROM lp_checkouts WHERE sessionId = ? AND eventId = ?").get(String(sessionId), String(eventId));
+  return l ? { pago: l.status === "pago" } : null;
+}
+
+function concluirCompraLP(s) {
+  const oferta = s.metadata?.oferta;
+  const o = OFERTAS_LP[oferta];
+  if (!o) return console.warn("[lp] checkout de oferta desconhecida:", s.id);
+  let linha = db.prepare("SELECT * FROM lp_checkouts WHERE sessionId = ?").get(s.id);
+  if (!linha) {
+    db.prepare(`INSERT INTO lp_checkouts (sessionId, oferta, valor, moeda, eventId, visitanteId, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(s.id, oferta, o.valor, o.moeda, s.metadata?.eventId || "", s.metadata?.visitanteId || "", agora());
+    linha = db.prepare("SELECT * FROM lp_checkouts WHERE sessionId = ?").get(s.id);
+  }
+  if (s.payment_status !== "paid") {
+    db.prepare("UPDATE lp_checkouts SET status = ? WHERE sessionId = ?").run(String(s.payment_status || "pendente"), s.id);
+    return;
+  }
+  const cd = s.customer_details || {};
+  const moeda = String(s.currency || o.moeda).toUpperCase();
+  const valor = Number(s.amount_total) > 0 ? Number(s.amount_total) / 100 : o.valor;
+  // Nome/e-mail do pop-up têm preferência; os da Stripe completam o que faltar.
+  db.prepare(`UPDATE lp_checkouts SET status = 'pago', email = COALESCE(email, ?), nome = COALESCE(nome, ?), pais = ?, valor = ?, moeda = ?, pagoEm = ?,
+    companyId = COALESCE(companyId, ?) WHERE sessionId = ?`)
+    .run(cd.email || null, cd.name || null, cd.address?.country || null, valor, moeda, agora(), empresaPorEmailLP(linha.email || cd.email), s.id);
+  console.log(`[lp] compra confirmada: ${oferta} ${valor} ${moeda} (${s.id})`);
+  registrarCompraLPMeta({
+    sessionId: s.id, eventId: linha.eventId, metaDados: linha.metaDados, oferta, valor, moeda,
+    email: cd.email || linha.email, nome: cd.name || linha.nome, telefone: cd.phone || linha.telefone, pais: cd.address?.country, cidade: cd.address?.city,
+    url: `${URL_BASE()}${o.pagina}`,
+  });
+}
+
 // Crédito do depósito pago pelo Stripe. Idempotente de fato pelo dedupe de
 // eventos (gateway_events) em processarEvento; o saldo entra na moeda da empresa.
 function creditarDepositoStripe(session) {
@@ -386,6 +549,8 @@ async function tratarEvento(evento) {
   const o = evento?.data?.object || {};
   switch (evento.type) {
     case "checkout.session.completed": {
+      // Compra de landing page avulsa (pagamento único, sem conta).
+      if (o.mode === "payment" && o.metadata?.type === "lp") return concluirCompraLP(o);
       // Depósito de caixa (cobrança one-time), não assinatura.
       if (o.mode === "payment" && o.metadata?.type === "deposit") return creditarDepositoStripe(o);
       if (o.mode !== "subscription") return;
