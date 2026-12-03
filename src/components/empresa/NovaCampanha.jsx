@@ -1212,6 +1212,16 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passo, tipoCampanha]);
 
+  // "Materiais da campanha" no treinamento = todo o kit comercial, sem
+  // escolher um a um; acompanha o kit quando materiais entram ou saem.
+  useEffect(() => {
+    if (!campanha || !(campanha.conteudosTreinamento || []).includes("kit")) return;
+    const ids = Object.values(campanha.kitComercial || {}).flatMap((cat) => cat.materiais || []).map((m) => m.id);
+    const atual = campanha.matsKitTreinamento || [];
+    if (ids.length === atual.length && ids.every((i) => atual.includes(i))) return;
+    setCampanha((c) => ({ ...c, matsKitTreinamento: ids }));
+  }, [campanha?.kitComercial, campanha?.conteudosTreinamento]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const setNested = (k, sub, v) => setCampanha((c) => ({ ...c, [k]: { ...(c[k] || {}), [sub]: v } }));
 
   const vis = useMemo(() => campanha ? camposVisiveis(campanha) : {}, [campanha]);
@@ -1983,10 +1993,10 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             const val = campanha.validacaoTreinamento || "conclusao";
             const matKit = campanha.kitComercial || {};
             const todosMatKit = Object.values(matKit).flatMap((cat) => cat.materiais || []);
-            const matKitSel = campanha.matsKitTreinamento || [];
             const toggleCont = (id) => {
               const novo = conts.includes(id) ? conts.filter((c) => c !== id) : [...conts, id];
               set("conteudosTreinamento", novo);
+              if (id === "kit" && !novo.includes("kit")) set("matsKitTreinamento", []);
             };
             const MODS = [
               { id: "sem", Icon: Zap, label: "Sem treinamento", desc: "O profissional poderá iniciar as atividades após sua aprovação." },
@@ -2071,19 +2081,19 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                           {todosMatKit.length === 0 ? (
                             <p className="vx-mut" style={{ fontSize: 12.5, margin: 0 }}>Nenhum material no kit comercial ainda. Adicione materiais na seção acima.</p>
                           ) : (
-                            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                              {todosMatKit.map((m) => {
-                                const sel = matKitSel.includes(m.id);
-                                return (
-                                  <label key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", padding: "6px 8px", borderRadius: 7, background: sel ? "var(--brand-50,#EFF6FF)" : "transparent" }}>
-                                    <input type="checkbox" checked={sel} style={{ accentColor: "var(--brand)", flexShrink: 0 }}
-                                      onChange={() => { const novo = sel ? matKitSel.filter((x) => x !== m.id) : [...matKitSel, m.id]; set("matsKitTreinamento", novo); }} />
+                            <>
+                              <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 8px" }}>
+                                {todosMatKit.length === 1 ? "O material do kit comercial entra no treinamento." : `Os ${todosMatKit.length} materiais do kit comercial entram no treinamento.`}
+                              </p>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                                {todosMatKit.map((m) => (
+                                  <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 8px" }}>
                                     <FileText size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
                                     <span style={{ fontSize: 13, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.nome}</span>
-                                  </label>
-                                );
-                              })}
-                            </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
                           )}
                         </div>
                       )}
