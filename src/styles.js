@@ -1030,6 +1030,15 @@ html[data-versao="sol"] .vx-balance-value{font-family:'Michroma','General Sans',
   -webkit-text-stroke:.35px #171717}
 @media(max-width:1024px){html[data-versao="sol"] .vx-tile-val,html[data-versao="sol"] .vx-stat-val,html[data-versao="sol"] .vx-num,html[data-versao="sol"] .vx-balance-value{font-size:24px!important}}
 @media(max-width:640px){html[data-versao="sol"] .vx-tile-val,html[data-versao="sol"] .vx-stat-val,html[data-versao="sol"] .vx-num,html[data-versao="sol"] .vx-balance-value{font-size:19px!important;-webkit-text-stroke:.25px #171717}}
+/* Indicadores compactos (Fechamentos, Pipeline): várias colunas lado a lado,
+   então número e rótulo menores para caber sem quebrar. */
+.vx-stat-compacto .vx-tile-top,html[data-versao="sol"] .vx-stat-compacto .vx-tile-top{font-size:10.5px;letter-spacing:.03em;line-height:1.3}
+.vx-stat-compacto .vx-tile-sub{font-size:11px;line-height:1.35}
+.vx-stat-compacto .vx-stat-val,html[data-versao="sol"] .vx-stat-compacto .vx-stat-val{font-size:18px!important;white-space:normal;overflow-wrap:normal;word-break:keep-all;letter-spacing:-.02em!important}
+@media(max-width:1280px){html[data-versao="sol"] .vx-stat-compacto .vx-stat-val,.vx-stat-compacto .vx-stat-val{font-size:16px!important}}
+html[data-versao="sol"] .vx-stat-compacto .vx-stat-val.vx-stat-longo,.vx-stat-compacto .vx-stat-val.vx-stat-longo{font-size:13px!important;letter-spacing:-.04em!important}
+html[data-versao="sol"] .vx-stat-compacto .vx-stat-val.vx-stat-mlongo,.vx-stat-compacto .vx-stat-val.vx-stat-mlongo{font-size:11.5px!important;letter-spacing:-.04em!important}
+@media(max-width:640px){html[data-versao="sol"] .vx-stat-compacto .vx-stat-val,.vx-stat-compacto .vx-stat-val{font-size:15px!important}html[data-versao="sol"] .vx-stat-compacto .vx-stat-val.vx-stat-longo,.vx-stat-compacto .vx-stat-val.vx-stat-longo{font-size:13px!important}html[data-versao="sol"] .vx-stat-compacto .vx-stat-val.vx-stat-mlongo,.vx-stat-compacto .vx-stat-val.vx-stat-mlongo{font-size:12px!important}}
 @media(max-width:400px){html[data-versao="sol"] .vx-tile-val,html[data-versao="sol"] .vx-stat-val,html[data-versao="sol"] .vx-num,html[data-versao="sol"] .vx-balance-value{font-size:17px!important}}
 @media(max-width:340px){html[data-versao="sol"] .vx-tile-val,html[data-versao="sol"] .vx-stat-val,html[data-versao="sol"] .vx-num,html[data-versao="sol"] .vx-balance-value{font-size:15.5px!important}}
 /* Responsividade dos números dos indicadores fora do tema Sol */
