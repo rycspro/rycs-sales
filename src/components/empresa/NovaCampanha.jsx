@@ -1081,7 +1081,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const _passoSalvo = Math.min(Math.max(Number(_rawPasso) || 0, 0), PASSOS.length - 1);
   const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _passoSalvo : (iniciarComIA ? 1 : 0));
   const [etapaConfirmacao, setEtapaConfirmacao] = useState(false);
-  // Maior etapa já alcançada: a trilha deixa voltar ou avançar até ela com um clique.
+  // Maior etapa já alcançada (marcada como feita na trilha). Antes de a campanha existir, só dá para ir até ela.
   const [passoMax, setPassoMax] = useState(passo);
   useEffect(() => { setPassoMax((m) => Math.max(m, passo)); }, [passo]);
   const trilhaRef = useRef(null);
@@ -1756,7 +1756,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           <nav ref={trilhaRef} className="vx-ws-steps vx-ws-nav" aria-label="Etapas da campanha">
             {PASSOS_CURTOS.map((nome, i) => {
               const estado = i === passo ? "active" : i <= passoMax ? "done" : "todo";
-              const clicavel = i !== passo && i <= passoMax;
+              const clicavel = i !== passo && (!!campanha || i <= passoMax); // com a campanha criada, pula para qualquer etapa
               return (
                 <button key={nome} type="button" className="vx-ws-step" data-state={estado} disabled={!clicavel && i !== passo}
                   aria-current={i === passo ? "step" : undefined} title={PASSOS[i]}

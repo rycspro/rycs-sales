@@ -475,6 +475,7 @@ html.dark .vx-stat:hover{box-shadow:0 4px 20px rgba(0,0,0,.24);border-color:var(
 .vx-ws-nav .vx-ws-step{min-height:52px;padding:2px 0;border-radius:10px}
 .vx-ws-nav .vx-ws-step:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 .vx-ws-nav .vx-ws-step:disabled{opacity:1;cursor:default}
+.vx-ws-nav .vx-ws-step:not(:disabled){cursor:pointer}.vx-ws-nav .vx-ws-step:not(:disabled):hover .vx-ws-circle{border-color:var(--brand);transform:scale(1.1)}
 @media(max-width:620px){.vx-ws-steps.vx-ws-nav{display:flex;overflow-x:auto;gap:4px;padding-bottom:4px;scrollbar-width:none}.vx-ws-nav::-webkit-scrollbar{display:none}.vx-ws-nav::before{display:none}.vx-ws-nav .vx-ws-step{flex:0 0 64px;min-height:56px}.vx-ws-steps.vx-ws-nav~.vx-ws-label,.vx-wizard-stepper .vx-ws-label{display:block}}
 
 /* meter */
