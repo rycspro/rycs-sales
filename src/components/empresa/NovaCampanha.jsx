@@ -36,6 +36,8 @@ const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code |
 
 const PASSOS = ["Tipo de campanha", "O que você precisa?", "Como vai funcionar?", "Configurações", "Qualificação de leads", "Como comprovar o trabalho realizado", "Quem vai trabalhar?", "Gestão e validação", "Pagamentos", "Tudo certo?"];
 // Onde cada pendência da revisão é resolvida: etapa e âncora (data-pendencia).
+// Campos que o formulário marca como OPCIONAL.
+const PENDENCIA_OPCIONAL = new Set(["descricao", "publico", "treinamento"]);
 const DESTINO_PENDENCIA = {
   objetivo: { passo: 1 },
   titulo: { passo: 2 }, descricao: { passo: 2 }, publico: { passo: 2 }, treinamento: { passo: 2 },
@@ -1216,7 +1218,11 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
   const diag = useMemo(() => campanha ? diagnosticoCampanha(campanha, emp) : { pronta: false, bloqueios: [], recomendacoes: [] }, [campanha, emp]);
 
   // Guia de pendências: da revisão, leva campo a campo até não sobrar nenhuma.
-  const pendencias = useMemo(() => [...diag.bloqueios, ...diag.recomendacoes].filter((p) => destinoPendencia(p.campo)), [diag]);
+  // Campos marcados como OPCIONAL no formulário não entram no guia de pendências:
+  // aparecem na revisão como sugestão. O guia percorre só o que é obrigatório.
+  const obrigatorias = useMemo(() => [...diag.bloqueios, ...diag.recomendacoes.filter((r) => !PENDENCIA_OPCIONAL.has(r.campo))], [diag]);
+  const opcionais = useMemo(() => diag.recomendacoes.filter((r) => PENDENCIA_OPCIONAL.has(r.campo)), [diag]);
+  const pendencias = useMemo(() => obrigatorias.filter((p) => destinoPendencia(p.campo)), [obrigatorias]);
   const [guiaPendencia, setGuiaPendencia] = useState(null);
   const ordemGuia = useRef([]);
   const irParaPendencia = (campo) => {
@@ -4138,9 +4144,9 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                 Resolver pendências uma a uma <ArrowRight size={14} />
               </button>
             )}
-            {diag.bloqueios.length > 0 ? (
+            {obrigatorias.length > 0 ? (
               <div>
-                {diag.bloqueios.map((b) => destinoPendencia(b.campo) ? (
+                {obrigatorias.map((b) => destinoPendencia(b.campo) ? (
                   <button key={b.campo} type="button" className="vx-pendencia-btn" onClick={() => irParaPendencia(b.campo)}
                     style={{ fontSize: 13, color: "var(--danger, #dc2626)" }}>
                     <AlertCircle size={14} /> <span style={{ flex: 1 }}>{b.msg}</span> <ArrowRight size={14} aria-hidden="true" />
@@ -4156,15 +4162,16 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                 <CheckCircle2 size={14} /> Tudo certo! Pode salvar.
               </div>
             )}
-            {diag.recomendacoes.length > 0 && (
+            {opcionais.length > 0 && (
               <div style={{ marginTop: 8 }}>
-                {diag.recomendacoes.map((r) => destinoPendencia(r.campo) ? (
-                  <button key={r.campo} type="button" className="vx-pendencia-btn" onClick={() => irParaPendencia(r.campo)}
-                    style={{ fontSize: 12.5, color: "var(--amber, #f59e0b)" }}>
+                <div className="vx-mut" style={{ fontSize: 12, margin: "4px 0" }}>Opcional (não impede salvar)</div>
+                {opcionais.map((r) => destinoPendencia(r.campo) ? (
+                  <button key={r.campo} type="button" className="vx-pendencia-btn" onClick={() => { setGuiaPendencia(null); const d = destinoPendencia(r.campo); setPasso(d.passo); setTimeout(() => focarPendencia(d), 150); }}
+                    style={{ fontSize: 12.5, color: "var(--muted)" }}>
                     <AlertCircle size={12} /> <span style={{ flex: 1 }}>{r.msg}</span> <ArrowRight size={13} aria-hidden="true" />
                   </button>
                 ) : (
-                  <div key={r.campo} style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0", fontSize: 12, color: "var(--amber, #f59e0b)" }}>
+                  <div key={r.campo} style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0", fontSize: 12, color: "var(--muted)" }}>
                     <AlertCircle size={12} /> {r.msg}
                   </div>
                 ))}
