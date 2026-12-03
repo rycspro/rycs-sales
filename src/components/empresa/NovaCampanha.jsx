@@ -1294,15 +1294,19 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
     setPasso(2);
   };
 
+  // A Rico entrega a campanha completa e já aprovada pelo dono na conversa
+  // ("Pode publicar"): salva e pede a publicação, sem passar pelo fluxo manual.
+  // Plano, saldo ou pendência que impeça a publicação são tratados pela lista.
   const receberCampanhaDoJarvas = (chaveObjetivo, campanhaMontada) => {
-    setCampanha({
+    const final = {
       ...campanhaMontada,
       // Preserva a escolha manual de tipo feita antes da conversa, se houver
       estruturaComercial: tipoCampanha || campanhaMontada.estruturaComercial || "independente",
       acoesAtivas: campanhaMontada.acoesAtivas || Object.keys(campanhaMontada.tarefas || {}),
-    });
+    };
+    setCampanha(final);
     setExplicacao("");
-    setPasso(2);
+    criar(final, { publicar: true });
   };
 
   const adicionarTreinamento = () => set("treinamento", [...(campanha.treinamento || []), { id: `mod-${Date.now()}`, titulo: "", conteudo: "" }]);
@@ -1485,7 +1489,10 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       const r = await apiPatch(`/campaigns/${id}`, payload);
       if (!r || r.error) return { error: r?.error || "Não foi possível salvar a campanha." };
     } else {
+      // Marca a criação em andamento para o autosave não criar um segundo registro.
+      criandoRef.current = true;
       const r = await api("/campaigns", payload);
+      criandoRef.current = false;
       if (!r || r.error) return { error: r?.error || "Não foi possível criar a campanha." };
       id = r.id;
       rascunhoIdRef.current = id;
@@ -1494,8 +1501,11 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
     return { id, operacaoId: payload.operacaoId };
   };
 
-  const criar = async () => {
-    if (!campanha?.titulo?.trim()) return aviso("Dê um título à campanha.");
+  // `alvo` permite salvar a campanha recém-montada pela Rico antes de o estado
+  // do React refletir; `publicar` pede à lista que publique logo em seguida.
+  const criar = async (alvo = campanha, { publicar = false } = {}) => {
+    const campanha = alvo;
+    if (!campanha?.titulo?.trim()) { if (publicar) setPasso(2); return aviso("Dê um título à campanha."); }
     setSalvando(true);
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
@@ -1554,18 +1564,18 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       seqSalvoRef.current = ++seqRef.current;
       setEstadoSalvamento("salvo");
       removerArmazenado(chaveRascunho);
-      aoCriar?.({ ...campanha, id: idsCriados[0], operacaoId, companyId: emp.id, status: "rascunho", criadoEm: campanha.criadoEm || Date.now(), campanhasOperacao: idsCriados });
+      aoCriar?.({ ...campanha, id: idsCriados[0], operacaoId, companyId: emp.id, status: "rascunho", criadoEm: campanha.criadoEm || Date.now(), campanhasOperacao: idsCriados }, { publicar });
       return;
     }
 
     const res = await garantirRascunhoPersistido(campanha);
-    if (res.error) { setSalvando(false); return aviso(res.error); }
+    if (res.error) { setSalvando(false); if (publicar) setPasso(2); return aviso(res.error); }
     await gravarRelacionamentos(res.id, campanha);
     setSalvando(false);
     seqSalvoRef.current = ++seqRef.current;
     setEstadoSalvamento("salvo");
     removerArmazenado(chaveRascunho);
-    aoCriar?.({ ...campanha, id: res.id, companyId: emp.id, status: "rascunho", criadoEm: campanha.criadoEm || Date.now() });
+    aoCriar?.({ ...campanha, id: res.id, companyId: emp.id, status: "rascunho", criadoEm: campanha.criadoEm || Date.now() }, { publicar });
   };
 
   // "Salvar e sair": conveniência. Persiste tudo e volta para a lista — mas sair
@@ -4197,7 +4207,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(8)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" disabled={salvando} onClick={criar}>
+            <button className="vx-btn vx-btn-primary" disabled={salvando} onClick={() => criar()}>
               {salvando ? "Salvando…" : <>Salvar rascunho <Check size={14} /></>}
             </button>
           </div>

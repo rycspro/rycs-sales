@@ -593,11 +593,11 @@ export function saudacao(emp = {}, nome = nomeAssistente()) {
 }
 
 // Fim da conversa: a frase que convida a revisar e montar.
-export const FECHAMENTO = "Pronto. Confere o resumo. Posso montar?";
+export const FECHAMENTO = "Pronto. Confere o resumo. Posso publicar?";
 
 // "Pode montar", "tá certo", "isso mesmo": confirma o resumo por voz.
 export const confirmaMontagem = (texto) =>
-  /\b(pode( sim)?|sim|pode (montar|criar|seguir|fazer)|monta(r)?( a campanha)?|confirm\w*|ta (certo|otimo|bom)|esta (certo|otimo)|isso mesmo|perfeito|fechado|manda ver|bora|ok|beleza)\b/.test(sem(texto));
+  /\b(pode( sim)?|sim|pode (montar|criar|seguir|fazer|publicar)|monta(r)?( a campanha)?|publica(r)?( a campanha)?|confirm\w*|ta (certo|otimo|bom)|esta (certo|otimo)|isso mesmo|perfeito|fechado|manda ver|bora|ok|beleza)\b/.test(sem(texto));
 
 // Texto para a voz: o que se lê bem na tela nem sempre soa bem falado.
 // "R$ 2.500" vira "2.500 reais", siglas de função viram palavras, aspas e
@@ -648,7 +648,7 @@ export function frasesFixas() {
       }
     }
   }
-  [saudacao(), FECHAMENTO, "Feito.", "Montando sua campanha.", "Não entendi. O que mudo?", "Pode falar.",
+  [saudacao(), FECHAMENTO, "Feito.", "Publicando sua campanha.", "Não entendi. O que mudo?", "Pode falar.",
     "Sem a taxa, vamos pelo orçamento.", "Usei 3 vezes; dá para mudar."].forEach(somar);
   return [...frases];
 }

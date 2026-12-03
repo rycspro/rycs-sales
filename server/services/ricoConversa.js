@@ -306,7 +306,7 @@ function fechamento(e) {
     MODELO_ROTULO[e.modeloTrabalho],
     e.regiao ? (sem(e.regiao) === "todo o brasil" ? "em todo o Brasil" : `em ${e.regiao}`) : "",
   ].filter(Boolean).join(", ");
-  return `Pronto: campanha para ${partes}. Confere o resumo. Posso montar?`;
+  return `Pronto: campanha para ${partes}. Confere o resumo. Posso publicar?`;
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +354,7 @@ export function conduzir({ mensagens = [], ctx }) {
   } else if (pronto) {
     const reacao = ultimo.ajuste ? (Object.keys(ultimo.patch).length ? "Feito." : "Não entendi a mudança. Diga, por exemplo, \"muda a região para Campinas\".") : reagir(ultimo.patch, estado, ctx, ultimo.recomendados);
     mensagem = [reacao, ultimo.ajuste && !Object.keys(ultimo.patch).length ? "" : fechamento(estado)].filter(Boolean).join(" ");
-    chips = ["Pode montar", "Mudar algo"];
+    chips = ["Pode publicar", "Mudar algo"];
   } else {
     const q = perguntar(pendente, estado, ctx);
     mensagem = [reagir(ultimo.patch, estado, ctx, ultimo.recomendados), q.texto].filter(Boolean).join(" ");

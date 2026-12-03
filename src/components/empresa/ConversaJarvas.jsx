@@ -73,7 +73,7 @@ const STATUS = {
   ouvindo: "Ouvindo…",
   pensando: "Pensando…",
   pausado: "Pausado · toque no orbe para continuar",
-  montando: "Montando a campanha…",
+  montando: "Publicando a campanha…",
 };
 
 export default function ConversaJarvas({ emp, onCampanha }) {
@@ -508,7 +508,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     pararEscuta();
     const acc = campanhaAcumulada.current;
     const objetivoChave = acc.objetivoChave || "reunioes";
-    await falar("Montando sua campanha.");
+    await falar("Publicando sua campanha.");
     if (g !== geracao.current) return;
     mudarFase("montando");
     onCampanha(objetivoChave, acc);
