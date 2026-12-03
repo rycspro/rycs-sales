@@ -5,6 +5,7 @@ import { api, apiDelete } from "../../lib/api.js";
 const TEXTOS = {
   aviso: "Esta integração usa uma tecnologia não oficial do WhatsApp. A conexão pode sofrer interrupções ou restrições a qualquer momento. Use exclusivamente para comunicações comerciais autorizadas com seus leads.",
   vendedor: "Só as conversas com os leads das suas empresas são guardadas na RYCS. Conversas particulares não são importadas nem vistas por ninguém. Você pode desconectar quando quiser.",
+  empresa: "As conversas deste número serão guardadas na RYCS, vistas pela sua empresa e analisadas pela IA de auditoria, com os materiais que você cadastrou. Avise a sua equipe e os seus clientes na sua política de privacidade.",
 };
 
 const STATUS_COR = {
@@ -21,7 +22,10 @@ const STATUS_TEXTO = {
   desconectada: "Desconectado",
 };
 
-export default function ConectarEvolution({ aviso, recarregarInfo }) {
+// papel "vendedor": WhatsApp pessoal do profissional (piloto).
+// papel "empresa": WhatsApp da empresa, cujas conversas a empresa acompanha.
+export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vendedor" }) {
+  const empresa = papel === "empresa";
   const [info, setInfo] = useState(null);
   const [aceite, setAceite] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -112,7 +116,7 @@ export default function ConectarEvolution({ aviso, recarregarInfo }) {
   const configurada = info?.configurada !== false;
   const autorizado = info?.autorizado !== false;
 
-  if (configurada && !autorizado && conexoes.length === 0 && !info?.id) {
+  if (!empresa && configurada && !autorizado && conexoes.length === 0 && !info?.id) {
     return (
       <section className="vx-card" style={{ padding: 18, marginBottom: 16 }}>
         <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
@@ -141,7 +145,7 @@ export default function ConectarEvolution({ aviso, recarregarInfo }) {
             <h3 className="vx-disp" style={{ fontSize: 16, margin: 0 }}>Contas conectadas</h3>
           </div>
           {conexoes.map((c) => (
-            <ConexaoCard key={c.id} conexao={c} onReconectar={reconectar} onDesconectar={desconectar} onRenomear={carregar} aviso={aviso} ocupado={ocupado} />
+            <ConexaoCard key={c.id} conexao={c} padrao={empresa ? "WhatsApp da empresa" : "WhatsApp Pessoal"} onReconectar={reconectar} onDesconectar={desconectar} onRenomear={carregar} aviso={aviso} ocupado={ocupado} />
           ))}
           {!mostrarForm && conexoes.filter((c) => c.status !== "desconectada").length < 5 && (
             <button type="button" className="vx-btn vx-btn-sm" style={{ marginTop: 12, minHeight: 44 }} onClick={() => { setMostrarForm(true); setAceite(false); }}>
@@ -160,17 +164,19 @@ export default function ConectarEvolution({ aviso, recarregarInfo }) {
             </span>
             <div style={{ minWidth: 0 }}>
               <h2 className="vx-disp" style={{ fontSize: 17, margin: 0 }}>
-                {conexoes.length > 0 ? "Conectar outro WhatsApp" : "Conecte o seu WhatsApp Pessoal"}
+                {conexoes.length > 0 ? "Conectar outro WhatsApp" : empresa ? "Conecte o WhatsApp da empresa" : "Conecte o seu WhatsApp Pessoal"}
               </h2>
               <p className="vx-mut" style={{ fontSize: 13, lineHeight: 1.55, margin: "4px 0 0" }}>
-                Escaneie o QR Code com o WhatsApp do seu celular para atender leads diretamente pela RYCS.
+                {empresa
+                  ? "Escaneie o QR Code com o WhatsApp do celular da empresa. Você continua usando o celular normalmente, e o que entra e sai por ele aparece aqui. As conversas dos seus profissionais com os seus leads também aparecem abaixo para você acompanhar."
+                  : "Escaneie o QR Code com o WhatsApp do seu celular para atender leads diretamente pela RYCS."}
               </p>
             </div>
           </div>
 
           {!configurada ? (
             <div className="vx-notice vx-notice-amber" style={{ marginTop: 14 }}>
-              A integração WhatsApp pessoal ainda não foi ativada neste ambiente. Aguarde a configuração.
+              {empresa ? "A conexão do WhatsApp por QR Code ainda não foi ativada neste ambiente. Aguarde a configuração." : "A integração WhatsApp pessoal ainda não foi ativada neste ambiente. Aguarde a configuração."}
             </div>
           ) : (
             <>
@@ -183,7 +189,7 @@ export default function ConectarEvolution({ aviso, recarregarInfo }) {
                 <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} style={{ marginTop: 3 }} />
                 <span>
                   <ShieldCheck size={14} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 4, color: "var(--brand)" }} />
-                  {TEXTOS.vendedor} <b>Li e concordo.</b>
+                  {empresa ? TEXTOS.empresa : TEXTOS.vendedor} <b>Li e concordo.</b>
                 </span>
               </label>
 
@@ -247,7 +253,7 @@ export default function ConectarEvolution({ aviso, recarregarInfo }) {
   );
 }
 
-function ConexaoCard({ conexao: c, onReconectar, onDesconectar, onRenomear, aviso, ocupado }) {
+function ConexaoCard({ conexao: c, padrao = "WhatsApp Pessoal", onReconectar, onDesconectar, onRenomear, aviso, ocupado }) {
   const [editando, setEditando] = useState(false);
   const [apelido, setApelido] = useState(c.apelido || "");
   const [salvando, setSalvando] = useState(false);
@@ -267,7 +273,7 @@ function ConexaoCard({ conexao: c, onReconectar, onDesconectar, onRenomear, avis
   };
 
   const conectada = c.status === "ativa";
-  const label = c.apelido || (c.numero ? `+${c.numero}` : "WhatsApp Pessoal");
+  const label = c.apelido || (c.numero ? `+${c.numero}` : padrao);
 
   return (
     <div style={{ padding: "12px 0", borderBottom: "1px solid var(--border)" }}>

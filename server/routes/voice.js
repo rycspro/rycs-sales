@@ -258,6 +258,25 @@ router.put("/voice/queues/:id", (req, res) => {
   res.json({ ok: true });
 });
 
+// Apagar a fila tira só a fila de discagem: os leads continuam no pipeline e
+// o histórico de ligações fica. Com ligação em andamento, não apaga.
+router.delete("/voice/queues/:id", (req, res) => {
+  const companyId = exigirEmpresa(req, res);
+  if (!companyId) return;
+  const fila = db.prepare("SELECT * FROM voice_queues WHERE id = ? AND companyId = ?").get(req.params.id, companyId);
+  if (!fila) return res.status(404).json({ error: "Fila não encontrada." });
+  const emLigacao = db.prepare("SELECT COUNT(*) c FROM voice_lead_reservations WHERE queueId = ? AND status = 'ativa' AND expiraEm >= ?").get(fila.id, agora()).c;
+  if (emLigacao) return res.status(409).json({ error: "Tem ligação em andamento nesta lista. Pause, espere terminar e tente de novo." });
+  db.transaction(() => {
+    db.prepare("DELETE FROM voice_lead_reservations WHERE queueId = ?").run(fila.id);
+    db.prepare("DELETE FROM voice_queue_leads WHERE queueId = ?").run(fila.id);
+    db.prepare("DELETE FROM voice_queue_members WHERE queueId = ?").run(fila.id);
+    db.prepare("DELETE FROM voice_queues WHERE id = ?").run(fila.id);
+  })();
+  auditLog(companyId, req.user.id, "apagar_fila", "voice_queue", fila.id, { nome: fila.nome });
+  res.json({ ok: true });
+});
+
 // ── Membros da fila ──────────────────────────────────────────────────
 
 router.get("/voice/queues/:id/members", (req, res) => {
@@ -299,7 +318,9 @@ router.post("/voice/queues/:id/members", (req, res) => {
 router.delete("/voice/queues/:queueId/members/:sellerId", (req, res) => {
   const companyId = exigirEmpresa(req, res);
   if (!companyId) return;
-  db.prepare("DELETE FROM voice_queue_members WHERE queueId = ? AND sellerId = ?").run(req.params.queueId, req.params.sellerId);
+  const fila = db.prepare("SELECT id FROM voice_queues WHERE id = ? AND companyId = ?").get(req.params.queueId, companyId);
+  if (!fila) return res.status(404).json({ error: "Fila não encontrada." });
+  db.prepare("DELETE FROM voice_queue_members WHERE queueId = ? AND sellerId = ?").run(fila.id, req.params.sellerId);
   res.json({ ok: true });
 });
 

@@ -61,6 +61,17 @@ export function consentimentoExiste(sellerId, companyId) {
   return !!db.prepare("SELECT 1 FROM evolution_consentimentos WHERE sellerId = ? AND companyId = ?").get(sellerId, companyId);
 }
 
+// ── Dono da conexão ─────────────────────────────────────────────────────
+// O WhatsApp por QR Code pode ser do profissional (sellerId) ou da própria
+// empresa (companyId, sem sellerId). A chave identifica a instância na Evolution.
+
+export const donoDoUsuario = (user) => (user?.role === "empresa" ? { companyId: user.entityId } : { sellerId: user?.entityId });
+const chaveDono = (dono) => (dono?.sellerId ? dono.sellerId : `emp_${dono?.companyId}`);
+const chaveConexao = (conexao) => (conexao.sellerId ? conexao.sellerId : `emp_${conexao.companyId}`);
+const filtroDono = (dono) => (dono?.sellerId
+  ? { sql: "sellerId = ?", arg: dono.sellerId }
+  : { sql: "sellerId IS NULL AND companyId = ?", arg: dono?.companyId || "" });
+
 // ── HTTP para a Evolution API ────────────────────────────────────────────
 
 async function evo(caminho, { metodo = "GET", dados = null, timeout = 15_000 } = {}) {
@@ -115,6 +126,7 @@ export async function criarInstancia(sellerId) {
 }
 
 export async function buscarQrCode(sellerId) {
+  // sellerId aqui é a chave do dono (profissional ou "emp_<empresa>").
   const nome = nomeInstancia(sellerId);
   try {
     const r = await evo(`/instance/connect/${nome}`);
@@ -150,27 +162,34 @@ export async function excluirInstancia(sellerId) {
 
 // ── Conectar / Desconectar ───────────────────────────────────────────────
 
-export async function conectar({ user, sellerId, ip }) {
+export async function conectar({ user, sellerId, companyId = "", ip }) {
   if (!evolutionConfigurada()) throw erroCanal("A integração WhatsApp pessoal ainda não foi ativada.", 503);
-  if (!sellerId) throw erroCanal("Apenas profissionais podem conectar o WhatsApp pessoal.");
-  if (!pilotoAutorizado(sellerId)) throw erroCanal("Você ainda não foi autorizado para o piloto do WhatsApp pessoal. Fale com o administrador.", 403);
+  if (!sellerId && !companyId) throw erroCanal("Apenas profissionais e empresas podem conectar o WhatsApp.");
+  if (sellerId && !pilotoAutorizado(sellerId)) throw erroCanal("Você ainda não foi autorizado para o piloto do WhatsApp pessoal. Fale com o administrador.", 403);
+  const dono = sellerId ? { sellerId } : { companyId };
+  const f = filtroDono(dono);
   // O WhatsApp pessoal é por profissional (um número atende várias empresas):
   // não se amarra a uma empresa. Cada mensagem recebida é roteada para a empresa
   // do lead correspondente. Por isso a conexão não exige escolher uma empresa.
 
   // Limita a 5 conexões ativas simultâneas por profissional.
-  const ativas = db.prepare("SELECT COUNT(*) AS n FROM canais_conexoes WHERE canal = 'evolution' AND sellerId = ? AND status = 'ativa'").get(sellerId).n;
+  // WhatsApp da empresa: a conexão fica presa à empresa e guarda todas as
+  // conversas do número, que a empresa acompanha e a IA audita.
+  const ativas = db.prepare(`SELECT COUNT(*) AS n FROM canais_conexoes WHERE canal = 'evolution' AND ${f.sql} AND status = 'ativa'`).get(f.arg).n;
   if (ativas >= 5) throw erroCanal("Você atingiu o limite de 5 WhatsApps conectados. Desconecte um antes de conectar outro.", 409);
 
   // Registra consentimento (sem empresa: vale para todas as que o profissional atende).
-  registrarConsentimento(sellerId, "", "Aceito conectar meu WhatsApp pessoal à RYCS para atendimento comercial. Entendo que esta é uma tecnologia não oficial.", ip);
+  registrarConsentimento(sellerId || "", companyId || "", sellerId
+    ? "Aceito conectar meu WhatsApp pessoal à RYCS para atendimento comercial. Entendo que esta é uma tecnologia não oficial."
+    : "Aceito conectar o WhatsApp da empresa à RYCS. As conversas do número ficam guardadas, vistas pela empresa e auditadas pela IA. Entendo que esta é uma tecnologia não oficial.", ip);
 
-  const instancia = await criarInstancia(sellerId);
-  const qr = await buscarQrCode(sellerId);
+  const chave = chaveDono(dono);
+  const instancia = await criarInstancia(chave);
+  const qr = await buscarQrCode(chave);
 
   // Grava a conexão como "aguardando_qr" — o webhook de CONNECTION_UPDATE muda para "ativa".
   const conexao = salvarConexao({
-    companyId: "", sellerId, canal: "evolution",
+    companyId: sellerId ? "" : companyId, sellerId: sellerId || null, canal: "evolution",
     contaId: instancia.instanceName,
     externoId: instancia.instanceName,
     nome: "", numero: "",
@@ -187,20 +206,20 @@ export async function conectar({ user, sellerId, ip }) {
 
 export async function reconectar(conexao) {
   if (conexao.canal !== "evolution") throw erroCanal("Essa conexão não é do WhatsApp pessoal.");
-  const qr = await buscarQrCode(conexao.sellerId);
+  const qr = await buscarQrCode(chaveConexao(conexao));
   db.prepare("UPDATE canais_conexoes SET status = 'aguardando_qr', ultimoErro = '', atualizadoEm = ? WHERE id = ?").run(agora(), conexao.id);
   return { id: conexao.id, qrCode: qr.base64, code: qr.code };
 }
 
 export async function desconectar(conexao) {
   if (conexao.canal !== "evolution") throw erroCanal("Essa conexão não é do WhatsApp pessoal.");
-  await desconectarInstancia(conexao.sellerId);
+  await desconectarInstancia(chaveConexao(conexao));
   encerrarConexao(conexao.id);
 }
 
 export async function excluir(conexao) {
   if (conexao.canal !== "evolution") throw erroCanal("Essa conexão não é do WhatsApp pessoal.");
-  await excluirInstancia(conexao.sellerId);
+  await excluirInstancia(chaveConexao(conexao));
   encerrarConexao(conexao.id);
 }
 
@@ -329,8 +348,10 @@ function tratarMensagens(conexao, data) {
     if (resultado?.nova) {
       n++;
       // Notifica o vendedor sobre nova mensagem recebida de lead.
-      if (!fromMe && conexao.sellerId) {
-        const user = db.prepare("SELECT id FROM users WHERE entityId = ? AND role = 'vendedor'").get(conexao.sellerId);
+      if (!fromMe) {
+        const user = conexao.sellerId
+          ? db.prepare("SELECT id FROM users WHERE entityId = ? AND role = 'vendedor'").get(conexao.sellerId)
+          : db.prepare("SELECT id FROM users WHERE entityId = ? AND role = 'empresa'").get(conexao.companyId);
         if (user) {
           const preview = String(texto || "").slice(0, 60) || "(mídia)";
           try { notificarVendedor(user.id, m.pushName || tel, preview); } catch {}
@@ -417,12 +438,13 @@ function extrairConteudo(msg) {
 
 // ── Status / Info para o frontend ────────────────────────────────────────
 
-export function dadosConexao(sellerId) {
-  const conexao = db.prepare("SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND sellerId = ? AND status != 'desconectada' ORDER BY criadoEm DESC LIMIT 1").get(sellerId);
+export function dadosConexao(sellerOuDono) {
+  const f = filtroDono(typeof sellerOuDono === "object" ? sellerOuDono : { sellerId: sellerOuDono });
+  const conexao = db.prepare(`SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND ${f.sql} AND status != 'desconectada' ORDER BY criadoEm DESC LIMIT 1`).get(f.arg);
   if (!conexao) {
     // Conexão desconectada: retorna os dados para o frontend mostrar o histórico
     // e oferecer reconexão com contexto (número, nome, etc.).
-    const desconectada = db.prepare("SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND sellerId = ? AND status = 'desconectada' ORDER BY atualizadoEm DESC LIMIT 1").get(sellerId);
+    const desconectada = db.prepare(`SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND ${f.sql} AND status = 'desconectada' ORDER BY atualizadoEm DESC LIMIT 1`).get(f.arg);
     if (!desconectada) return { conectada: false };
     return {
       conectada: false,
@@ -452,8 +474,9 @@ export function dadosConexao(sellerId) {
   };
 }
 
-export function listarConexoes(sellerId) {
-  const rows = db.prepare("SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND sellerId = ? ORDER BY CASE WHEN status = 'ativa' THEN 0 WHEN status = 'desconectada' THEN 2 ELSE 1 END, criadoEm DESC").all(sellerId);
+export function listarConexoes(sellerOuDono) {
+  const f = filtroDono(typeof sellerOuDono === "object" ? sellerOuDono : { sellerId: sellerOuDono });
+  const rows = db.prepare(`SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND ${f.sql} ORDER BY CASE WHEN status = 'ativa' THEN 0 WHEN status = 'desconectada' THEN 2 ELSE 1 END, criadoEm DESC`).all(f.arg);
   return rows.map((c) => {
     const dados = (() => { try { return JSON.parse(c.dados || "{}"); } catch { return {}; } })();
     return {
@@ -465,8 +488,9 @@ export function listarConexoes(sellerId) {
   });
 }
 
-export function renomearConexao(sellerId, conexaoId, apelido) {
-  const conexao = db.prepare("SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND sellerId = ?").get(conexaoId, sellerId);
+export function renomearConexao(sellerOuDono, conexaoId, apelido) {
+  const f = filtroDono(typeof sellerOuDono === "object" ? sellerOuDono : { sellerId: sellerOuDono });
+  const conexao = db.prepare(`SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND ${f.sql}`).get(conexaoId, f.arg);
   if (!conexao) throw erroCanal("Conexão não encontrada.", 404);
   db.prepare("UPDATE canais_conexoes SET apelido = ?, atualizadoEm = ? WHERE id = ?").run(String(apelido || "").trim().slice(0, 60), agora(), conexaoId);
   return { ok: true };
@@ -478,7 +502,7 @@ async function tentarReconectar(conexaoId) {
   const conexao = db.prepare("SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND status = 'reconectando'").get(conexaoId);
   if (!conexao) return;
   try {
-    const nome = nomeInstancia(conexao.sellerId);
+    const nome = nomeInstancia(chaveConexao(conexao));
     await evo(`/instance/connect/${nome}`);
     console.log(`[evolution] reconexão automática iniciada: ${nome}`);
   } catch (e) {

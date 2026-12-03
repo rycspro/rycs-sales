@@ -53,7 +53,9 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
       setCampanhas(lista);
       // Começa pela campanha que já tem fila; senão, a mais recente.
       const comFila = lista.find((c) => filas.some((f) => f.campaignId === c.id));
-      setCampaignId((atual) => atual || (comFila || lista[0])?.id || "");
+      // Campanha pedida que não existe mais (fila de campanha apagada): cai na
+      // primeira válida, senão o import manda um id que o servidor recusa.
+      setCampaignId((atual) => (lista.some((c) => c.id === atual) ? atual : (comFila || lista[0])?.id || ""));
     }).catch(() => {});
   }, []);
 

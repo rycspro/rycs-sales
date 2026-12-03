@@ -69,13 +69,16 @@ jobs:
           BLING_CLIENT_ID: ${{ secrets.BLING_CLIENT_ID }}
           BLING_CLIENT_SECRET: ${{ secrets.BLING_CLIENT_SECRET }}
           GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          # Commit exato desta execução: a main pode ter andado enquanto ela
+          # esperava na fila, e a verificação confere justamente este commit.
+          DEPLOY_SHA: ${{ github.sha }}
         with:
           host: 3.132.225.173
           username: ec2-user
           key: ${{ secrets.EC2_SSH_KEY }}
           timeout: 30s
           command_timeout: 20m
-          envs: META_VERIFY_TOKEN,META_APP_SECRET,META_APP_ID,WHATSAPP_TOKEN,WHATSAPP_PHONE_NUMBER_ID,WHATSAPP_WABA_ID,PLANOS_PROFISSIONAL_ATIVO,RESEND_WEBHOOK_SECRET,META_CAPI_TOKEN,META_ADS_TOKEN,WHATSAPP_SIGNUP_CONFIG_ID,INSTAGRAM_APP_ID,INSTAGRAM_APP_SECRET,BLING_CLIENT_ID,BLING_CLIENT_SECRET,GOOGLE_PLACES_API_KEY
+          envs: META_VERIFY_TOKEN,META_APP_SECRET,META_APP_ID,WHATSAPP_TOKEN,WHATSAPP_PHONE_NUMBER_ID,WHATSAPP_WABA_ID,PLANOS_PROFISSIONAL_ATIVO,RESEND_WEBHOOK_SECRET,META_CAPI_TOKEN,META_ADS_TOKEN,WHATSAPP_SIGNUP_CONFIG_ID,INSTAGRAM_APP_ID,INSTAGRAM_APP_SECRET,BLING_CLIENT_ID,BLING_CLIENT_SECRET,GOOGLE_PLACES_API_KEY,DEPLOY_SHA
           script: |
             set -e
             # Libera disco antes de qualquer escrita (builds acumulam imagens/cache).
@@ -98,7 +101,7 @@ jobs:
             done
             cd /home/ec2-user/rycs-sales
             git fetch origin main
-            git reset --hard origin/main
+            git reset --hard "$DEPLOY_SHA"
 
             # Preserva a versão atual como imagem de rollback.
             if docker image inspect rycs-app:current >/dev/null 2>&1; then

@@ -269,6 +269,7 @@ router.post("/canais/conversas/:id/responder", noAtendimento, rota(async (req, r
         ? await (async () => {
             const conexao = canais.conexaoPorId(v.conexaoId);
             if (!conexao || conexao.status !== "ativa") throw erroCanal("O WhatsApp pessoal não está conectado.");
+            if (req.user.role === "empresa" && conexao.sellerId) throw erroCanal("Número do profissional: você acompanha e só ele responde.", 403);
             const para = v.contatoExterno || v.telefone;
             const sent = await evo.enviarTexto(conexao, { para, texto: req.body?.texto });
             canais.registrarMensagem(conexao, {
