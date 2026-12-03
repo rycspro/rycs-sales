@@ -15,8 +15,8 @@ export default defineConfig({
     // O custo é alguns kB. O benefício é o app abrir em navegador de celular
     // desatualizado, que é boa parte do público de quem vende na rua.
     target: "es2018",
-    rollupOptions: {
-      external: ["jssip"],
-    },
+    // jssip (telefone no navegador) vai no pacote: já está em dependencies e
+    // o Docker roda npm ci. Externo, o navegador não acha o módulo e a
+    // ligação pelo navegador falha com "Failed to resolve module specifier".
   },
 });
