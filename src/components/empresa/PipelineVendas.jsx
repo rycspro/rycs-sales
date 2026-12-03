@@ -722,11 +722,11 @@ export default function PipelineVendas({ aviso, setAba }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 14 }}>
         <Indicador Icon={Briefcase} label="Oportunidades abertas" valor={k.abertas} />
-        <Indicador Icon={CircleDollarSign} label="Valor em negociação" valor={brlCurto(k.valorNegociacao)} sub={brl(k.valorNegociacao)} />
+        <Indicador Icon={CircleDollarSign} label="Valor em negociação" valor={brlCurto(k.valorNegociacao)} sub={brlCurto(k.valorNegociacao) !== brl(k.valorNegociacao) ? brl(k.valorNegociacao) : null} />
         <Indicador Icon={Trophy} label="Vendas realizadas" valor={k.vendas} />
-        <Indicador Icon={Wallet} label="Valor em vendas" valor={brlCurto(k.valorVendas)} sub={brl(k.valorVendas)} />
+        <Indicador Icon={Wallet} label="Valor em vendas" valor={brlCurto(k.valorVendas)} sub={brlCurto(k.valorVendas) !== brl(k.valorVendas) ? brl(k.valorVendas) : null} />
         <Indicador Icon={Percent} label="Taxa de conversão" valor={`${k.conversao.toLocaleString("pt-BR")}%`} sub="Vendas sobre oportunidades decididas" />
-        <Indicador Icon={CalendarClock} label="Previsão de fechamento" valor={brlCurto(k.previsao)} sub={`${brl(k.previsao)} · ${k.previsaoQtd} oportunidade(s) até o fim do mês`} />
+        <Indicador Icon={CalendarClock} label="Previsão de fechamento" valor={brlCurto(k.previsao)} sub={`${brlCurto(k.previsao) !== brl(k.previsao) ? `${brl(k.previsao)} · ` : ""}${k.previsaoQtd} oportunidade(s) até o fim do mês`} />
       </div>
 
       <Assistente pipeline={pipeline} dados={insights} opcoes={op} aviso={aviso} setAba={setAba} onAplicado={carregarOps} onFiltrarIds={(ids, titulo) => setSomenteIds({ ids, titulo })} />
