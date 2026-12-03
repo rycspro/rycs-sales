@@ -1526,17 +1526,22 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
 
   // Persiste formas de ganho e materiais vinculados ao id do rascunho. Chamado
   // tanto ao finalizar quanto ao "Salvar e sair".
-  const gravarRelacionamentos = async (id, c) => {
-    const { formasGanhoRascunho } = c;
-    if (formasGanhoRascunho?.length) {
-      for (const fg of formasGanhoRascunho) {
-        if (fg.nome?.trim()) await api(`/campaigns/${id}/formas-ganho`, fg);
-      }
-    }
-    const mats = c.materiaisVinculados || [];
+  // Materiais de apoio + kit comercial: todos chegam aos profissionais.
+  // Os do kit que entram no treinamento obrigatório são obrigatórios.
+  const vincularMateriais = async (id, c) => {
+    const treinoObrigatorio = (c.modalidadeTreinamento || (c.exigeCertificacao ? "obrigatorio" : "")) === "obrigatorio";
+    const noTreino = new Set(c.matsKitTreinamento || []);
+    const vistos = new Set();
+    const mats = [
+      ...(c.materiaisVinculados || []),
+      ...Object.entries(c.kitComercial || {}).flatMap(([cat, v]) => (v?.materiais || []).map((m) => ({
+        ...m, categoria: m.categoria || cat,
+        obrigatoriedade: treinoObrigatorio && noTreino.has(m.id) ? "obrigatorio" : "complementar",
+      }))),
+    ].filter((m) => m?.id && !vistos.has(m.id) && vistos.add(m.id));
     if (mats.length) {
       const payload2 = mats.map((m, i) => ({
-        materialId: m.id, categoria: m.categoria || "outros",
+        id: m.id, materialId: m.id, categoria: m.categoria || "outros",
         obrigatoriedade: m.obrigatoriedade || "complementar", ordem: i,
       }));
       await fetch(`${API_URL}/api/campaigns/${id}/materiais`, {
@@ -1544,6 +1549,16 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         body: JSON.stringify({ materiais: payload2 }), credentials: "include",
       });
     }
+  };
+
+  const gravarRelacionamentos = async (id, c) => {
+    const { formasGanhoRascunho } = c;
+    if (formasGanhoRascunho?.length) {
+      for (const fg of formasGanhoRascunho) {
+        if (fg.nome?.trim()) await api(`/campaigns/${id}/formas-ganho`, fg);
+      }
+    }
+    await vincularMateriais(id, c);
     const leadIds = c.leadsSelecionados || [];
     if (leadIds.length) {
       await fetch(`${API_URL}/api/campaigns/${id}/leads`, {
@@ -1653,6 +1668,8 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           distribuicaoDestino: "equilibrada",
         });
       }
+      // Materiais e kit valem para todas as funções da operação.
+      for (const cid of idsCriados) await vincularMateriais(cid, campanha);
       // Vincula leads à primeira campanha
       const leadIds = campanha.leadsSelecionados || [];
       if (leadIds.length && idsCriados[0]) {
@@ -4256,8 +4273,18 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
               </>)}
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Profissionais → país de venda</span><div style={{ marginTop: 2 }}><RotaPaises campanha={campanha} paisEmpresa={emp?.pais} /></div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento obrigatório</span><div style={{ fontWeight: 600 }}>{(campanha.modalidadeTreinamento || (campanha.exigeCertificacao ? "obrigatorio" : "")) === "obrigatorio" ? "Sim" : "Não"}</div></div>
-              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento</span><div style={{ fontWeight: 600 }}>{(campanha.treinamento || []).length} módulo(s)</div></div>
-              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Materiais de apoio</span><div style={{ fontWeight: 600 }}>{(campanha.materiaisVinculados || []).length} arquivo(s){(campanha.materiaisVinculados || []).some((m) => m.obrigatoriedade === "obrigatorio") ? ` (${(campanha.materiaisVinculados || []).filter((m) => m.obrigatoriedade === "obrigatorio").length} obrigatório(s))` : ""}</div></div>
+              {(() => {
+                // Treinamento: módulos próprios/IA + materiais do kit + Academy.
+                const modulos = (campanha.treinamento || []).length;
+                const kitTreino = (campanha.matsKitTreinamento || []).length;
+                const academy = (campanha.academySelecionados || []).length;
+                const partes = [modulos && `${modulos} módulo(s)`, kitTreino && `${kitTreino} material(is) do kit`, academy && `${academy} da Academy`].filter(Boolean);
+                return <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento</span><div style={{ fontWeight: 600 }}>{partes.join(" · ") || "Nenhum conteúdo"}</div></div>;
+              })()}
+              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Materiais de apoio</span><div style={{ fontWeight: 600 }}>{new Set([
+                ...Object.values(campanha.kitComercial || {}).flatMap((c) => c?.materiais || []).map((m) => m.id || m.nome),
+                ...(campanha.materiaisVinculados || []).map((m) => m.id || m.materialId || m.nome),
+              ]).size} arquivo(s){(campanha.materiaisVinculados || []).some((m) => m.obrigatoriedade === "obrigatorio") ? ` (${(campanha.materiaisVinculados || []).filter((m) => m.obrigatoriedade === "obrigatorio").length} obrigatório(s))` : ""}</div></div>
               {campanha.estruturaComercial !== "operacao" && (<>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Verba da campanha</span><div style={{ fontWeight: 600 }} className="vx-mono">{money(campanha.orcamento)}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Pagamento</span><div style={{ fontWeight: 600 }}>{campanha.remuneracaoCumulativa ? "Por etapa" : "Só no resultado final"}</div></div>
