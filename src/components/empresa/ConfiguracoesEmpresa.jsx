@@ -11,6 +11,7 @@ import {
 import { api, apiPatch } from "../../lib/api.js";
 import { prepararLogo, ACEITA_LOGO } from "../../lib/logo.js";
 import Indicacoes from "../Indicacoes.jsx";
+import SuporteEmpresa from "./SuporteEmpresa.jsx";
 import { PAISES, paisPorCode, moedaDoPais } from "../../../shared/paises.js";
 
 // ── Data ─────────────────────────────────────────────────────────────
@@ -51,6 +52,7 @@ const SECOES_NAV = [
   { key: "seguranca", label: "Segurança", icon: Lock },
   { key: "preferencias", label: "País e Idioma", icon: Globe },
   { key: "indicar", label: "Indicar", icon: Gift },
+  { key: "suporte", label: "Ajuda e suporte", icon: Headphones },
 ];
 
 // Idiomas disponíveis para a interface. A preferência fica salva por navegador.
@@ -693,9 +695,10 @@ export default function ConfiguracoesEmpresa({ emp, up, aviso, recarregar, db, s
     ),
 
     indicar: <Indicacoes aviso={aviso} />,
+    suporte: <SuporteEmpresa emp={emp} aviso={aviso} />,
   };
 
-  const showSalvar = !["seguranca", "indicar"].includes(secao);
+  const showSalvar = !["seguranca", "indicar", "suporte"].includes(secao);
 
   // ── Layout ────────────────────────────────────────────────────────
 

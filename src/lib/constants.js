@@ -121,9 +121,7 @@ export const NAV = {
       { key: "pagamentos-campanhas", label: "Campanhas" },
       { key: "destaques", label: "Destaques" },
     ] },
-    { key: "outros", label: "Outros", Icon: Settings, children: [
-      { key: "suporte", label: "Ajuda e suporte" },
-    ] },
+    { key: "outros", label: "Outros", Icon: Settings },
   ],
   // Equipe RYCS (CS) no admin: só roteiro, links de onboarding e consulta de empresas.
   cs: [
