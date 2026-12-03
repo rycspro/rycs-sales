@@ -16,8 +16,8 @@ import { sugerirValores, sugerirValorVisita } from "../../../shared/valorTarefa.
 import { takeRateDoPlano } from "../../../shared/planos.js";
 import MultiSelect from "../ui/MultiSelect.jsx";
 import RotaPaises from "../ui/RotaPaises.jsx";
-import { parsePaisesAceitos } from "../../../shared/oportunidades.js";
-import { PAISES } from "../../../shared/paises.js";
+import { rotaPaises } from "../../../shared/oportunidades.js";
+import { PAISES, bandeiraPais } from "../../../shared/paises.js";
 import { ModalSaldo } from "./PagamentosEmpresa.jsx";
 import {
   MODELOS_TRABALHO, RESTRICOES_GEO, MERCADOS, ORIGENS_LEAD, CANAIS,
@@ -2992,35 +2992,43 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
 
           </>)}
 
-          {/* País dos profissionais: alcance + países aceitos (regra de quem vê a campanha). */}
+          {/* País dos profissionais (De) → país de venda (Para). "De" vira alcance +
+              paisesAceitos (quem vê a campanha); "Para" vira mercado + mercadoPaises. */}
           {(() => {
             const casa = emp?.pais || "BR";
-            const alc = campanha.alcance || "nacional";
-            // Vem do servidor como texto JSON; no rascunho local, como lista.
-            const outros = parsePaisesAceitos(campanha.paisesAceitos).filter((c) => c !== casa);
-            const nomeCasa = PAISES.find((p) => p.code === casa)?.nome || casa;
-            const escolher = (id) => { set("alcance", id); set("paisesAceitos", id === "nacional" ? [casa] : id === "ambas" ? [casa, ...outros] : outros); };
+            const opcoes = PAISES.map((p) => ({ value: p.code, label: `${bandeiraPais(p.code)} ${p.nome}` }));
+            const { de, para } = rotaPaises(campanha, casa);
+            const mudarDe = (lista) => {
+              const l = [...new Set(lista)];
+              const temCasa = l.includes(casa);
+              const alcance = !l.length || (temCasa && l.length === 1) ? "nacional" : temCasa ? "ambas" : "internacional";
+              set("alcance", alcance);
+              set("paisesAceitos", l.length ? l : [casa]);
+            };
+            const mudarPara = (lista) => {
+              const l = [...new Set(lista)];
+              if (!l.length || (l.length === 1 && l[0] === casa)) {
+                if (!["pais_todo", "regioes_pais"].includes(campanha.mercado)) set("mercado", "pais_todo");
+                set("mercadoPaises", []);
+              } else { set("mercado", "outros_paises"); set("mercadoPaises", l); }
+            };
             return (<>
               <h2 data-pendencia="paisesProfissionais" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Localização dos profissionais</h2>
-              <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>De qual país você quer os profissionais? Só quem mora nos países escolhidos vê a campanha.</p>
+              <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>De qual país vêm os profissionais e para qual país eles vão vender. Só quem mora nos países de origem vê a campanha.</p>
               <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
-                <div style={{ display: "grid", gap: 8 }}>
-                  <CardOption selected={alc === "nacional"} onClick={() => escolher("nacional")} icon={MapPin} title={`Do meu país (${nomeCasa})`} subtitle="Só profissionais que moram no país da sua empresa." />
-                  <CardOption selected={alc === "ambas"} onClick={() => escolher("ambas")} icon={Globe} title="Do meu país e de outros países" subtitle="Profissionais do seu país e dos países que você escolher." />
-                  <CardOption selected={alc === "internacional"} onClick={() => escolher("internacional")} icon={Globe} title="Só de outros países" subtitle="Somente profissionais dos países que você escolher." />
-                </div>
-                {alc !== "nacional" && (
-                  <div style={{ marginTop: 12 }}>
-                    <div className="vx-label">Países dos profissionais</div>
-                    <MultiSelect opcoes={OPC_PAISES.filter((o) => o.value !== casa)} valor={outros}
-                      onChange={(v) => set("paisesAceitos", alc === "ambas" ? [casa, ...v] : v)} placeholder="Selecione os países" />
-                    {alc === "internacional" && outros.length === 0 && <div className="vx-mut" style={{ fontSize: 12, marginTop: 6 }}>Sem país escolhido, a campanha fica só para o seu país.</div>}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 12, alignItems: "end" }}>
+                  <div>
+                    <div className="vx-label">De: país dos profissionais</div>
+                    <MultiSelect opcoes={opcoes} valor={de} onChange={mudarDe} placeholder="Selecione o país" />
                   </div>
-                )}
+                  <div>
+                    <div className="vx-label">Para: país onde vão vender</div>
+                    <MultiSelect opcoes={opcoes} valor={para.filter((c) => c !== "MUNDO")} onChange={mudarPara} placeholder={para.includes("MUNDO") ? "Qualquer país" : "Selecione o país"} />
+                  </div>
+                </div>
                 <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5 }}>
                   <span className="vx-mut">Como aparece no card:</span>
                   <RotaPaises campanha={campanha} paisEmpresa={casa} />
-                  <span className="vx-mut">(país de venda definido em “Localização dos clientes”, na etapa Sobre os leads)</span>
                 </div>
               </div>
             </>);
