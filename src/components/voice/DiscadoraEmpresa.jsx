@@ -348,6 +348,7 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
       setMembros(m);
       setProfDisponiveis(time.filter((p) => !m.some((mem) => mem.sellerId === p.id)));
       setCampanhas(camps);
+      if (!camps.some((c) => c.id === fila.campaignId)) setCampLoja((atual) => (camps.some((c) => c.id === atual) ? atual : ""));
     } catch {}
   };
 
@@ -393,8 +394,9 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
 
   // Contatos comprados na Loja de Leads: viram leads da campanha (sem duplicar)
   // e entram na fila, distribuídos entre os profissionais da fila.
+  const campanhaDaFilaExiste = campanhas.some((c) => c.id === fila.campaignId);
   const adicionarDaLoja = async (contatos) => {
-    if (!campLoja) return aviso?.("Escolha a campanha desses contatos.");
+    if (!campLoja || !campanhas.some((c) => c.id === campLoja)) return aviso?.("Escolha a campanha desses contatos.");
     if (!membros.length) return aviso?.("Adicione pelo menos um profissional à fila antes.");
     const linhas = contatos.map((c) => ({ nome: c.nome, empresa: c.nome, telefone: c.telefone }));
     let naFila = 0;
@@ -474,7 +476,7 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
             <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>LEADS</div>
             {daLoja ? (
               <div style={{ padding: 10, background: "var(--surface-2)", borderRadius: "var(--radius-sm)" }}>
-                {!fila.campaignId && (
+                {!campanhaDaFilaExiste && (
                   <label style={{ display: "block", maxWidth: 360 }}>
                     <span className="vx-label">Campanha desses contatos</span>
                     <select className="vx-input" style={{ minHeight: 44 }} value={campLoja} onChange={(e) => setCampLoja(e.target.value)}>

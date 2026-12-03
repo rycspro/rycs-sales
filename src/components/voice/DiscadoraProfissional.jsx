@@ -71,13 +71,19 @@ export default function DiscadoraProfissional({ aviso }) {
   const [retornoData, setRetornoData] = useState("");
   const [retornoHora, setRetornoHora] = useState("");
 
+  // Já vem escolhida a fila com mais contatos esperando (com uma fila só, ela).
+  const carregarFilas = useCallback((escolher) => api.get("/voice/queues").then((f) => {
+    setFilas(f);
+    if (escolher && f.length) {
+      const melhor = [...f].sort((a, b) => (b.stats?.pendentes || 0) - (a.stats?.pendentes || 0))[0];
+      setFilaSelecionada((atual) => atual || melhor.id);
+    }
+    return f;
+  }).catch(() => []), []);
+
   useEffect(() => {
     api.get("/voice/status").then(setVoiceStatus).catch(() => setVoiceStatus({ habilitada: false }));
-    api.get("/voice/queues").then((f) => {
-      setFilas(f);
-      // Uma fila só: já vem escolhida, basta apertar Iniciar.
-      if (f.length === 1) setFilaSelecionada((atual) => atual || f[0].id);
-    }).catch(() => {});
+    carregarFilas(true);
     api.get("/voice/providers").then(setProviders).catch(() => {});
     api.get("/voice/settings").then(setSettings).catch(() => {});
     api.get("/voice/callbacks").then(setCallbacks).catch(() => {});
@@ -108,6 +114,19 @@ export default function DiscadoraProfissional({ aviso }) {
     return () => clearInterval(t);
   }, [callIdSip]);
 
+  // Esperando contato: procura de novo a cada 8s. Assim um número que entra na
+  // fila depois do Iniciar (ex.: o teste do dono) chega sem recarregar a tela.
+  const [rodada, setRodada] = useState(0);
+  const esperando = voice.sessao?.status === "ativo" && !voice.leadAtual && !voice.ligacaoAtual && !!filaSelecionada;
+  useEffect(() => {
+    if (!esperando) return undefined;
+    const t = setInterval(() => {
+      voice.buscarProximo(filaSelecionada);
+      carregarFilas(false);
+      setRodada((n) => n + 1);
+    }, 8000);
+    return () => clearInterval(t);
+  }, [esperando, filaSelecionada]);
   if (voiceStatus && !voiceStatus.habilitada) {
     return (
       <div style={{ padding: "60px 20px", textAlign: "center" }}>
@@ -120,14 +139,22 @@ export default function DiscadoraProfissional({ aviso }) {
     );
   }
 
-  const iniciar = async () => {
-    if (!filaSelecionada) return aviso?.("Selecione uma fila.");
-    const companyId = filas.find((f) => f.id === filaSelecionada)?.companyId;
-    const r = await voice.iniciarSessao(filaSelecionada, companyId, modalidade);
+  const iniciar = async (outraFila) => {
+    const queueId = typeof outraFila === "string" ? outraFila : filaSelecionada;
+    if (!queueId) return aviso?.("Selecione uma fila.");
+    const companyId = filas.find((f) => f.id === queueId)?.companyId;
+    const r = await voice.iniciarSessao(queueId, companyId, modalidade);
     if (r) {
-      voice.buscarProximo(filaSelecionada);
+      voice.buscarProximo(queueId);
       voice.carregarStats();
     }
+  };
+
+  // Fila vazia e outra com contatos: troca sem sair da tela.
+  const trocarFila = async (queueId) => {
+    await voice.encerrarSessao();
+    setFilaSelecionada(queueId);
+    await iniciar(queueId);
   };
 
   const ligar = async () => {
@@ -185,6 +212,8 @@ export default function DiscadoraProfissional({ aviso }) {
   const temLigacao = !!voice.ligacaoAtual;
   const capsMobile = providers.find((p) => p.id === modalidade)?.capabilities || {};
 
+  const outrasComContatos = filas.filter((f) => f.id !== filaSelecionada && (f.stats?.pendentes || 0) > 0);
+
   // ── Tabs ──
 
   const ABAS_PROF = [
@@ -194,8 +223,15 @@ export default function DiscadoraProfissional({ aviso }) {
     { id: "desempenho", label: "Meu desempenho", Icon: TrendingUp },
   ];
 
+  // Em operação, a discadora ocupa a tela inteira: sem menu, abas ou filtros,
+  // só o lead, a ligação e o roteiro. Encerrar devolve a tela normal.
+  const foco = em || pausado;
+  const nomeFila = (filas.find((f) => f.id === (voice.sessao?.queueId || filaSelecionada))?.nome || "").replace(/^Discadora · /, "");
+
   return (
-    <div style={{ padding: "0 4px" }}>
+    <div style={foco
+      ? { position: "fixed", inset: 0, zIndex: 55, background: "var(--bg)", overflowY: "auto", padding: "16px clamp(12px, 3vw, 32px) 32px" }
+      : { padding: "0 4px" }}>
       <audio ref={sip.audioRef} autoPlay />
       {/* Header */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 20 }}>
@@ -205,18 +241,20 @@ export default function DiscadoraProfissional({ aviso }) {
           </div>
           <div>
             <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>Discadora</h2>
-            <span style={{ fontSize: 12, color: "var(--muted)" }}>
+            <span style={{ fontSize: 12, color: em ? "var(--green)" : pausado ? "var(--amber)" : "var(--muted)", fontWeight: foco ? 600 : 400 }}>
               {em ? "Em operação" : pausado ? "Pausado" : "Offline"}
               {voice.sessao?.modalidade === "mock" && " · Simulação"}
+              {foco && nomeFila && <span style={{ color: "var(--muted)", fontWeight: 400 }}> · {nomeFila}</span>}
             </span>
           </div>
         </div>
 
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexWrap: "wrap" }}>
+          {!foco && <>
           <select value={filaSelecionada} onChange={(e) => setFilaSelecionada(e.target.value)}
             style={{ padding: "6px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-strong)", background: "var(--surface-solid)", fontSize: 13 }}>
             <option value="">Selecionar fila</option>
-            {filas.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+            {filas.map((f) => <option key={f.id} value={f.id}>{f.nome.replace(/^Discadora · /, "")} ({f.stats?.pendentes || 0} na fila)</option>)}
           </select>
 
           <select value={modalidade} onChange={(e) => setModalidade(e.target.value)}
@@ -225,6 +263,7 @@ export default function DiscadoraProfissional({ aviso }) {
             <option value="mock">Simulação</option>
             <option value="sip" disabled={!sipDisponivel}>{sipDisponivel ? "Navegador (fone)" : "Navegador (em ativação)"}</option>
           </select>
+          </>}
 
           {!em && !pausado && (
             <button onClick={iniciar} disabled={!filaSelecionada || voice.carregando}
@@ -253,18 +292,18 @@ export default function DiscadoraProfissional({ aviso }) {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: "flex", gap: 2, marginBottom: 16, borderBottom: "1px solid var(--border)", paddingBottom: 0 }}>
+      {/* Tabs (somem em operação) */}
+      {!foco && <div style={{ display: "flex", gap: 2, marginBottom: 16, borderBottom: "1px solid var(--border)", paddingBottom: 0 }}>
         {ABAS_PROF.map((a) => (
           <button key={a.id} onClick={() => setAbaOp(a.id)}
             style={{ padding: "8px 16px", fontSize: 13, fontWeight: abaOp === a.id ? 600 : 400, color: abaOp === a.id ? "var(--brand)" : "var(--muted)", background: "transparent", border: "none", borderBottom: abaOp === a.id ? "2px solid var(--brand)" : "2px solid transparent", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
             <a.Icon size={14} /> {a.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* KPI strip */}
-      {abaOp === "operacao" && (
+      {(foco || abaOp === "operacao") && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 20 }}>
             <StatCard label="Ligações" valor={voice.stats?.totalLigacoes || 0} icon={PhoneCall} cor="var(--brand)" />
@@ -507,7 +546,16 @@ export default function DiscadoraProfissional({ aviso }) {
 
                 {!temLead && !voice.carregando && (em || pausado) && (
                   <div style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>
-                    Aguardando lead da fila...
+                    {pausado ? "Sessão pausada." : "Aguardando contato na fila… procurando de novo a cada poucos segundos."}
+                    {outrasComContatos.length > 0 && (
+                      <div style={{ marginTop: 14, display: "grid", gap: 8, justifyItems: "center" }}>
+                        {outrasComContatos.slice(0, 3).map((f) => (
+                          <button key={f.id} type="button" className="vx-btn vx-btn-primary" style={{ minHeight: 44 }} onClick={() => trocarFila(f.id)}>
+                            Ir para {f.nome.replace(/^Discadora · /, "")} ({f.stats.pendentes} na fila)
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </Card>
@@ -515,7 +563,7 @@ export default function DiscadoraProfissional({ aviso }) {
               {/* Right — Queue preview */}
               <Card style={{ padding: 16 }}>
                 <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--muted)", letterSpacing: ".04em", marginBottom: 10 }}>FILA DE PROSPECÇÃO</div>
-                <QueuePreview queueId={filaSelecionada} />
+                <QueuePreview queueId={filaSelecionada} rodada={rodada} />
 
                 {callbacks.length > 0 && (
                   <div style={{ marginTop: 16 }}>
@@ -542,9 +590,9 @@ export default function DiscadoraProfissional({ aviso }) {
         </>
       )}
 
-      {abaOp === "fila" && <MinhaFila queueId={filaSelecionada} />}
-      {abaOp === "historico" && <MeuHistorico />}
-      {abaOp === "desempenho" && <MeuDesempenho stats={voice.stats} settings={settings} />}
+      {!foco && abaOp === "fila" && <MinhaFila queueId={filaSelecionada} />}
+      {!foco && abaOp === "historico" && <MeuHistorico />}
+      {!foco && abaOp === "desempenho" && <MeuDesempenho stats={voice.stats} settings={settings} />}
 
       <style>{`
         @media (max-width: 900px) {
@@ -555,12 +603,12 @@ export default function DiscadoraProfissional({ aviso }) {
   );
 }
 
-function QueuePreview({ queueId }) {
+function QueuePreview({ queueId, rodada = 0 }) {
   const [leads, setLeads] = useState([]);
   useEffect(() => {
     if (!queueId) return;
     api.get(`/voice/queues/${queueId}/leads`, { status: "pendente" }).then((r) => setLeads(r?.slice?.(0, 10) || [])).catch(() => {});
-  }, [queueId]);
+  }, [queueId, rodada]);
 
   if (!queueId) return <div style={{ fontSize: 12, color: "var(--muted)" }}>Selecione uma fila.</div>;
   if (!leads.length) return <div style={{ fontSize: 12, color: "var(--muted)" }}>Fila vazia.</div>;
