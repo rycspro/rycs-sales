@@ -293,16 +293,14 @@ export default function MetasDesempenho() {
       {/* Performance Indicators */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 170px), 1fr))", gap: 10, marginBottom: 28 }}>
         {perfIndicators.map((ind) => (
-          <div key={ind.label} style={{ background: "#fff", border: `1px solid ${BORDA}`, borderRadius: 12, padding: 14 }}>
+          <div key={ind.label} className="vx-stat" style={{ padding: 14, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
               <span style={{ width: 28, height: 28, borderRadius: 8, background: AZUL_SUAVE, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <ind.Icon size={14} style={{ color: AZUL }} />
               </span>
             </div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: "#171717" }}>
-              {ind.isCurrency || ind.isText ? ind.value : ind.value}
-            </div>
-            <div style={{ fontSize: 12, color: "#737373", marginTop: 2 }}>{ind.label}</div>
+            <div className="vx-stat-val" style={{ fontSize: "clamp(16px, 1.35vw, 21px)", whiteSpace: "nowrap" }}>{ind.value}</div>
+            <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>{ind.label}</div>
           </div>
         ))}
       </div>
@@ -418,7 +416,7 @@ function GoalCard({ goal: g, team, onClick }) {
           {formatGoalValue(g.currentValue, g.indicatorType)} de {formatGoalValue(g.targetValue, g.indicatorType)}
           {" "}<span style={{ color: "#a3a3a3" }}>({indLabel.toLowerCase()})</span>
         </span>
-        <span style={{ fontWeight: 600, color: statusInfo.color }}>{pctDisplay}%</span>
+        <span style={{ fontWeight: 600, color: statusInfo.color, fontVariantNumeric: "tabular-nums" }}>{pctDisplay}%</span>
       </div>
       {deadline && (
         <div style={{ fontSize: 11, color: deadline === "Vencida" ? "#dc2626" : "#737373", marginTop: 6 }}>
@@ -593,7 +591,7 @@ function GoalDetail({ goal: g, team, onClose, onEdit, onDelete }) {
         <div style={{ marginTop: 20, marginBottom: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}>
             <span style={{ color: "#737373" }}>Progresso</span>
-            <span style={{ fontWeight: 600, color: statusInfo.color }}>{pct}%</span>
+            <span style={{ fontWeight: 600, color: statusInfo.color, fontVariantNumeric: "tabular-nums" }}>{pct}%</span>
           </div>
           <div style={{ background: AZUL_SUAVE, borderRadius: 6, height: 10, overflow: "hidden" }}>
             <div style={{ width: `${Math.min(pct, 100)}%`, height: "100%", background: statusInfo.color, borderRadius: 6, transition: "width .3s" }} />
