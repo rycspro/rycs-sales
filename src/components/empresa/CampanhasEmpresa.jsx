@@ -989,7 +989,31 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
 
   // Continuar edição de um rascunho: reabre o wizard carregando o registro
   // existente (mesmo id, mesma etapa) — nunca cria uma campanha nova.
-  const continuarRascunho = (c) => { setRascunhoEdicao(c); setCriarComIA(false); setCriando(true); };
+  // Operação salva vira uma campanha por função (mesmo operacaoId). Ao editar
+  // qualquer uma delas, o assistente reabre com todas as funções marcadas e a
+  // configuração de cada uma, lidas das campanhas irmãs.
+  const continuarRascunho = (c) => {
+    let alvo = c;
+    if (c.estruturaComercial === "operacao" && c.operacaoId) {
+      const irmas = (db.campaigns || []).filter((x) => x.operacaoId === c.operacaoId && x.funcao && !["cancelada", "encerrada"].includes(x.status))
+        .sort((a, b) => (Number(a.ordemOperacao) || 0) - (Number(b.ordemOperacao) || 0));
+      if (irmas.length >= 2) {
+        const porFuncao = {};
+        const configs = {};
+        for (const x of irmas) {
+          porFuncao[x.funcao] = x.id;
+          configs[`config_${x.funcao}`] = {
+            vagas: x.vagas, nivelExperiencia: x.nivelExperiencia, processoAdmissao: x.processoAdmissao,
+            acoesAtivas: x.acoesAtivas || [], tarefas: x.tarefas || {}, remuneracaoCumulativa: x.remuneracaoCumulativa,
+            prazoHoras: x.prazoHoras, limitePorProfissional: x.limitePorProfissional, orcamento: x.orcamento,
+          };
+        }
+        const semSufixo = (t, f) => { const fim = ` — ${FUNCOES[f]?.nome || f}`; const v = String(t || ""); return v.endsWith(fim) ? v.slice(0, -fim.length) : v; };
+        alvo = { ...configs, ...c, titulo: semSufixo(c.titulo, c.funcao), funcoesOperacao: irmas.map((x) => x.funcao), operacaoExistente: { operacaoId: c.operacaoId, porFuncao } };
+      }
+    }
+    setRascunhoEdicao(alvo); setCriarComIA(false); setCriando(true);
+  };
 
   // Pausar/Retomar a partir do card — reutiliza o mesmo endpoint de status do editor.
   const mudarStatusCampanha = async (c, status) => {

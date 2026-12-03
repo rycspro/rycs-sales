@@ -1535,7 +1535,17 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         if (opR?.id) operacaoId = opR.id;
         else { setSalvando(false); return aviso("Não foi possível criar a operação."); }
       }
+      // Operação já salva (edição): atualiza a campanha de cada função que já
+      // existe e só cria as funções novas. O rascunho do autosave, se não for
+      // de nenhuma função, vira a campanha da primeira função sem registro.
+      const existentes = { ...(campanha.operacaoExistente?.porFuncao || {}) };
+      if (campanha.operacaoExistente?.operacaoId) operacaoId = operacaoId || campanha.operacaoExistente.operacaoId;
+      if (rascunhoIdRef.current && !Object.values(existentes).includes(rascunhoIdRef.current)) {
+        const livre = funcoes.find((f) => !existentes[f]);
+        if (livre) existentes[livre] = rascunhoIdRef.current;
+      }
       const idsCriados = [];
+      const novos = new Set();
       for (let i = 0; i < funcoes.length; i++) {
         const fk = funcoes[i];
         const cfg = campanha[`config_${fk}`] || {};
@@ -1556,11 +1566,19 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           orcamento: cfg.orcamento || 0,
           ordemOperacao: i,
         };
-        const r = await api("/campaigns", payloadFunc);
-        if (r?.id) idsCriados.push(r.id);
+        delete payloadFunc.operacaoExistente;
+        if (existentes[fk]) {
+          const r = await apiPatch(`/campaigns/${existentes[fk]}`, payloadFunc);
+          if (r && !r.error) idsCriados.push(existentes[fk]);
+        } else {
+          const r = await api("/campaigns", payloadFunc);
+          if (r?.id) { idsCriados.push(r.id); novos.add(r.id); }
+        }
       }
-      // Cria vínculos entre campanhas consecutivas
+      // Vínculos entre campanhas consecutivas (só onde entrou campanha nova;
+      // os que já existiam continuam valendo).
       for (let i = 0; i < idsCriados.length - 1; i++) {
+        if (!novos.has(idsCriados[i]) && !novos.has(idsCriados[i + 1])) continue;
         await api("/vinculos-campanhas", {
           operacaoId,
           campanhaOrigemId: idsCriados[i],
