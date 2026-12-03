@@ -173,6 +173,18 @@ function Painel({ stats, sellers, filas, aviso, onAtualizar, onSubirLista }) {
     setMudando("");
   };
 
+  const apagar = async (f) => {
+    const nome = f.nome.replace(/^Discadora · /, "");
+    if (!window.confirm(`Apagar a lista "${nome}"?\n\nOs ${f.stats?.pendentes || 0} contato(s) que ainda estão na fila deixam de ser ligados. Os leads continuam no seu pipeline e o histórico de ligações fica guardado.\n\nIsso não pode ser desfeito.`)) return;
+    setMudando(f.id);
+    try {
+      await api.delete(`/voice/queues/${f.id}`);
+      aviso?.("Lista apagada.");
+      await onAtualizar();
+    } catch (e) { aviso?.(e.message || "Não foi possível apagar."); }
+    setMudando("");
+  };
+
   return (
     <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 20 }}>
@@ -206,12 +218,15 @@ function Painel({ stats, sellers, filas, aviso, onAtualizar, onSubirLista }) {
                     <div style={{ width: `${pct}%`, height: "100%", background: ativa ? "var(--brand)" : "var(--muted-2)" }} />
                   </div>
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button type="button" className="vx-btn" style={ALVO} disabled={mudando === f.id} onClick={() => alternar(f)}>
                     {ativa ? <><Pause size={15} aria-hidden="true" /> Pausar</> : <><Play size={15} aria-hidden="true" /> Retomar</>}
                   </button>
                   <button type="button" className="vx-btn" style={ALVO} onClick={() => onSubirLista(f.campaignId || "")}>
                     <Plus size={15} aria-hidden="true" /> Contatos e agentes
+                  </button>
+                  <button type="button" className="vx-btn" style={{ ...ALVO, color: "var(--red)" }} disabled={mudando === f.id} onClick={() => apagar(f)} aria-label={`Apagar a lista ${f.nome}`}>
+                    <Trash2 size={15} aria-hidden="true" /> Apagar
                   </button>
                 </div>
               </div>
@@ -393,6 +408,15 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
     onAtualizar();
   };
 
+  const apagarFila = async () => {
+    if (!window.confirm(`Apagar a fila "${fila.nome}"?\n\nOs contatos dela deixam de ser ligados. Os leads continuam no seu pipeline e o histórico de ligações fica guardado.\n\nIsso não pode ser desfeito.`)) return;
+    try {
+      await api.delete(`/voice/queues/${fila.id}`);
+      aviso?.("Fila apagada.");
+      onAtualizar();
+    } catch (e) { aviso?.(e.message || "Não foi possível apagar."); }
+  };
+
   return (
     <Card style={{ padding: 16, marginBottom: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }} onClick={() => setAberto(!aberto)}>
@@ -410,8 +434,11 @@ function FilaCard({ fila, time = [], aviso, onAtualizar }) {
       {aberto && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
           {/* Info */}
-          <div style={{ marginBottom: 12, fontSize: 12, color: "var(--muted)" }}>
-            Estratégia: {fila.estrategia} · Max tentativas: {fila.maxTentativas} · Horário: {fila.horarioInicio}–{fila.horarioFim}
+          <div style={{ marginBottom: 12, fontSize: 12, color: "var(--muted)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span>Estratégia: {fila.estrategia} · Max tentativas: {fila.maxTentativas} · Horário: {fila.horarioInicio}–{fila.horarioFim}</span>
+            <button type="button" className="vx-btn" style={{ minHeight: 44, color: "var(--red)" }} onClick={apagarFila}>
+              <Trash2 size={15} aria-hidden="true" /> Apagar fila
+            </button>
           </div>
 
           {/* Membros */}
