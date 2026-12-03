@@ -31,7 +31,10 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
     document.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = anterior; document.removeEventListener("keydown", onKey); };
   }, [menuMobile]);
-  const rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "roteiro-cs" || role === "admin" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
+  let rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "roteiro-cs" || role === "admin" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
+  // Na empresa, "Materiais" leva o nome da empresa cadastrada.
+  const nomeEmpresa = role === "empresa" ? String(entity?.nome || "").trim() : "";
+  if (nomeEmpresa) rawItems = rawItems.map((item) => item.key === "materiais" ? { ...item, label: nomeEmpresa } : item);
   const fimKeys = new Set(["outros"]);
   const fimItems = rawItems.filter((item) => fimKeys.has(item.key));
   const allItems = fimItems.length
@@ -95,7 +98,7 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
               }}
             >
               <Icon size={18} strokeWidth={1.85} />
-              {label}
+              <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
               <ChevronDown size={16} style={{ marginLeft: "auto", flexShrink: 0, color: "var(--muted)", transition: "transform .2s", transform: aberto ? "rotate(180deg)" : "none" }} />
             </button>
             {aberto && children.map((sub) => (
