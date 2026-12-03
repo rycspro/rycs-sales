@@ -365,6 +365,13 @@ function FontesContatosSelector({ campanha, set }) {
     }
   };
 
+  // Ao reabrir a campanha (ou atualizar a página), as fontes já marcadas
+  // carregam suas listas e contatos para mostrar o que estava selecionado.
+  useEffect(() => {
+    fontesSelecionadas.forEach((id) => { if (!dadosFontes[id]) carregarFonte(id); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fontesSelecionadas.join(",")]);
+
   const toggleFonte = (id) => {
     const ativa = fontesSelecionadas.includes(id);
     const novas = ativa ? fontesSelecionadas.filter((f) => f !== id) : [...fontesSelecionadas, id];
