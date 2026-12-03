@@ -1353,8 +1353,9 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
       empresa: { nome: emp.nome, produto: emp.produto, icp: emp.icp, ticket: emp.ticket },
     });
     setGerandoTreinamento(false);
-    if (!r || r.error) return;
-    if (Array.isArray(r.modulos) && r.modulos.length > 0) set("treinamento", r.modulos);
+    if (!r || r.error || !Array.isArray(r.modulos) || !r.modulos.length) { aviso(r?.error || "Não foi possível gerar o treinamento. Tente de novo."); return; }
+    set("treinamento", r.modulos);
+    aviso(`${r.modulos.length} módulo(s) de treinamento gerado(s).`);
   };
 
   const gerarICP = async () => {
@@ -1681,6 +1682,46 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </div>
         );
       })()}
+
+      {/* Gerar treinamento com IA — fora dos passos: o botão fica na etapa da campanha */}
+      {modalTreinamentoIA && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+          onClick={(e) => { if (e.target === e.currentTarget) setModalTreinamentoIA(false); }}>
+          <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 520, overflow: "hidden" }}>
+            <div style={{ padding: "20px 24px 0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Criar treinamento com IA</h3>
+                <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setModalTreinamentoIA(false)} style={{ padding: 3 }}><X size={18} /></button>
+              </div>
+              <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 16px", lineHeight: 1.5 }}>Escolha o tipo de treinamento. A IA vai usar os dados da campanha e os materiais vinculados para gerar o conteúdo.</p>
+            </div>
+            <div style={{ padding: "0 24px 20px", display: "grid", gap: 8 }}>
+              {Object.entries(MODELOS_TREINAMENTO).map(([k, m]) => (
+                <button key={k} onClick={() => setModeloTreinamento(k)}
+                  style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", border: `1px solid ${modeloTreinamento === k ? SEL.border : SEL.borderOff}`, borderRadius: 10, background: modeloTreinamento === k ? SEL.bg : SEL.bgOff, cursor: "pointer", textAlign: "left", width: "100%", transition: "border-color .15s, background .15s" }}>
+                  <div style={{ width: 20, height: 20, borderRadius: "50%", border: `1.5px solid ${modeloTreinamento === k ? "var(--brand)" : "var(--border)"}`, background: modeloTreinamento === k ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    {modeloTreinamento === k && <Check size={12} color="#fff" />}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{m.nome}</div>
+                    <div className="vx-mut" style={{ fontSize: 12 }}>{m.descricao}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div style={{ padding: "14px 24px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button className="vx-btn vx-btn-sm" onClick={() => setModalTreinamentoIA(false)}>Cancelar</button>
+              <button className="vx-btn vx-btn-sm vx-btn-primary" disabled={gerandoTreinamento} style={{ background: "var(--brand)", borderColor: "var(--brand)" }}
+                onClick={async () => {
+                  await gerarTreinamentoComIA();
+                  setModalTreinamentoIA(false);
+                }}>
+                {gerandoTreinamento ? <><Loader size={13} /> Gerando...</> : <><Sparkles size={13} /> Gerar treinamento</>}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Biblioteca — fora dos blocos de passo para funcionar em qualquer etapa */}
       {modalBiblioteca && (
@@ -2617,44 +2658,6 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
 
 
           {/* Modal Criar com IA — sempre montado para não perder estado */}
-          {modalTreinamentoIA && (
-            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
-              onClick={(e) => { if (e.target === e.currentTarget) setModalTreinamentoIA(false); }}>
-              <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 520, overflow: "hidden" }}>
-                <div style={{ padding: "20px 24px 0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Criar treinamento com IA</h3>
-                    <button className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => setModalTreinamentoIA(false)} style={{ padding: 3 }}><X size={18} /></button>
-                  </div>
-                  <p className="vx-mut" style={{ fontSize: 12.5, margin: "0 0 16px", lineHeight: 1.5 }}>Escolha o tipo de treinamento. A IA vai usar os dados da campanha e os materiais vinculados para gerar o conteúdo.</p>
-                </div>
-                <div style={{ padding: "0 24px 20px", display: "grid", gap: 8 }}>
-                  {Object.entries(MODELOS_TREINAMENTO).map(([k, m]) => (
-                    <button key={k} onClick={() => setModeloTreinamento(k)}
-                      style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", border: `1px solid ${modeloTreinamento === k ? SEL.border : SEL.borderOff}`, borderRadius: 10, background: modeloTreinamento === k ? SEL.bg : SEL.bgOff, cursor: "pointer", textAlign: "left", width: "100%", transition: "border-color .15s, background .15s" }}>
-                      <div style={{ width: 20, height: 20, borderRadius: "50%", border: `1.5px solid ${modeloTreinamento === k ? "var(--brand)" : "var(--border)"}`, background: modeloTreinamento === k ? "var(--brand)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        {modeloTreinamento === k && <Check size={12} color="#fff" />}
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>{m.nome}</div>
-                        <div className="vx-mut" style={{ fontSize: 12 }}>{m.descricao}</div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-                <div style={{ padding: "14px 24px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                  <button className="vx-btn vx-btn-sm" onClick={() => setModalTreinamentoIA(false)}>Cancelar</button>
-                  <button className="vx-btn vx-btn-sm vx-btn-primary" disabled={gerandoTreinamento} style={{ background: "var(--brand)", borderColor: "var(--brand)" }}
-                    onClick={async () => {
-                      await gerarTreinamentoComIA();
-                      setModalTreinamentoIA(false);
-                    }}>
-                    {gerandoTreinamento ? <><Loader size={13} /> Gerando...</> : <><Sparkles size={13} /> Gerar treinamento</>}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
 
           <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
             <button className="vx-btn" onClick={() => setPasso(2)}><ArrowLeft size={14} /> Voltar</button>
