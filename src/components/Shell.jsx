@@ -107,7 +107,7 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
         );
       }
       return (
-        <button key={key} className="vx-sidebtn" data-on={active === key ? "1" : "0"} onClick={() => onSelect(key)}>
+        <button key={key} className="vx-sidebtn" data-on={active === key || (key === "outros" && ["suporte", "suporte-conta"].includes(active)) ? "1" : "0"} onClick={() => onSelect(key)}>
           <Icon size={18} strokeWidth={1.85} />
           {label}
           {counts?.[key] > 0 && <span className="vx-sidedot">{counts[key]}</span>}

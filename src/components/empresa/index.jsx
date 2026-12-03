@@ -21,7 +21,6 @@ const ConversasEmpresa = lazy(() => import("./ConversasEmpresa.jsx"));
 const RycsAcademyEmpresa = lazy(() => import("./RycsAcademyEmpresa.jsx"));
 const AcademyEmpresaHub = lazy(() => import("./AcademyEmpresaHub.jsx"));
 const ConfiguracoesEmpresa = lazy(() => import("./ConfiguracoesEmpresa.jsx"));
-const SuporteEmpresa = lazy(() => import("./SuporteEmpresa.jsx"));
 const LeadsEmpresa = lazy(() => import("./LeadsEmpresa.jsx"));
 const Integracoes = lazy(() => import("./integracoes/Integracoes.jsx"));
 const CaixaCanal = lazy(() => import("./leads/CaixaCanal.jsx"));
@@ -267,7 +266,9 @@ export default function Empresa({ db, setDb, up, aviso, aba, setAba, recarregar,
       {aba === "outros" && (
         <ConfiguracoesEmpresa emp={emp} up={up} aviso={aviso} db={db} recarregar={recarregar} secaoInicial="notificacoes" />
       )}
-      {(aba === "suporte" || aba === "suporte-conta") && <SuporteEmpresa emp={emp} aviso={aviso} />}
+      {(aba === "suporte" || aba === "suporte-conta") && (
+        <ConfiguracoesEmpresa emp={emp} up={up} aviso={aviso} db={db} recarregar={recarregar} secaoInicial="suporte" />
+      )}
 
       {modalSaldo && (
         <ModalSaldo emp={emp} aviso={aviso} aoConfirmar={() => recarregar?.()} onFechar={() => setModalSaldo(false)} />
