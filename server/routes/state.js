@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { lerDadosWizard } from "../services/dadosWizardCampanha.js";
 import db from "../db.js";
 import { selectSellers } from "../services/sellerLeve.js";
 import { enderecoMidia } from "../../shared/midia.js";
@@ -133,6 +134,7 @@ const parseMensagem = (row) => {
 
 function parseCampaign(row) {
   return {
+    ...lerDadosWizard(row),
     ...row,
     comissoes: json(row.comissoes, {}),
     treinamento: json(row.treinamento, []),
@@ -302,7 +304,9 @@ function getEmpresaState(entityId) {
   dims.forEach((d) => { dimMap[d.dimension] = d.valor; });
   const companies = db.prepare(selectCompanies("WHERE id = ?")).all(meuId).map((row) => parseCompany(row, dimMap));
 
-  const campaigns = db.prepare("SELECT * FROM campaigns WHERE companyId = ? ORDER BY criadoEm DESC").all(meuId).map(parseCampaign);
+  // A própria empresa recebe o teste de conhecimento (com gabarito) para editar.
+  const campaigns = db.prepare("SELECT * FROM campaigns WHERE companyId = ? ORDER BY criadoEm DESC").all(meuId)
+    .map(parseCampaign).map((c) => ({ ...c, perguntas: Array.isArray(c.quiz) ? c.quiz : [] }));
   const campIds = campaigns.map((c) => c.id);
   const campaignApps = campIds.length
     ? db.prepare(`SELECT * FROM campaign_applications WHERE campaignId IN (${campIds.map(() => "?").join(",")})`)

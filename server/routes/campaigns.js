@@ -17,6 +17,7 @@ import { criarPergunta, criarCriterio } from "../../shared/qualificacaoLeads.js"
 import { normalizarConfig } from "../../shared/qualificacaoFicha.js";
 import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
 import { gerarQuizCampanha } from "../services/quizCampanha.js";
+import { extrairDadosWizard, mesclarDadosWizard, lerDadosWizard, quizDoWizard } from "../services/dadosWizardCampanha.js";
 
 const MODALIDADES_TREINAMENTO = ["sem", "recomendado", "obrigatorio"];
 import { randomBytes, createHash } from "crypto";
@@ -294,6 +295,12 @@ router.post("/campaigns", (req, res) => {
     for (const k of v2Plain) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k]); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
     for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(k === "qualificacaoConfig" ? normalizarConfig(req.body[k]) : req.body[k])); } }
+    for (const [k, v] of Object.entries(quizDoWizard(req.body))) { v2Sets.push(`${k} = ?`); v2Vals.push(v); }
+    const extrasWizard = extrairDadosWizard(req.body);
+    if (Object.keys(extrasWizard).length) {
+      const texto = mesclarDadosWizard("{}", extrasWizard);
+      if (texto) { v2Sets.push("dadosWizard = ?"); v2Vals.push(texto); }
+    }
     // Distribuição automática: aplica defaults operacionais seguros.
     if ((req.body.distribuicaoLeads || "automatica") === "automatica") {
       for (const [k, v] of [["limiteLeadsSimultaneos", 5], ["limiteLeadsDia", 10], ["prazoContatoHoras", 4], ["prazoInatividadeHoras", 48]]) {
@@ -339,7 +346,8 @@ router.patch("/campaigns/:id", (req, res) => {
     "temComissao", "remuneracaoCumulativa", "icpTipo", "versao", "processoAdmissao",
     "fonteLeads", "selecaoLeadsTipo", "distribuicaoLeads", "limiteLeadsSimultaneos", "limiteLeadsDia",
     "prazoContatoHoras", "prazoInatividadeHoras", "selecaoLeadsDinamica", "passoWizard", "modoDistribuicaoVerba",
-    "incluirNovosAutomaticamente", "metaQuantitativa", "validacaoTreinamento"];
+    "incluirNovosAutomaticamente", "metaQuantitativa", "validacaoTreinamento",
+    "estruturaComercial", "vendaTipoRemuneracao", "modoAcoesRemuneradas", "operacaoId", "ordemOperacao"];
   const jsonFields = ["comissoes", "treinamento", "tarefas", "evidencias", "criteriosAprovacao", "modelosVerificacao",
     "etapasPipeline", "fluxoDirecionamento", "camposPersonalizados", "modelosCampos",
     "paisesRestritos", "regioesRestritas", "cidadesRestritas", "mercadoPaises", "mercadoRegioes",
@@ -373,6 +381,14 @@ router.patch("/campaigns/:id", (req, res) => {
     const lista = "paisesAceitos" in req.body ? req.body.paisesAceitos : parsePaisesAceitos(campaign.paisesAceitos);
     sets.push("alcance = ?"); vals.push(alc);
     sets.push("paisesAceitos = ?"); vals.push(JSON.stringify(sanearPaisesAceitos(lista, paisEmpresa, alc)));
+  }
+  // Teste de conhecimento do assistente → quiz do profissional.
+  for (const [k, v] of Object.entries(quizDoWizard(req.body))) { sets.push(`${k} = ?`); vals.push(v); }
+  // Demais campos do assistente sem coluna própria (etapas 7 em diante etc.).
+  const extras = extrairDadosWizard(req.body);
+  if (Object.keys(extras).length) {
+    const texto = mesclarDadosWizard(campaign.dadosWizard, extras);
+    if (texto) { sets.push("dadosWizard = ?"); vals.push(texto); }
   }
   if (!sets.length) return res.status(400).json({ error: "Nenhum campo válido" });
 
@@ -633,6 +649,7 @@ router.post("/campaigns/:id/quiz", (req, res) => {
 
 function parseCampaign(row) {
   return {
+    ...lerDadosWizard(row),
     ...row,
     comissoes: JSON.parse(row.comissoes || "{}"),
     treinamento: JSON.parse(row.treinamento || "[]"),
