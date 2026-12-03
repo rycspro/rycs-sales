@@ -3,8 +3,9 @@
    ----------------------------------------------------------
    • Botões [data-checkout] → pop-up (nome, e-mail, empresa, telefone) →
      POST /api/lp/checkout → Checkout da Stripe ou do Asaas.
-   • PageView imediato; demais eventos dependem do aceite (mesmo cookie
-     rycs_consentimento da landing e do app, em .rycs.pro).
+   • Pixel e API de Conversões ligados ao abrir a página; quem clica em
+     "Recusar" desliga o rastreamento (cookie rycs_consentimento=recusado,
+     o mesmo da landing e do app, em .rycs.pro). Decisão do dono (2026-12-03).
    • Correspondência avançada: id do visitante (rycs_vid) em SHA-256 como
      external_id; fbp/fbc e o mesmo event_id vão para o servidor, que manda
      InitiateCheckout e Purchase pela API de Conversões (deduplicados).
@@ -35,6 +36,8 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
   }
   function escolha() { return cookie('rycs_consentimento'); }
+  // Rastreia todo mundo, menos quem recusou.
+  function consente() { return escolha() !== 'recusado'; }
 
   /* ── Visitante e origem do anúncio (mesma jornada da landing) ── */
   var vid = ler('rycs_vid');
@@ -55,7 +58,7 @@
     }).catch(function () {});
   }
 
-  /* ── PageView imediato; demais eventos só com aceite ── */
+  /* ── Pixel ao abrir; "Recusar" desliga ── */
   var pixelPronto = null, pageViewServidorEnviado = false;
   function hashVid() {
     if (!window.crypto || !crypto.subtle || !window.TextEncoder) return Promise.resolve(vid);
@@ -64,9 +67,9 @@
     }, function () { return vid; });
   }
   function carregarPixel() {
-    if (escolha() === 'recusado') return pixelPronto;
-    // CAPI mantém o aceite e o mesmo ID do PageView do navegador.
-    if (escolha() === 'aceito' && !pageViewServidorEnviado) {
+    if (!consente()) return pixelPronto;
+    // CAPI manda o PageView com o mesmo ID do navegador (deduplicado).
+    if (!pageViewServidorEnviado) {
       pageViewServidorEnviado = true;
       fetch(API_JORNADA, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
@@ -77,7 +80,7 @@
     }
     if (pixelPronto) return pixelPronto;
     !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
-    pixelPronto = (escolha() === 'aceito' ? hashVid() : Promise.resolve('')).then(function (id) {
+    pixelPronto = hashVid().then(function (id) {
       fbq('init', PIXEL, id ? { external_id: id } : {});
       fbq('track', 'PageView', {}, { eventID: pageViewId });
       return true;
@@ -85,7 +88,7 @@
     return pixelPronto;
   }
   function rastrear(evento, dados, eventId) {
-    if (!pixelPronto || escolha() !== 'aceito') return;
+    if (!pixelPronto || !consente()) return;
     pixelPronto.then(function () { fbq('track', evento, dados, eventId ? { eventID: eventId } : undefined); });
   }
 
@@ -99,11 +102,14 @@
       var seguro = location.protocol === 'https:' ? '; Secure' : '';
       document.cookie = 'rycs_consentimento=' + valor + '; path=/; max-age=31536000; SameSite=Lax' + dominio + seguro;
       aviso.hidden = true;
-      carregarPixel();
+      if (valor === 'recusado') { if (window.fbq) fbq('consent', 'revoke'); }
+      else { if (window.fbq) fbq('consent', 'grant'); carregarPixel(); }
     });
     var prefs = document.getElementById('cookie-prefs');
     if (prefs) prefs.addEventListener('click', function () { aviso.hidden = false; });
-    // Preferências continuam no rodapé, sem abrir o aviso automaticamente.
+    // Aviso informativo na primeira visita (o rastreamento já está ligado);
+    // depois da escolha, só pelo rodapé.
+    if (!escolha()) aviso.hidden = false;
   }
   carregarPixel();
 
@@ -315,7 +321,7 @@
     rastrear('InitiateCheckout', { value: VALOR, currency: MOEDA, content_ids: ['lp_' + OFERTA], content_type: 'product', num_items: 1 }, eventId);
     var corpo = {
       oferta: OFERTA, eventId: eventId, visitanteId: vid, origem: origem, lead: lead,
-      meta: { eventId: eventId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: escolha() === 'aceito' }
+      meta: { eventId: eventId, fbp: cookie('_fbp'), fbc: cookie('_fbc'), consentimento: consente() }
     };
     for (var k in extra) corpo[k] = extra[k];
     return fetch(API_CHECKOUT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })

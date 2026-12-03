@@ -24,35 +24,39 @@ async function abrir(consentimento = "", pagina = "/agency") {
   return { contexto, chamadas, scripts, aviso, eventos };
 }
 
-test("PageView imediato nas duas páginas, sem abrir aviso nem enviar CAPI sem aceite", async () => {
+test("sem escolha: pixel e CAPI ligados ao abrir, com aviso informativo nas duas páginas", async () => {
   for (const pagina of ["/agency", "/agencias"]) {
     const { contexto, chamadas, scripts, aviso } = await abrir("", pagina);
-    assert.equal(aviso.hidden, true);
+    assert.equal(aviso.hidden, false);
     assert.equal(scripts.length, 1);
     const pv = contexto.fbq.queue.find(args => args[1] === "PageView");
     assert.ok(pv);
     assert.equal(pv[3].eventID, "evento-pagina-12345");
-    assert.equal(chamadas.filter(c => c.corpo.meta).length, 0);
+    const capi = chamadas.filter(c => c.corpo.meta);
+    assert.equal(capi.length, 1);
+    assert.equal(capi[0].corpo.meta.eventId, "evento-pagina-12345");
+    assert.equal(capi[0].corpo.meta.consentimento, true);
     assert.equal(chamadas[0].corpo.origem.landing, pagina);
-    assert.equal(contexto.fbq.queue.find(args => args[0] === "init")[2].external_id, undefined);
+    assert.ok(contexto.fbq.queue.find(args => args[0] === "init")[2].external_id);
   }
 });
 
 test("recusa já salva é respeitada", async () => {
-  const { contexto, scripts } = await abrir("recusado");
+  const { contexto, scripts, chamadas, aviso } = await abrir("recusado");
   assert.equal(scripts.length, 0);
   assert.equal(contexto.fbq, undefined);
+  assert.equal(chamadas.filter(c => c.corpo.meta).length, 0);
+  assert.equal(aviso.hidden, true);
 });
 
-test("aceite posterior envia CAPI com o mesmo ID e não repete PageView no navegador", async () => {
-  const { contexto, chamadas, eventos } = await abrir();
-  eventos.click({ target: { getAttribute: () => "aceito" } });
+test("recusar depois de abrir revoga o pixel; 'Entendi' não repete o PageView", async () => {
+  const a = await abrir();
+  a.eventos.click({ target: { getAttribute: () => "aceito" } });
   await Promise.resolve();
-  const capi = chamadas.filter(c => c.corpo.meta);
-  assert.equal(capi.length, 1);
-  assert.equal(capi[0].corpo.meta.eventId, "evento-pagina-12345");
-  assert.equal(capi[0].corpo.meta.consentimento, true);
-  assert.equal(contexto.fbq.queue.filter(args => args[1] === "PageView").length, 1);
-  eventos.click({ target: { getAttribute: () => "aceito" } });
-  assert.equal(chamadas.filter(c => c.corpo.meta).length, 1);
+  assert.equal(a.chamadas.filter(c => c.corpo.meta).length, 1);
+  assert.equal(a.contexto.fbq.queue.filter(args => args[1] === "PageView").length, 1);
+  const b = await abrir();
+  b.contexto.document.cookie = "rycs_consentimento=recusado";
+  b.eventos.click({ target: { getAttribute: () => "recusado" } });
+  assert.ok(b.contexto.fbq.queue.find(args => args[0] === "consent" && args[1] === "revoke"));
 });
