@@ -940,7 +940,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         setRecarregarDashboard((n) => n + 1);
         recarregar?.();
         if (publicar) publicarCriada(criada);
-        else aviso("Campanha criada como rascunho. Adicione o treinamento para publicar.");
+        else aviso("Campanha salva como rascunho. Você pode publicar quando quiser.");
       }}
     />
   );
