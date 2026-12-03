@@ -16,6 +16,7 @@ import { sugerirValores, sugerirValorVisita } from "../../../shared/valorTarefa.
 import { takeRateDoPlano } from "../../../shared/planos.js";
 import MultiSelect from "../ui/MultiSelect.jsx";
 import RotaPaises from "../ui/RotaPaises.jsx";
+import { parsePaisesAceitos } from "../../../shared/oportunidades.js";
 import { PAISES } from "../../../shared/paises.js";
 import { ModalSaldo } from "./PagamentosEmpresa.jsx";
 import {
@@ -1018,6 +1019,13 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const chaveRascunho = `rycs-wizard-${emp.id}`;
   // Ao continuar a edição de um rascunho existente (vindo do banco), ele é a
   // fonte de verdade — ignora qualquer resquício em localStorage.
+  // Rascunho do banco: devolve as funções da operação guardadas em rascunhoOperacao.
+  rascunho = useMemo(() => {
+    if (!rascunho) return rascunho;
+    const op = typeof rascunho.rascunhoOperacao === "string" ? (() => { try { return JSON.parse(rascunho.rascunhoOperacao); } catch { return {}; } })() : (rascunho.rascunhoOperacao || {});
+    const { rascunhoOperacao, ...resto } = rascunho;
+    return { ...op, ...resto, funcoesOperacao: (resto.funcoesOperacao && resto.funcoesOperacao.length ? resto.funcoesOperacao : op.funcoesOperacao) || [] };
+  }, [rascunho?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const rascunhoSalvo = useRef(rascunho ? null : lerJson(chaveRascunho, null));
   if (!rascunho && rascunhoSalvo.current) { removerArmazenado(chaveRascunho); rascunhoSalvo.current = null; }
   const rascunhoCampanhaInicial = rascunho || rascunhoSalvo.current?.campanha || null;
@@ -1139,10 +1147,15 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     delete campos.formasGanhoRascunho;
     delete campos.nomeOperacao;
     delete campos.uploadQueue;
+    // Operação (várias funções): as funções escolhidas e a configuração de cada
+    // uma não têm coluna própria; seguem juntas em rascunhoOperacao para o
+    // rascunho reabrir como estava.
+    const rascunhoOperacao = { funcoesOperacao: campos.funcoesOperacao || [], nomeOperacao: c?.nomeOperacao || "" };
+    ORDEM_FUNCOES.forEach((k) => { if (campos[`config_${k}`]) rascunhoOperacao[`config_${k}`] = campos[`config_${k}`]; });
     delete campos.funcoesOperacao;
     delete campos.abaFuncaoAtiva;
     ORDEM_FUNCOES.forEach((k) => delete campos[`config_${k}`]);
-    return { ...campos, titulo: (c?.titulo || "").trim() || "Campanha sem título", passoWizard: passoRef.current };
+    return { ...campos, rascunhoOperacao, titulo: (c?.titulo || "").trim() || "Campanha sem título", passoWizard: passoRef.current };
   };
 
   const persistirRascunho = async () => {
@@ -2980,7 +2993,8 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           {(() => {
             const casa = emp?.pais || "BR";
             const alc = campanha.alcance || "nacional";
-            const outros = (campanha.paisesAceitos || []).filter((c) => c !== casa);
+            // Vem do servidor como texto JSON; no rascunho local, como lista.
+            const outros = parsePaisesAceitos(campanha.paisesAceitos).filter((c) => c !== casa);
             const nomeCasa = PAISES.find((p) => p.code === casa)?.nome || casa;
             const escolher = (id) => { set("alcance", id); set("paisesAceitos", id === "nacional" ? [casa] : id === "ambas" ? [casa, ...outros] : outros); };
             return (<>
