@@ -129,11 +129,20 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   useEffect(() => {
     const ajustar = () => setTamanho(window.innerWidth < 480 ? 148 : 184);
     window.addEventListener("resize", ajustar);
+    // A conversa abre sozinha, já com a primeira pergunta. O toque em "Criar
+    // com IA" costuma liberar o som; se o navegador ainda segurar o áudio, o
+    // primeiro toque na tela destrava e a legenda mostra a fala nesse meio-tempo.
+    let vivo = true;
+    const abrir = () => { if (vivo && faseRef.current === "parado") comecar(); };
+    const destravar = () => ctx.current?.resume?.();
+    window.addEventListener("pointerdown", destravar);
     fetch(`${API_URL}/api/jarvas/voz`, { credentials: "include" }).then((r) => r.json()).then((r) => {
       vozHumana.current = !!r?.disponivel;
       if (r?.disponivel) obterAudio(primeiraFala());
-    }).catch(() => { vozHumana.current = false; });
+    }).catch(() => { vozHumana.current = false; }).finally(abrir);
     return () => {
+      vivo = false;
+      window.removeEventListener("pointerdown", destravar);
       window.removeEventListener("resize", ajustar);
       geracao.current++;
       escutando.current = false;
