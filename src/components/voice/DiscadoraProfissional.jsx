@@ -8,7 +8,7 @@ import {
   Phone, PhoneOff, Play, Pause, SkipForward, Clock, Target,
   CheckCircle2, User, Building2, ChevronRight, AlertTriangle,
   Calendar, MessageSquare, FileText, PhoneCall, XCircle, RotateCcw,
-  Mic, MicOff, Users, TrendingUp, Zap, ArrowRight
+  Mic, MicOff, Users, TrendingUp, Zap, ArrowRight, Headphones
 } from "lucide-react";
 
 const RESULTADOS = [
@@ -56,7 +56,8 @@ export default function DiscadoraProfissional({ aviso }) {
   const voice = useVoice();
   const [filas, setFilas] = useState([]);
   const [filaSelecionada, setFilaSelecionada] = useState("");
-  const [modalidade, setModalidade] = useState("mobile");
+  // Só um jeito de ligar: pelo navegador, com fone de ouvido (decisão de 2026-12-03).
+  const modalidade = "sip";
   const [providers, setProviders] = useState([]);
   const [settings, setSettings] = useState(null);
   const [resultado, setResultado] = useState("");
@@ -257,16 +258,14 @@ export default function DiscadoraProfissional({ aviso }) {
             {filas.map((f) => <option key={f.id} value={f.id}>{f.nome.replace(/^Discadora · /, "")} ({f.stats?.pendentes || 0} na fila)</option>)}
           </select>
 
-          <select value={modalidade} onChange={(e) => setModalidade(e.target.value)}
-            style={{ padding: "6px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-strong)", background: "var(--surface-solid)", fontSize: 13 }}>
-            <option value="mobile">Celular</option>
-            <option value="mock">Simulação</option>
-            <option value="sip" disabled={!sipDisponivel}>{sipDisponivel ? "Navegador (fone)" : "Navegador (em ativação)"}</option>
-          </select>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: sipDisponivel ? "var(--muted)" : "var(--amber)" }}>
+            <Headphones size={15} aria-hidden="true" />
+            {sipDisponivel ? "Pelo navegador · use fone de ouvido" : "Ligação pelo navegador em ativação"}
+          </span>
           </>}
 
           {!em && !pausado && (
-            <button onClick={iniciar} disabled={!filaSelecionada || voice.carregando}
+            <button onClick={iniciar} disabled={!filaSelecionada || voice.carregando || !sipDisponivel}
               style={{ padding: "8px 20px", borderRadius: "var(--radius-pill)", background: "var(--brand)", color: "#fff", border: "none", fontWeight: 600, fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
               <Play size={14} /> Iniciar
             </button>
