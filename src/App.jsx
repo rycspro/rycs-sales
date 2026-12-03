@@ -4,6 +4,12 @@ import { cadastroConcluido, dadosRastreio } from "./lib/rastreio.js";
 import AvisoCookies from "./components/AvisoCookies.jsx";
 import { seed } from "./lib/seed.js";
 import { NAV } from "./lib/constants.js";
+
+const CHAVE_NAV = "rycs.nav";
+// Telas abertas por botões internos, fora do menu, que também podem ser retomadas.
+const ABAS_EXTRAS = { empresa: ["conferir-time", "gerador-pedidos", "pagamentos-visibilidade"], vendedor: ["conversas-evolution", "whatsapp-pessoal"] };
+const abaExiste = (papel, k) => typeof k === "string" && ((ABAS_EXTRAS[papel] || []).includes(k)
+  || (NAV[papel] || []).some((i) => i.key === k || i.children?.some((c) => c.key === k)));
 import { CSS } from "./styles.js";
 import Shell from "./components/Shell.jsx";
 import Login from "./components/Login.jsx";
@@ -87,7 +93,21 @@ export default function App() {
   const [user, setUser] = useState(() => previaQualificacao ? { role: "empresa", email: "preview@local" } : null);
   const [toast, setToast] = useState("");
   const [environment, setEnvironment] = useState("production");
-  const [nav, setNav] = useState({ vendedor: "oportunidades", empresa: previaQualificacao ? (previaEmpresa ? "inicio" : "academy") : "inicio", admin: "dashboard", cs: "roteiro-cs" });
+  // A aba aberta fica guardada no navegador: ao atualizar a página ou voltar
+  // depois, o painel reabre onde estava (só abas que ainda existem no menu).
+  const [nav, setNav] = useState(() => {
+    const padrao = { vendedor: "oportunidades", empresa: previaQualificacao ? (previaEmpresa ? "inicio" : "academy") : "inicio", admin: "dashboard", cs: "roteiro-cs" };
+    if (previaQualificacao) return padrao;
+    try {
+      const salvo = JSON.parse(localStorage.getItem(CHAVE_NAV) || "{}");
+      for (const [papel, k] of Object.entries(salvo || {})) if (abaExiste(papel, k)) padrao[papel] = k;
+    } catch { /* sem armazenamento: abre no padrão */ }
+    return padrao;
+  });
+  useEffect(() => {
+    if (previaQualificacao) return;
+    try { localStorage.setItem(CHAVE_NAV, JSON.stringify(nav)); } catch { /* ok */ }
+  }, [nav]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const isDark = document.documentElement.classList.contains("dark");
     const bg = isDark ? "#0B1121" : "#F2F4F8";
@@ -274,6 +294,7 @@ export default function App() {
 
   const logout = async () => {
     await api("/auth/logout", {});
+    try { localStorage.removeItem(CHAVE_NAV); } catch { /* ok */ }
     setUser(null);
     setOnb(null);
     setDb(seed());
@@ -321,8 +342,7 @@ export default function App() {
     const p = new URLSearchParams(window.location.search);
     const k = p.get("aba");
     if (!k) return;
-    const existe = (NAV[role] || []).some((i) => i.key === k || i.children?.some((c) => c.key === k));
-    if (existe) setNav((n) => ({ ...n, [role]: k }));
+    if (abaExiste(role, k)) setNav((n) => ({ ...n, [role]: k }));
     p.delete("aba");
     const q = p.toString();
     window.history.replaceState({}, "", window.location.pathname + (q ? `?${q}` : ""));
