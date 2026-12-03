@@ -5,8 +5,12 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import db from "../db.js";
 import { paraFala, frasesFixas } from "../../shared/jarvas.js";
-import { montarCampanha } from "../../shared/objetivosCampanha.js";
-import { conduzir } from "../services/ricoConversa.js";
+import { montarCampanha, OBJETIVOS } from "../../shared/objetivosCampanha.js";
+import { ACOES } from "../../shared/acoes.js";
+import { FUNCOES } from "../../shared/funcoes.js";
+import { capacidadeOperacional, investimentoRecomendado } from "../../shared/otimizacaoVerba.js";
+import { conduzir, frasesFixasConversa } from "../services/ricoConversa.js";
+import { gerarICPDeterministico } from "../services/campanhaAssistida.js";
 
 // Voz do Rico (ElevenLabs).
 //
@@ -176,7 +180,7 @@ async function audioDe(texto, dono) {
 export async function aquecerVozJarvas() {
   if (!vozDisponivel()) return;
   let novas = 0, prontas = 0;
-  for (const frase of frasesFixas()) {
+  for (const frase of new Set([...frasesFixas(), ...frasesFixasConversa()])) {
     try {
       const r = await audioDe(paraFala(frase), null);
       if (r.gravado) prontas++; else novas++;
@@ -219,7 +223,7 @@ router.post("/jarvas/voz", async (req, res) => {
 // decisões das campanhas anteriores (viram recomendação, não pergunta).
 function contextoEmpresa(companyId) {
   const emp = db.prepare(`
-    SELECT nome, produto, ticket, icp, segmento, nicho, regiao
+    SELECT nome, produto, ticket, icp, segmento, nicho, regiao, telefoneEmpresa
     FROM companies WHERE id = ?
   `).get(companyId) || {};
 
@@ -242,7 +246,15 @@ function contextoEmpresa(companyId) {
     return { ...c, canais };
   });
 
-  return { emp, produtos, anteriores };
+  // Time interno e base de contatos: só o que existe de verdade.
+  let time = [];
+  try {
+    time = db.prepare("SELECT id, name, jobTitle FROM internal_team WHERE companyId = ? AND status = 'active' LIMIT 50").all(companyId);
+  } catch { /* módulo de gestão não instalado nesta base */ }
+  let totalLeads = 0;
+  try { totalLeads = db.prepare("SELECT COUNT(*) n FROM leads WHERE companyId = ?").get(companyId)?.n || 0; } catch { /* sem tabela */ }
+
+  return { emp, produtos, anteriores, time, totalLeads };
 }
 
 // Mapeia objetivoChave → objetivoUI (para a tela de seleção)
@@ -260,88 +272,205 @@ const CANAIS_PADRAO_MODELO = {
   hibrido: ["whatsapp", "ligacao", "presencial"],
 };
 
-// Monta campanha completa a partir das decisões da IA + dados da empresa.
-// montarCampanha() calcula tarefas/ticket; a IA decide o resto.
-function montarCampanhaIA(ai, emp) {
+const ROTULO_ORIGEM = { empresa: "Base de contatos da empresa", profissional: "Profissionais buscam clientes novos", ambos: "Base da empresa e clientes novos" };
+const ROTULO_EQUIPE = { rycs: "profissionais da RYCS", interno: "seu time", ambos: "seu time e profissionais da RYCS" };
+const ROTULO_MODELO = { remoto: "remoto", presencial: "presencial", hibrido: "híbrido" };
+const dinheiroBR = (v) => `R$ ${Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+// Monta a campanha completa, com todos os campos das etapas da criação
+// manual, a partir das decisões da conversa e dos dados reais da empresa.
+// Nada é inventado: produto, preço, time e contatos vêm do que existe.
+function montarCampanhaIA(ai, ctx) {
+  const emp = ctx.emp || {};
   const chave = ai.objetivoChave || "reunioes";
-  const base = montarCampanha(chave, emp) || {};
+  const obj = OBJETIVOS[chave] || OBJETIVOS.reunioes;
+  // O valor das ações sai do ticket informado na conversa (ou do cadastro).
+  const ticket = Number(ai.ticket) > 0 ? Number(ai.ticket) : emp.ticket;
+  const base = montarCampanha(chave, { ...emp, ticket, produto: ai.produto || emp.produto, icp: ai.publico || emp.icp, regiao: ai.regiao || emp.regiao }) || {};
+  const tarefas = base.tarefas || {};
 
-  const modeloTrabalho = ai.modeloTrabalho || "remoto";
+  const modeloTrabalho = ai.modeloTrabalho || (obj.usaVisitasPorDia ? "presencial" : "remoto");
   const isPresencial = modeloTrabalho === "presencial" || modeloTrabalho === "hibrido";
-
-  // Inferir mercado a partir da região
   const regiaoBruta = String(ai.regiao || "").toLowerCase();
-  const mercado = !regiaoBruta || /brasil|todo|nacional|qualquer/i.test(regiaoBruta)
-    ? "pais_todo" : "regioes_pais";
-
-  // restricaoGeo: presencial/híbrido precisa de localização
-  const restricaoGeo = isPresencial ? "regioes" : "nenhuma";
-
-  // Canais válidos
+  const nacional = !regiaoBruta || /brasil|todo|nacional|qualquer/i.test(regiaoBruta);
   const canaisValidos = ["whatsapp", "ligacao", "email", "linkedin", "instagram", "presencial", "outro"];
   const canaisIA = Array.isArray(ai.canais) ? ai.canais.filter((c) => canaisValidos.includes(c)) : [];
-  const canais = canaisIA.length > 0 ? canaisIA : (CANAIS_PADRAO_MODELO[modeloTrabalho] || ["whatsapp", "ligacao"]);
+  const canais = canaisIA.length ? canaisIA : (CANAIS_PADRAO_MODELO[modeloTrabalho] || ["whatsapp", "ligacao"]);
+
+  // Investimento: o informado, ou o recomendado pelos cálculos do sistema
+  // para a meta padrão (profissionais × meta por profissional).
+  const limitePorProfissional = base.limitePorProfissional || 10;
+  const recomendado = investimentoRecomendado({ metaQuantidade: 2 * limitePorProfissional, tarefas });
+  const orcamento = Number(ai.orcamento) > 0 ? Number(ai.orcamento) : (recomendado?.investimentoRecomendado || 0);
+  const cap = capacidadeOperacional({ orcamento, tarefas });
+  // Equipe recomendada: quantos profissionais a verba sustenta na meta.
+  const vagas = cap?.jornadas ? Math.max(1, Math.min(10, Math.round(cap.jornadas / limitePorProfissional) || 1)) : 2;
+
+  const origemProfissionais = ai.origemProfissionais || "rycs";
+  const usaTime = origemProfissionais !== "rycs" && (ctx.time || []).length > 0;
+  const funcao = obj.funcao;
+  const nomeFuncao = FUNCOES[funcao]?.nome || String(funcao).toUpperCase();
+
+  const telefone = String(emp.telefoneEmpresa || "").replace(/\D/g, "");
+  const suporte = { canais: telefone ? ["chat", "whatsapp"] : ["chat"], ...(telefone ? { whatsappSuporte: telefone } : {}) };
+
+  const icp = gerarICPDeterministico({ ...emp, produto: ai.produto || emp.produto, ticket: ticket || "" }, { publico: ai.publico, regiao: ai.regiao });
+  const detalhes = [
+    ai.quemReunioes === "empresa" ? "As reuniões agendadas são conduzidas pelo time da empresa." : ai.quemReunioes === "rycs" ? "As reuniões agendadas são conduzidas por um closer da RYCS." : "",
+    ai.comoCompra ? `Fechamento: ${ai.comoCompra}.` : "",
+    ai.exigencias ? `Exigências: ${ai.exigencias}.` : "",
+  ].filter(Boolean).join(" ");
+  const produto = ai.produto || base.produto || "";
+  const descricao = `${obj.objetivoTexto}${produto ? ` para ${produto}` : ""}${ai.publico ? `, com foco em ${ai.publico}` : ""}${!nacional ? ` em ${ai.regiao}` : ""}. ${detalhes}`.trim();
 
   return {
     ...base,
-    // Decisões da IA
     objetivoChave: chave,
-    objetivoUI: ai.objetivoUI || OBJETIVO_UI_MAP[chave] || "",
-    funcao: ai.funcao || base.funcao || "sdr",
-    titulo: ai.titulo || base.titulo || "",
-    descricao: ai.descricao || "",
-    produto: ai.produto || base.produto || "",
+    objetivoUI: OBJETIVO_UI_MAP[chave] || "",
+    funcao,
+    titulo: ai.titulo || base.titulo || obj.nome,
+    descricao,
+    produto,
     publico: ai.publico || base.publico || "",
-    regiao: ai.regiao || base.regiao || "",
-    estruturaComercial: ai.estruturaComercial || "independente",
+    icpEstruturado: icp.estruturado,
+    regiao: nacional ? (ai.regiao || "Todo o Brasil") : ai.regiao,
+    estruturaComercial: "independente",
     modeloTrabalho,
-    restricaoGeo,
-    mercado,
+    restricaoGeo: isPresencial ? "regioes" : "nenhuma",
+    mercado: nacional ? "pais_todo" : "regioes_pais",
     origemLeads: ai.origemLeads || "profissional",
+    fontesContatosSelecionadas: ai.origemLeads !== "profissional" && ctx.totalLeads > 0 ? ["meus-contatos"] : [],
     distribuicaoLeads: "automatica",
     canais,
     nivelExperiencia: ai.nivelExperiencia || "indiferente",
-    origemProfissionais: ai.origemProfissionais || "rycs",
-    usaTimeInterno: ai.origemProfissionais === "interno" || ai.origemProfissionais === "ambos",
-    processoAdmissao: ai.processoAdmissao || "manual",
+    origemProfissionais: usaTime ? origemProfissionais : "rycs",
+    usaTimeInterno: usaTime,
+    colaboradoresVinculados: usaTime ? ctx.time.map((m) => ({ id: m.id, nome: m.name, jobTitle: m.jobTitle, funcaoCampanha: nomeFuncao })) : [],
+    processoAdmissao: "manual",
     visibilidade: "publica",
-    orcamento: ai.orcamento != null && Number(ai.orcamento) > 0 ? Number(ai.orcamento) : 0,
+    vagas,
+    orcamento,
     temComissao: false,
     remuneracaoCumulativa: true,
-    acoesAtivas: Object.keys(base.tarefas || {}),
-    // Defaults complementares
-    icpTipo: "", icpEstruturado: {}, qualificacaoCriterios: [],
+    tarefas,
+    acoesAtivas: Object.keys(tarefas),
+    aprovacaoPagamentos: "manual",
+    requisitos: ai.exigencias || "",
+    modalidadeTreinamento: "recomendado",
+    conteudosTreinamento: ["ia"],
+    validacaoTreinamento: "conclusao",
+    treinamento: [
+      { id: `mod-ia-1`, titulo: `${base.titulo || obj.nome} — visão geral`, conteudo: `Objetivo: ${obj.objetivoTexto}.\nProduto: ${produto || "conforme materiais da empresa"}.\nCliente ideal: ${ai.publico || "conforme briefing"}.\nRegião: ${ai.regiao || "Todo o Brasil"}.\n${detalhes}` },
+      { id: `mod-ia-2`, titulo: "Abordagem e comprovação", conteudo: `Abordagem: apresente-se, confirme se fala com o decisor e mostre como ${produto || "a solução"} resolve a necessidade do cliente.\nComprovação: ${Object.keys(tarefas).map((k) => `${ACOES[k]?.nome || k}: ${ACOES[k]?.regra || ""}`).join(" ")}` },
+    ],
+    suporte,
+    inicioCampanha: ai.inicio && ai.inicio !== "imediato" ? "programado" : "imediato",
+    dataInicioCampanha: ai.inicio && ai.inicio !== "imediato" ? ai.inicio : "",
+    definirEncerramento: !!ai.dataFim,
+    dataEncerramentoCampanha: ai.dataFim || "",
+    icpTipo: "", qualificacaoCriterios: [],
     reuniaoConfig: {}, alcance: "nacional", paisesAceitos: [],
     idiomasExigidos: [], disponibilidade: "flexivel",
-    requisitosObrigatorios: [], requisitosDesejaveis: [],
+    requisitosObrigatorios: ai.exigencias ? [ai.exigencias] : [], requisitosDesejaveis: [],
     limiteProf: 0, comissaoConfig: {},
+    criadaPorIA: true,
   };
+}
+
+// Validação interna antes de oferecer a publicação: o que impediria a
+// campanha de funcionar, em linguagem de empresário.
+function impedimentos(c) {
+  const m = [];
+  if (!c.objetivo || !c.produto || !c.publico) m.push("faltam objetivo, oferta ou público");
+  if (!Object.values(c.tarefas || {}).some((v) => Number(v) > 0)) m.push("sem o valor médio da venda não dá para calcular a remuneração das atividades");
+  if (!(Number(c.orcamento) > 0)) m.push("o investimento não pôde ser calculado");
+  if ((c.modeloTrabalho === "presencial" || c.modeloTrabalho === "hibrido") && !c.regiao) m.push("falta a região de atuação");
+  return m;
+}
+
+function resumoCampanha(c) {
+  const obj = OBJETIVOS[c.objetivoChave] || {};
+  const cap = capacidadeOperacional({ orcamento: c.orcamento, tarefas: c.tarefas });
+  const principal = ACOES[obj.principal]?.nome || "resultados";
+  const ativas = Object.entries(c.tarefas || {}).filter(([, v]) => Number(v) > 0);
+  const equipe = `${c.vagas || 1} ${FUNCOES[c.funcao]?.nome || c.funcao}${c.usaTimeInterno ? ` · ${ROTULO_EQUIPE[c.origemProfissionais]}` : " da RYCS"}`;
+  const inicio = c.inicioCampanha === "programado" && c.dataInicioCampanha
+    ? new Date(`${c.dataInicioCampanha}T12:00:00Z`).toLocaleDateString("pt-BR") : "Assim que publicar";
+  return [
+    ["Objetivo", obj.nome || c.objetivo],
+    ["Produto", c.produto || "—"],
+    ["Público", `${c.publico}${c.regiao && !String(c.publico).toLowerCase().includes(String(c.regiao).toLowerCase()) ? ` · ${c.regiao}` : ""}`],
+    ["Contatos", ROTULO_ORIGEM[c.origemLeads] || "—"],
+    ["Equipe", `${equipe} · ${ROTULO_MODELO[c.modeloTrabalho] || ""}`],
+    ["Atividades", ativas.map(([k]) => ACOES[k]?.nome || k).join(", ") || "—"],
+    ["Remuneração", ativas.map(([k, v]) => `${ACOES[k]?.nome || k}: ${dinheiroBR(v)}`).join(" · ") || "—"],
+    ["Investimento", c.orcamento > 0 ? dinheiroBR(c.orcamento) : "—"],
+    ["Projeção", cap?.jornadas ? `Até ${cap.jornadas} ${principal.toLowerCase()} com essa verba` : "—"],
+    ["Início", inicio],
+  ];
+}
+
+// Conversa guardada no servidor: o contador de perguntas e as respostas
+// sobrevivem a recarregar a página ou trocar de aparelho.
+db.exec(`CREATE TABLE IF NOT EXISTS jarvas_conversas (
+  companyId TEXT PRIMARY KEY,
+  mensagens TEXT NOT NULL DEFAULT '[]',
+  atualizadoEm INTEGER NOT NULL
+)`);
+const lerConversa = (companyId) => {
+  try { return JSON.parse(db.prepare("SELECT mensagens FROM jarvas_conversas WHERE companyId = ?").get(companyId)?.mensagens || "[]"); } catch { return []; }
+};
+const gravarConversa = (companyId, mensagens) => db.prepare(`INSERT INTO jarvas_conversas (companyId, mensagens, atualizadoEm) VALUES (?, ?, ?)
+  ON CONFLICT(companyId) DO UPDATE SET mensagens = excluded.mensagens, atualizadoEm = excluded.atualizadoEm`).run(companyId, JSON.stringify(mensagens), Date.now());
+
+function responderConversa(companyId, mensagens) {
+  const ctx = contextoEmpresa(companyId);
+  const r = conduzir({ mensagens, ctx });
+  if (!r.pronto) return { ...r, mensagens: mensagens.length };
+  const campanha = montarCampanhaIA(r.campanha, ctx);
+  const bloqueios = impedimentos(campanha);
+  return { ...r, campanha, resumo: resumoCampanha(campanha), impedimentos: bloqueios, mensagens: mensagens.length };
 }
 
 const MAX_MENSAGENS_CONVERSA = 200;
 
+const empresaDaConversa = (req) => (req.user.role === "empresa" ? req.user.entityId : (req.body?.companyId || req.query?.companyId));
+
+// Retoma a conversa em andamento (mesmo contador de perguntas).
+router.get("/jarvas/conversa", (req, res) => {
+  if (!["empresa", "admin"].includes(req.user.role)) return res.status(403).json({ error: "Apenas empresas" });
+  const companyId = empresaDaConversa(req);
+  if (!companyId) return res.status(400).json({ error: "companyId obrigatório" });
+  const mensagens = lerConversa(companyId);
+  if (!mensagens.length) return res.json({ mensagens: 0 });
+  try { return res.json(responderConversa(companyId, mensagens)); } catch (err) {
+    console.error("[jarvas/conversa]", err.message);
+    return res.json({ mensagens: 0 });
+  }
+});
+
+// Recomeçar ou encerrar depois de publicar: apaga só a conversa.
+router.delete("/jarvas/conversa", (req, res) => {
+  if (!["empresa", "admin"].includes(req.user.role)) return res.status(403).json({ error: "Apenas empresas" });
+  const companyId = empresaDaConversa(req);
+  if (companyId) db.prepare("DELETE FROM jarvas_conversas WHERE companyId = ?").run(companyId);
+  res.json({ ok: true });
+});
+
 router.post("/jarvas/conversa", (req, res) => {
   if (!["empresa", "admin"].includes(req.user.role))
     return res.status(403).json({ error: "Apenas empresas" });
-
-  const companyId = req.user.role === "empresa" ? req.user.entityId : req.body.companyId;
+  const companyId = empresaDaConversa(req);
   if (!companyId) return res.status(400).json({ error: "companyId obrigatório" });
 
-  const { historico = [], mensagem = "" } = req.body || {};
-  if (!String(mensagem).trim()) return res.status(400).json({ error: "mensagem é obrigatória" });
+  const mensagem = String(req.body?.mensagem || "").trim().slice(0, 1000);
+  if (!mensagem) return res.status(400).json({ error: "mensagem é obrigatória" });
 
-  // A conversa inteira é relida a cada mensagem: nada do que foi dito se perde.
-  const mensagens = (Array.isArray(historico) ? historico : [])
-    .filter((t) => t && t.role === "user" && typeof t.content === "string")
-    .map((t) => t.content.slice(0, 1000))
-    .slice(-MAX_MENSAGENS_CONVERSA);
-  if (mensagens[mensagens.length - 1] !== mensagem) mensagens.push(String(mensagem).slice(0, 1000));
-
+  // A conversa é do servidor: o contador de perguntas não depende da tela.
+  const mensagens = [...lerConversa(companyId), mensagem].slice(-MAX_MENSAGENS_CONVERSA);
   try {
-    const ctx = contextoEmpresa(companyId);
-    const r = conduzir({ mensagens, ctx });
-    const campanha = r.pronto ? montarCampanhaIA(r.campanha, ctx.emp) : r.campanha;
-    return res.json({ ...r, campanha });
+    gravarConversa(companyId, mensagens);
+    return res.json(responderConversa(companyId, mensagens));
   } catch (err) {
     console.error("[jarvas/conversa]", err.message);
     return res.status(500).json({ error: "Tive um problema agora. Pode repetir?" });

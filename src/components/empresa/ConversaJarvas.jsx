@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Keyboard, Mic, MicOff, Pause, RotateCcw, Send, Volume2, VolumeX } from "lucide-react";
+import { Check, CheckCircle2, Keyboard, Mic, MicOff, Pause, RotateCcw, Send, Volume2, VolumeX } from "lucide-react";
 import ThinkingOrb from "../ThinkingOrb.jsx";
-import { API_URL } from "../../lib/api.js";
+import { API_URL, api } from "../../lib/api.js";
+import AbastecerCaixa from "./AbastecerCaixa.jsx";
 import { useI18n } from "../../lib/i18n.jsx";
 import {
   confirmaMontagem, paraFala, pareceEco, segmentosDeFala, fraseIncompleta,
-  semEco, nomeAssistente, saudacao,
+  semEco, nomeAssistente, saudacao, dinheiro,
 } from "../../../shared/jarvas.js";
 
 const CHIPS_ABERTURA = [
@@ -14,21 +15,6 @@ const CHIPS_ABERTURA = [
   { rotulo: "Gerar leads" },
   { rotulo: "Visitas presenciais" },
 ];
-
-function resumoParaDisplay(c) {
-  if (!c) return null;
-  const linhas = [];
-  if (c.objetivo) linhas.push(["Objetivo", c.objetivo]);
-  if (c.publico) linhas.push(["Cliente ideal", c.publico]);
-  if (c.produto) linhas.push(["Produto", c.produto]);
-  if (c.regiao) linhas.push(["Região", c.regiao]);
-  const origens = { empresa: "Minha base de contatos", profissional: "Profissionais trazem leads", ambos: "Minha base + profissionais" };
-  if (c.origemLeads) linhas.push(["Origem dos leads", origens[c.origemLeads] || c.origemLeads]);
-  const modelos = { remoto: "Remoto", presencial: "Presencial", hibrido: "Híbrido" };
-  if (c.modeloTrabalho) linhas.push(["Trabalho", modelos[c.modeloTrabalho] || c.modeloTrabalho]);
-  if (c.orcamento > 0) linhas.push(["Investimento", `R$ ${Number(c.orcamento).toLocaleString("pt-BR")}`]);
-  return linhas.length > 0 ? linhas : null;
-}
 
 // Conversa assistida por voz com o Rico, sem botão de falar.
 //
@@ -65,18 +51,22 @@ const APRENDE_ECO_MS = 450;        // 450ms para calibrar eco antes de comparar
 const ECO_FALANDO = 0.45;          // 45% de pares = eco (menos agressivo para preservar input real)
 const CARENCIA_POS_FALA = 0;       // sem carência pós-fala: usuário pode falar imediatamente
 
-const ESTADO_ORB = { parado: "idle", conectando: "connecting", falando: "speaking", ouvindo: "listening", pensando: "thinking", pausado: "idle", montando: "thinking" };
+const ESTADO_ORB = { parado: "idle", conectando: "connecting", falando: "speaking", ouvindo: "listening", pensando: "thinking", pausado: "idle", montando: "thinking", concluido: "idle" };
 const STATUS = {
-  parado: "Toque no orbe para conversar com o {nome}",
+  parado: "Toque no orbe para conversar com a {nome}",
   conectando: "Conectando…",
   falando: "{nome} falando · pode interromper",
   ouvindo: "Ouvindo…",
   pensando: "Pensando…",
   pausado: "Pausado · toque no orbe para continuar",
   montando: "Publicando a campanha…",
+  concluido: "",
 };
 
-export default function ConversaJarvas({ emp, onCampanha }) {
+// Fim da conversa: publica dentro do próprio fluxo (sem voltar para a criação
+// manual). Sem saldo, oferece o depósito aqui mesmo; com impedimento real,
+// salva como rascunho e diz o motivo.
+export default function ConversaJarvas({ emp, db, up, aviso: avisoApp, onAcompanhar, onRascunho, irParaPlano }) {
   const id = useId();
   const { locale } = useI18n();
   const nome = nomeAssistente(locale);
@@ -91,12 +81,15 @@ export default function ConversaJarvas({ emp, onCampanha }) {
   const [mudo, setMudo] = useState(false);
   const [micDesligado, setMicDesligado] = useState(false);
   const [aviso, setAviso] = useState("");
+  const [resultado, setResultado] = useState(null);
+  const [contador, setContador] = useState(null);
   const [tamanho, setTamanho] = useState(() => (window.innerWidth < 480 ? 148 : 184));
 
   const respostas = useRef({});
   const campo = useRef(null);
   const historico = useRef([]);
   const campanhaAcumulada = useRef({});
+  const impedimentos = useRef([]);
   const geracao = useRef(0);
   const faseRef = useRef("parado");
   const nivel = useRef(0);
@@ -139,7 +132,13 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     fetch(`${API_URL}/api/jarvas/voz`, { credentials: "include" }).then((r) => r.json()).then((r) => {
       vozHumana.current = !!r?.disponivel;
       if (r?.disponivel) obterAudio(primeiraFala());
-    }).catch(() => { vozHumana.current = false; }).finally(abrir);
+    }).catch(() => { vozHumana.current = false; }).finally(() => {
+      // Conversa em andamento no servidor: retoma de onde parou, com o mesmo
+      // contador de perguntas.
+      api("/jarvas/conversa").then((r) => {
+        if (vivo && r?.mensagens > 0 && faseRef.current === "parado") comecar(r); else abrir();
+      });
+    });
     return () => {
       vivo = false;
       window.removeEventListener("pointerdown", destravar);
@@ -207,7 +206,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     }
   };
 
-  const primeiraFala = () => `${saudacao(emp, nome)} O que você quer alcançar com essa campanha?`;
+  const primeiraFala = () => `${saudacao()} O que você deseja alcançar com essa campanha?`;
 
   // ---- som ---------------------------------------------------------------
 
@@ -286,7 +285,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
       const frases = segmentosDeFala(t).map((f) => f.split(/\s+/).filter(Boolean).length);
       let i = 0, antes = 0, q, espera;
       const acompanhar = () => {
-        if (el?.duration) setLegenda({ palavras, ate: antes + Math.ceil(frases[i] * Math.min(1, (el.currentTime + 0.15) / el.duration)) });
+        if (el?.duration && falaAtual.current === t) setLegenda({ palavras, ate: antes + Math.ceil(frases[i] * Math.min(1, (el.currentTime + 0.15) / el.duration)) });
         if (!acabou) q = requestAnimationFrame(acompanhar);
       };
       const proxima = () => {
@@ -300,7 +299,8 @@ export default function ConversaJarvas({ emp, onCampanha }) {
           el.src = urls[i];
           el.play().then(() => { q = requestAnimationFrame(acompanhar); }).catch(proxima);
         } else {
-          setLegenda({ palavras, ate: antes + frases[i] });
+          // Uma fala nova (ex.: resultado da publicação) substitui a anterior na legenda.
+          if (falaAtual.current === t) setLegenda({ palavras, ate: antes + frases[i] });
           espera = setTimeout(proxima, Math.min(600 + frases[i] * 220, 3500));
         }
       };
@@ -416,20 +416,31 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     if (modoTextoRef.current) setTimeout(() => entrada.current?.focus(), 50);
   };
 
-  const comecar = async () => {
+  // Aplica o que o servidor respondeu (pergunta, opções, resumo final).
+  const aplicar = (r) => {
+    if (r.campanha) campanhaAcumulada.current = r.campanha;
+    impedimentos.current = r.impedimentos || [];
+    campo.current = r.pronto ? "ajuste" : "conversa";
+    setLinhasResumo(r.pronto ? (r.resumo || null) : null);
+    setChips((r.chips || []).map((c) => ({ rotulo: typeof c === "string" ? c : c.rotulo })));
+    if (r.perguntasFeitas) setContador({ feitas: r.perguntasFeitas, limite: r.limitePerguntas || 10 });
+  };
+
+  const comecar = async (retomada = null) => {
     prepararAudio();
     const g = ++geracao.current;
     respostas.current = {};
     campo.current = "conversa";
     historico.current = [];
     campanhaAcumulada.current = {};
-    setLinhasResumo(null); setOuvido(""); setAviso("");
+    setLinhasResumo(null); setOuvido(""); setAviso(""); setResultado(null); setContador(null);
     mudarFase("conectando");
     setChips(CHIPS_ABERTURA);
     escutando.current = !!SR && !modoTextoRef.current;
     await prepararMic();
     iniciarEscuta();
-    const pf = primeiraFala();
+    if (retomada?.mensagem) aplicar(retomada);
+    const pf = retomada?.mensagem ? `Vamos continuar de onde paramos. ${retomada.mensagem}` : primeiraFala();
     historico.current = [{ role: "assistant", content: pf }];
     if (!(await falar(pf)) || g !== geracao.current) return;
     depoisDeFalar();
@@ -452,15 +463,14 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     historico.current = [...historico.current, { role: "user", content: dito }];
 
     let fala = "Pode continuar.";
-    let novosChips = [];
-    let pronto = false;
+    let resposta = null;
 
     try {
       const r = await fetch(`${API_URL}/api/jarvas/conversa`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ historico: historico.current, mensagem: dito }),
+        body: JSON.stringify({ mensagem: dito }),
       }).then((res) => res.json());
 
       if (g !== geracao.current || id !== respostaId.current) {
@@ -470,9 +480,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
 
       if (!r.error) {
         fala = String(r.mensagem || "Pode continuar.").slice(0, 500);
-        novosChips = (r.chips || []).map((c) => ({ rotulo: typeof c === "string" ? c : c.rotulo }));
-        if (r.campanha) campanhaAcumulada.current = r.campanha;
-        pronto = !!r.pronto;
+        resposta = r;
         historico.current = [...historico.current, { role: "assistant", content: fala }];
       } else {
         fala = r.error || "Desculpe, tive um problema. Pode repetir?";
@@ -490,13 +498,42 @@ export default function ConversaJarvas({ emp, onCampanha }) {
       return;
     }
 
-    campo.current = pronto ? "ajuste" : "conversa";
-    setLinhasResumo(pronto ? resumoParaDisplay(campanhaAcumulada.current) : null);
-    setChips(novosChips);
+    if (resposta) aplicar(resposta);
     obterAudio(fala);
     ocupado.current = false;
     if (!(await falar(fala, () => id === respostaId.current))) return;
     depoisDeFalar();
+  };
+
+  const terminar = async (res, fala) => {
+    setResultado(res);
+    setOuvido("");
+    setLinhasResumo(null);
+    setChips([]);
+    if (fala) await falar(fala);
+    mudarFase("concluido");
+  };
+
+  // Publica pelas regras de sempre (validação, plano, saldo e reserva da verba).
+  const publicar = async (registro) => {
+    mudarFase("montando");
+    setResultado(null);
+    const r = await api(`/campaigns/${registro.id}/status`, { status: "ativa" });
+    if (r?.ok) {
+      fetch(`${API_URL}/api/jarvas/conversa`, { method: "DELETE", credentials: "include" }).catch(() => {});
+      return terminar({ tipo: "publicada", campanha: { ...registro, status: "ativa" } }, "Sua campanha foi publicada com sucesso!");
+    }
+    // Sem saldo, a validação devolve só pendências de caixa: recarrega aqui mesmo.
+    const soSaldo = !r?.acao && r?.pendencias?.length && r.pendencias.every((p) => /saldo/i.test(p));
+    if (soSaldo) {
+      const v = await api(`/campaigns/${registro.id}/check-verba`, {});
+      if (v?.faltante > 0) r.faltante = v.faltante, r.acao = "adicionar-saldo";
+    }
+    if (r?.acao === "adicionar-saldo")
+      return terminar({ tipo: "saldo", campanha: registro, faltante: r.faltante }, `Falta saldo para reservar a verba. Adicione ${dinheiro(r.faltante)} e publique por aqui mesmo.`);
+    if (r?.acao === "escolher-plano")
+      return terminar({ tipo: "plano", campanha: registro }, "Salvei como rascunho. Para publicar, ative um plano.");
+    return terminar({ tipo: "rascunho", campanha: registro, motivo: (r?.pendencias || []).join("; ") || r?.error || "não foi possível publicar agora" }, "Salvei como rascunho.");
   };
 
   const montar = async () => {
@@ -506,15 +543,23 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     mudarFase("montando");
     escutando.current = false;
     pararEscuta();
-    const acc = campanhaAcumulada.current;
-    const objetivoChave = acc.objetivoChave || "reunioes";
     await falar("Publicando sua campanha.");
     if (g !== geracao.current) return;
     mudarFase("montando");
-    onCampanha(objetivoChave, acc);
+    const c = campanhaAcumulada.current;
+    const criada = await api("/campaigns", c);
+    if (g !== geracao.current) return;
+    if (!criada?.id) return terminar({ tipo: "erro", motivo: criada?.error || "Não consegui salvar a campanha." }, "Não consegui salvar a campanha. Tente de novo.");
+    const registro = { ...c, id: criada.id, companyId: emp.id, status: "rascunho", criadoEm: Date.now() };
+    if (impedimentos.current.length)
+      return terminar({ tipo: "rascunho", campanha: registro, motivo: impedimentos.current.join("; ") }, "Salvei como rascunho.");
+    return publicar(registro);
   };
 
   const recomecar = () => {
+    fetch(`${API_URL}/api/jarvas/conversa`, { method: "DELETE", credentials: "include" }).catch(() => {});
+    setResultado(null); setContador(null);
+    impedimentos.current = [];
     geracao.current++;
     escutando.current = false;
     ocupado.current = false;
@@ -540,7 +585,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
       iniciarEscuta();
       return;
     }
-    if (f === "montando") return;
+    if (f === "montando" || f === "concluido") return;
     pararFala();
     escutando.current = false;
     pararEscuta();
@@ -590,7 +635,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
     }
   };
 
-  const ativo = !["parado", "montando"].includes(fase);
+  const ativo = !["parado", "montando", "concluido"].includes(fase) && !resultado;
   const digitando = modoTexto || micDesligado;
 
   return (
@@ -620,12 +665,13 @@ export default function ConversaJarvas({ emp, onCampanha }) {
       `}</style>
 
       <button type="button" className="cj-orb" onClick={tocarOrb} disabled={fase === "montando"}
-        aria-label={fase === "parado" ? `Começar a conversa com o ${nome}` : fase === "pausado" ? "Continuar a conversa" : "Pausar a conversa"}>
+        aria-label={fase === "parado" ? `Começar a conversa com a ${nome}` : fase === "pausado" ? "Continuar a conversa" : "Pausar a conversa"}>
         <ThinkingOrb state={ESTADO_ORB[fase]} size={tamanho} nivel={nivel} decorativo />
       </button>
       <p className="cj-status" aria-hidden="true">{digitando && fase === "ouvindo" ? "Sua vez · escreva abaixo" : STATUS[fase].replace("{nome}", nome)}</p>
+      {contador && ativo && <p className="cj-status" style={{ fontVariantNumeric: "tabular-nums" }}>Pergunta {Math.min(contador.feitas, contador.limite)} de no máximo {contador.limite}</p>}
 
-      {/* Indicador visual de microfone — aparece quando o Rico está ouvindo */}
+      {/* Indicador visual de microfone — aparece quando a IA está ouvindo */}
       {fase === "ouvindo" && !digitando && (
         <div aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--brand)" }}>
           <Mic size={12} />
@@ -665,8 +711,43 @@ export default function ConversaJarvas({ emp, onCampanha }) {
           <dl>{linhasResumo.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <button type="button" className="vx-btn vx-btn-primary vx-btn-block" style={{ minHeight: 48, marginTop: 14 }}
             onClick={montar} disabled={fase === "montando"}>
-            <Check size={15} /> Montar campanha
+            <Check size={15} /> Publicar campanha
           </button>
+        </div>
+      )}
+
+      {resultado && (
+        <div className="cj-resumo" role="status" aria-live="polite">
+          {resultado.tipo === "publicada" && (<>
+            <p style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", fontWeight: 700, color: "var(--ink)", fontSize: 16 }}>
+              <CheckCircle2 size={20} color="var(--green)" aria-hidden="true" /> Sua campanha foi publicada com sucesso!
+            </p>
+            <button type="button" className="vx-btn vx-btn-primary vx-btn-block" style={{ minHeight: 48, marginTop: 14 }} onClick={() => onAcompanhar?.(resultado.campanha)}>
+              Acompanhar campanha
+            </button>
+          </>)}
+          {resultado.tipo === "saldo" && (<>
+            <p style={{ margin: "0 0 10px", fontWeight: 700, color: "var(--ink)" }}>Falta {dinheiro(resultado.faltante)} de saldo para reservar a verba.</p>
+            <p className="vx-mut" style={{ margin: "0 0 12px", fontSize: 13 }}>A campanha já está salva. Adicione saldo e publique por aqui; o crédito entra quando o pagamento for confirmado.</p>
+            {db && up ? <AbastecerCaixa emp={emp} db={db} up={up} aviso={avisoApp || (() => {})} /> : null}
+            <button type="button" className="vx-btn vx-btn-primary vx-btn-block" style={{ minHeight: 48, marginTop: 12 }} onClick={() => publicar(resultado.campanha)}>
+              Publicar agora
+            </button>
+            <button type="button" className="vx-btn vx-btn-block" style={{ minHeight: 44, marginTop: 8 }} onClick={() => onRascunho?.(resultado.campanha)}>
+              Deixar como rascunho
+            </button>
+          </>)}
+          {resultado.tipo === "plano" && (<>
+            <p style={{ margin: "0 0 12px", fontWeight: 700, color: "var(--ink)" }}>Campanha salva como rascunho. Para publicar, ative um plano.</p>
+            {irParaPlano && <button type="button" className="vx-btn vx-btn-primary vx-btn-block" style={{ minHeight: 48 }} onClick={irParaPlano}>Ver planos</button>}
+            <button type="button" className="vx-btn vx-btn-block" style={{ minHeight: 44, marginTop: 8 }} onClick={() => onRascunho?.(resultado.campanha)}>Ver rascunho</button>
+          </>)}
+          {(resultado.tipo === "rascunho" || resultado.tipo === "erro") && (<>
+            <p style={{ margin: "0 0 12px", fontWeight: 700, color: "var(--ink)" }}>
+              {resultado.tipo === "erro" ? resultado.motivo : `Salvei como rascunho: ${resultado.motivo}.`}
+            </p>
+            {resultado.campanha && <button type="button" className="vx-btn vx-btn-block" style={{ minHeight: 44 }} onClick={() => onRascunho?.(resultado.campanha)}>Ver rascunho</button>}
+          </>)}
         </div>
       )}
 
@@ -674,9 +755,9 @@ export default function ConversaJarvas({ emp, onCampanha }) {
 
       {digitando && ativo && (
         <form className="cj-texto" onSubmit={enviarTexto}>
-          <label htmlFor={`${id}-txt`} className="vx-sr">Responder ao {nome} por escrito</label>
+          <label htmlFor={`${id}-txt`} className="vx-sr">Responder à {nome} por escrito</label>
           <input id={`${id}-txt`} ref={entrada} value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off"
-            placeholder={campo.current === "ajuste" ? "Peça uma mudança ou diga \"pode montar\"" : "Escreva sua resposta…"} />
+            placeholder={campo.current === "ajuste" ? "Peça uma mudança ou diga \"pode publicar\"" : "Escreva sua resposta…"} />
           <button type="submit" className="cj-enviar" aria-label="Enviar" disabled={!texto.trim()}><Send size={17} /></button>
         </form>
       )}

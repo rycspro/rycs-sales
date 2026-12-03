@@ -925,10 +925,13 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
       emp={emp}
       aviso={aviso}
       iniciarComIA={criarComIA}
+      db={db}
+      up={up}
+      irParaPlano={irParaPlano}
       rascunho={rascunhoEdicao}
       aoCancelar={() => { setCriando(false); setCriarComIA(false); setRascunhoEdicao(null); recarregar?.(); }}
       aoSair={() => { setCriando(false); setCriarComIA(false); setRascunhoEdicao(null); setModo("lista"); recarregar?.(); }}
-      aoCriar={(criada, { publicar = false } = {}) => {
+      aoCriar={(criada, { publicar = false, publicada = false } = {}) => {
         up((d) => {
           const existe = (d.campaigns || []).some((c) => c.id === criada.id);
           return { campaigns: existe ? d.campaigns.map((c) => c.id === criada.id ? { ...c, ...criada } : c) : [...(d.campaigns || []), criada] };
@@ -941,7 +944,8 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         setModo("editor");
         setRecarregarDashboard((n) => n + 1);
         recarregar?.();
-        if (publicar) publicarCriada(criada);
+        if (publicada) aviso("Campanha publicada. A verba foi reservada.");
+        else if (publicar) publicarCriada(criada);
         else aviso("Campanha salva como rascunho. Você pode publicar quando quiser.");
       }}
     />

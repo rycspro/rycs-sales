@@ -247,7 +247,7 @@ function MonitoramentoCampanha({ campanha, tarefas, leads, profissionais, dados 
       <div className="vx-card" style={{ padding: 14, marginBottom: 14, background: "var(--surface-2)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
           <Sparkles size={14} color="var(--brand)" />
-          <span style={{ fontWeight: 700, fontSize: 13 }}>Rico — Inteligência da campanha</span>
+          <span style={{ fontWeight: 700, fontSize: 13 }}>IA — Inteligência da campanha</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {insights.map((ins, i) => (

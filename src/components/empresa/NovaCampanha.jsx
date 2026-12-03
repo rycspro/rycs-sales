@@ -1012,7 +1012,7 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
   );
 }
 
-export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarComIA = false, rascunho = null, aoSair }) {
+export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCancelar, aviso, iniciarComIA = false, rascunho = null, aoSair }) {
   const { locale } = useI18n();
   const nome = nomeAssistente(locale);
   const chaveRascunho = `rycs-wizard-${emp.id}`;
@@ -1310,21 +1310,6 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
     });
     setExplicacao("");
     setPasso(2);
-  };
-
-  // A Rico entrega a campanha completa e já aprovada pelo dono na conversa
-  // ("Pode publicar"): salva e pede a publicação, sem passar pelo fluxo manual.
-  // Plano, saldo ou pendência que impeça a publicação são tratados pela lista.
-  const receberCampanhaDoJarvas = (chaveObjetivo, campanhaMontada) => {
-    const final = {
-      ...campanhaMontada,
-      // Preserva a escolha manual de tipo feita antes da conversa, se houver
-      estruturaComercial: tipoCampanha || campanhaMontada.estruturaComercial || "independente",
-      acoesAtivas: campanhaMontada.acoesAtivas || Object.keys(campanhaMontada.tarefas || {}),
-    };
-    setCampanha(final);
-    setExplicacao("");
-    criar(final, { publicar: true });
   };
 
   const adicionarTreinamento = () => set("treinamento", [...(campanha.treinamento || []), { id: `mod-${Date.now()}`, titulo: "", conteudo: "" }]);
@@ -1794,7 +1779,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>O que você quer que aconteça?</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>
             {iniciarComIA
-              ? `Converse com o ${nome}, seu assessor de vendas: ele pergunta, calcula o retorno e monta tudo para você revisar.`
+              ? `Converse com a ${nome}: ela pergunta só o essencial, monta a campanha completa e publica quando você autorizar.`
               : "Escolha o resultado que você espera. A gente cuida do resto."}
           </p>
 
@@ -1804,7 +1789,8 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                 <b style={{ fontSize: 15 }}>{nome}</b>
                 <span className="vx-badge vx-badge-brand" style={{ fontSize: 11 }}>IA · Recomendado</span>
               </div>
-              <ConversaJarvas emp={emp} onCampanha={receberCampanhaDoJarvas} />
+              <ConversaJarvas emp={emp} db={db} up={up} aviso={aviso} irParaPlano={irParaPlano}
+                onAcompanhar={(c) => aoCriar?.(c, { publicada: true })} onRascunho={(c) => aoCriar?.(c)} />
             </div>
           )}
 
