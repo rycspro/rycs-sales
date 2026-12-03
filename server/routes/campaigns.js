@@ -288,7 +288,7 @@ router.post("/campaigns", (req, res) => {
       "selecaoLeadsFiltros", "distribuicaoVerba",
       "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
       "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
-      "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados"];
+      "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados", "rascunhoOperacao"];
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
     if (MODALIDADES_TREINAMENTO.includes(req.body.modalidadeTreinamento)) { v2Sets.push("modalidadeTreinamento = ?"); v2Vals.push(req.body.modalidadeTreinamento); }
     if (typeof req.body.validacaoTreinamento === "string") { v2Sets.push("validacaoTreinamento = ?"); v2Vals.push(req.body.validacaoTreinamento); }
@@ -356,7 +356,7 @@ router.patch("/campaigns/:id", (req, res) => {
     "selecaoLeadsFiltros", "distribuicaoVerba",
     "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
     "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
-    "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados"];
+    "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados", "rascunhoOperacao"];
   const sets = [];
   const vals = [];
   for (const [k, v] of Object.entries(req.body)) {
