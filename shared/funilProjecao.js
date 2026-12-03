@@ -28,6 +28,9 @@ const PADRAO = {
   ganhoCloserReuniao: 0,
   ganhoCloserVenda: 0,
   comissaoCloserVenda: 0,
+  // Ações pagas sem taxa própria no funil (qualificação, follow-up, visita):
+  // contadas uma vez por contato, o teto seguro para não passar da verba.
+  ganhoExtraContato: 0,
   taxasImpostos: 0.08,
   reunioesCloserDia: 8,
   diasOperacao: 5,
@@ -49,7 +52,9 @@ export function calcularFunilProjecao(entradas = {}) {
   const custoCloserPorContato = n(e.pctAgenda) * n(e.pctComparece) *
     (n(e.ganhoCloserReuniao) + n(e.pctFecha) * (n(e.ganhoCloserVenda) + n(e.ticketMensal) * n(e.comissaoCloserVenda)));
   const baseVerba = custoAquisicaoContato > 0 ? "aquisicao" : custoCloserPorContato > 0 ? "closer" : null;
-  const custoPorContatoUsado = baseVerba === "aquisicao" ? custoAquisicaoContato : custoCloserPorContato;
+  // A verba paga TODAS as ações do funil: cada contato custa o que se paga
+  // nele mais o esperado nas etapas seguintes (agendamento, reunião, venda).
+  const custoPorContatoUsado = baseVerba ? custoAquisicaoContato + custoCloserPorContato + n(e.ganhoExtraContato) : 0;
   const contatos = baseVerba ? n(e.verbaCanal) / custoPorContatoUsado : 0;
   const agendamentos = contatos * n(e.pctAgenda);
   const agendamentosVerificados = agendamentos * n(e.pctAgendamentosVerificados);
@@ -62,7 +67,7 @@ export function calcularFunilProjecao(entradas = {}) {
   const faturamento = vendasPacote * n(e.ticketPacote) + vendasMensal * n(e.ticketMensal);
   const ticketMedio = vendas > 0 ? faturamento / vendas : 0;
   const custoMidia = contatos * (custoLeadEscalado + n(e.custoContatoMinerado));
-  const custoSdrs = agendamentosVerificados * n(e.ganhoSdrAgendamento) + contatos * n(e.ganhoSdrContato) + reunioesRealizadas * n(e.bonusSdrComparecimento);
+  const custoSdrs = agendamentosVerificados * n(e.ganhoSdrAgendamento) + contatos * (n(e.ganhoSdrContato) + n(e.ganhoExtraContato)) + reunioesRealizadas * n(e.bonusSdrComparecimento);
   const custoClosers = reunioesRealizadas * n(e.ganhoCloserReuniao) + vendas * n(e.ganhoCloserVenda) + faturamento * n(e.comissaoCloserVenda);
   const taxasImpostos = faturamento * n(e.taxasImpostos);
   const custoTotal = custoMidia + custoSdrs + custoClosers + taxasImpostos;
@@ -138,7 +143,7 @@ export function ticketDaCampanha(campanha = {}, empresa = {}) {
 function pagamentos(tarefas = {}, formasGanho = []) {
   const t = typeof tarefas === "string" ? (() => { try { return JSON.parse(tarefas); } catch { return {}; } })() : (tarefas || {});
   const p = {
-    ganhoSdrContato: n(t.ligacao) || n(t.contato),
+    ganhoSdrContato: n(t.ligacao) + n(t.contato),
     ganhoSdrAgendamento: n(t.agendamento),
     bonusSdrComparecimento: 0,
     ganhoCloserReuniao: n(t.realizada),
@@ -162,14 +167,35 @@ function pagamentos(tarefas = {}, formasGanho = []) {
 }
 
 // Converte campanha + empresa (+ formas de ganho) nas entradas da planilha.
+// Valor pago por ação na campanha: só ações ativas; numa operação, somadas
+// as remunerações de todas as funções.
+export function tarefasPagas(campanha = {}) {
+  const ler = (t) => (typeof t === "string" ? (() => { try { return JSON.parse(t || "{}"); } catch { return {}; } })() : (t || {}));
+  const ativas = Array.isArray(campanha.acoesAtivas) && campanha.acoesAtivas.length ? new Set(campanha.acoesAtivas) : null;
+  const total = {};
+  const somar = (t, filtro) => Object.entries(ler(t)).forEach(([k, v]) => { if ((!filtro || filtro.has(k)) && n(v) > 0) total[k] = (total[k] || 0) + n(v); });
+  const funcoes = campanha.estruturaComercial === "operacao" && Array.isArray(campanha.funcoesOperacao) ? campanha.funcoesOperacao : [];
+  const comConfig = funcoes.filter((f) => campanha[`config_${f}`]);
+  if (comConfig.length) {
+    for (const f of comConfig) {
+      const cfg = campanha[`config_${f}`] || {};
+      somar(cfg.tarefas, Array.isArray(cfg.acoesAtivas) && cfg.acoesAtivas.length ? new Set(cfg.acoesAtivas) : null);
+    }
+  } else somar(campanha.tarefas, ativas);
+  return total;
+}
+
 export function entradaDaCampanha(campanha = {}, empresa = {}, formasGanho = []) {
   const taxas = TAXAS_POR_ORIGEM[campanha.origemLeads] || TAXAS_POR_ORIGEM.ambos;
-  const ticket = ticketDaCampanha(campanha, empresa);
+  // Faturamento e ROI só com preço real dos produtos: faixa de ticket do
+  // perfil não é métrica, vira suposição.
+  const t = ticketDaCampanha(campanha, empresa);
+  const ticket = t.origem === "produtos" ? t : { valor: 0, origem: null };
   const duracao = n(campanha.duracaoDias) || 30;
   return {
     ...PADRAO,
     ...taxas,
-    ...pagamentos(campanha.tarefas, formasGanho),
+    ...pagamentos(tarefasPagas(campanha), formasGanho),
     verbaCanal: n(campanha.orcamento),
     ticketMensal: ticket.valor,
     ticketOrigem: ticket.origem,

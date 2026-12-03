@@ -3987,15 +3987,13 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
               const num = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
               const origemTaxas = `Planilha RYCS — canal ${ep.canal}`;
               const origemDados = ep.ticketOrigem === "produtos" ? "Preço informado nos produtos da campanha"
-                : ep.ticketOrigem === "perfil" ? "Ticket médio do perfil da empresa" : "Sem preço — informe o preço dos produtos";
+                : "Sem preço — informe o preço dos produtos da campanha";
               const semCusto = orcamentoAtual > 0 && !f.baseVerba;
               const temTicket = ticketMedioEstimado > 0;
               const kpiTooltips = {
                 "Contatos trabalhados": {
                   formula: `${money(orcamentoAtual)} ÷ ${money(f.custoPorContatoUsado)} = ${num(f.contatos)}`,
-                  explicacao: f.baseVerba === "closer"
-                    ? `A campanha não paga por contato nem por agendamento, então a verba foi dividida pelo custo do closer em cada contato (reunião e venda pagas × taxas do funil).`
-                    : `A verba dividida pelo custo de aquisição de cada contato: o pago por contato (${money(ep.ganhoSdrContato)}) mais a parte do pago por agendamento (${money(ep.ganhoSdrAgendamento)} × ${pctTxt(ep.pctAgenda)}).`,
+                  explicacao: `A verba dividida pelo custo esperado de cada contato, somando tudo o que a campanha paga por ação: por contato ${money(ep.ganhoSdrContato + ep.ganhoExtraContato)}, agendamento ${money(ep.ganhoSdrAgendamento)} × ${pctTxt(ep.pctAgenda)}, reunião realizada ${money(ep.ganhoCloserReuniao)} × ${pctTxt(ep.pctAgenda * ep.pctComparece)} e venda ${money(ep.ganhoCloserVenda)} × ${pctTxt(ep.pctAgenda * ep.pctComparece * ep.pctFecha)}.`,
                   taxa: `Custo por contato: ${money(f.custoPorContatoUsado)}`,
                   origem: "Valores das tarefas da campanha",
                 },
@@ -4084,7 +4082,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                     {orcamentoAtual <= 0 || !temTicket || semCusto ? "—" : money(fin.faturamento)}
                   </div>
                   {!temTicket && orcamentoAtual > 0 && (
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,.7)", marginTop: 4 }}>Informe o preço dos produtos para calcular</div>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,.7)", marginTop: 4 }}>Faturamento e ROI aparecem quando os produtos da campanha tiverem preço cadastrado</div>
                   )}
                   {temTicket && orcamentoAtual > 0 && !semCusto && (
                     <div style={{ fontSize: 11.5, color: "rgba(255,255,255,.85)", marginTop: 4 }}>
