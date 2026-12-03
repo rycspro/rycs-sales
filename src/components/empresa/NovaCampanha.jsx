@@ -15,6 +15,7 @@ import { campanhaPodeSerPublicada, requisitosPublicacao, saldoDisponivel, isPosP
 import { sugerirValores, sugerirValorVisita } from "../../../shared/valorTarefa.js";
 import { takeRateDoPlano } from "../../../shared/planos.js";
 import MultiSelect from "../ui/MultiSelect.jsx";
+import RotaPaises from "../ui/RotaPaises.jsx";
 import { PAISES } from "../../../shared/paises.js";
 import { ModalSaldo } from "./PagamentosEmpresa.jsx";
 import {
@@ -2410,7 +2411,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           {/* Mercado de atuação do cliente */}
           {secaoVisivel.mercado && (<>
           <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Localização dos clientes</h2>
-          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Onde estão os clientes que o profissional vai contatar?</p>
+          <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>Para qual país o profissional vai vender? Onde estão os clientes que ele vai contatar?</p>
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
             <div style={{ display: "grid", gap: 8 }}>
               {[
@@ -2988,6 +2989,39 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </div>
 
           </>)}
+
+          {/* País dos profissionais: alcance + países aceitos (regra de quem vê a campanha). */}
+          {(() => {
+            const casa = emp?.pais || "BR";
+            const alc = campanha.alcance || "nacional";
+            const outros = (campanha.paisesAceitos || []).filter((c) => c !== casa);
+            const nomeCasa = PAISES.find((p) => p.code === casa)?.nome || casa;
+            const escolher = (id) => { set("alcance", id); set("paisesAceitos", id === "nacional" ? [casa] : id === "ambas" ? [casa, ...outros] : outros); };
+            return (<>
+              <h2 data-pendencia="paisesProfissionais" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Localização dos profissionais</h2>
+              <p className="vx-mut" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>De qual país você quer os profissionais? Só quem mora nos países escolhidos vê a campanha.</p>
+              <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
+                <div style={{ display: "grid", gap: 8 }}>
+                  <CardOption selected={alc === "nacional"} onClick={() => escolher("nacional")} icon={MapPin} title={`Do meu país (${nomeCasa})`} subtitle="Só profissionais que moram no país da sua empresa." />
+                  <CardOption selected={alc === "ambas"} onClick={() => escolher("ambas")} icon={Globe} title="Do meu país e de outros países" subtitle="Profissionais do seu país e dos países que você escolher." />
+                  <CardOption selected={alc === "internacional"} onClick={() => escolher("internacional")} icon={Globe} title="Só de outros países" subtitle="Somente profissionais dos países que você escolher." />
+                </div>
+                {alc !== "nacional" && (
+                  <div style={{ marginTop: 12 }}>
+                    <div className="vx-label">Países dos profissionais</div>
+                    <MultiSelect opcoes={OPC_PAISES.filter((o) => o.value !== casa)} valor={outros}
+                      onChange={(v) => set("paisesAceitos", alc === "ambas" ? [casa, ...v] : v)} placeholder="Selecione os países" />
+                    {alc === "internacional" && outros.length === 0 && <div className="vx-mut" style={{ fontSize: 12, marginTop: 6 }}>Sem país escolhido, a campanha fica só para o seu país.</div>}
+                  </div>
+                )}
+                <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5 }}>
+                  <span className="vx-mut">Como aparece no card:</span>
+                  <RotaPaises campanha={campanha} paisEmpresa={casa} />
+                  <span className="vx-mut">(país de venda definido em “Localização dos clientes”, na etapa Sobre os leads)</span>
+                </div>
+              </div>
+            </>);
+          })()}
 
           {/* Modelo de trabalho + localização do profissional (unificado) */}
           <h2 data-pendencia="modeloTrabalho" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", margin: "28px 0 5px" }}>Modelo de trabalho <Tag obrigatorio={true} /></h2>
@@ -4127,6 +4161,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Como entra</span><div style={{ fontWeight: 600 }}>{PROCESSOS_ADMISSAO.find((p) => p.id === campanha.processoAdmissao)?.label || "Manual"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Candidaturas</span><div style={{ fontWeight: 600 }}>{campanha.visibilidade === "publica" ? "Qualquer profissional" : campanha.visibilidade === "privada" ? "Só convidados" : campanha.visibilidade === "time_interno" ? "Exclusiva para meu time" : "Oculta"}</div></div>
               </>)}
+              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Profissionais → país de venda</span><div style={{ marginTop: 2 }}><RotaPaises campanha={campanha} paisEmpresa={emp?.pais} /></div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento obrigatório</span><div style={{ fontWeight: 600 }}>{(campanha.modalidadeTreinamento || (campanha.exigeCertificacao ? "obrigatorio" : "")) === "obrigatorio" ? "Sim" : "Não"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento</span><div style={{ fontWeight: 600 }}>{(campanha.treinamento || []).length} módulo(s)</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Materiais de apoio</span><div style={{ fontWeight: 600 }}>{(campanha.materiaisVinculados || []).length} arquivo(s){(campanha.materiaisVinculados || []).some((m) => m.obrigatoriedade === "obrigatorio") ? ` (${(campanha.materiaisVinculados || []).filter((m) => m.obrigatoriedade === "obrigatorio").length} obrigatório(s))` : ""}</div></div>

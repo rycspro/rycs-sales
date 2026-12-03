@@ -7,6 +7,7 @@ import { campanhaPodeSerPublicada, saldoDisponivel } from "../../../shared/empre
 import { money } from "../../lib/utils.js";
 import { ACOES, ORDEM_ACOES } from "../../lib/constants.js";
 import NovaCampanha from "./NovaCampanha.jsx";
+import RotaPaises from "../ui/RotaPaises.jsx";
 import CampaignsDashboard from "./CampaignsDashboard.jsx";
 import CampaignDetail from "./CampaignDetail.jsx";
 import AbastecerCaixa from "./AbastecerCaixa.jsx";
@@ -336,7 +337,7 @@ function CampanhaRascunhoCard({ c, onContinuar, onExcluir, menu }) {
   );
 }
 
-function CampanhaCard({ c, s, onAbrir, onCandidaturas, onToggleCandidaturas, menu }) {
+function CampanhaCard({ c, s, paisEmpresa, onAbrir, onCandidaturas, onToggleCandidaturas, menu }) {
   return (
     <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12, transition: "border-color .15s, box-shadow .15s" }}
       onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--brand-200)"; e.currentTarget.style.boxShadow = "0 4px 18px rgba(17,24,39,.05)"; }}
@@ -352,6 +353,7 @@ function CampanhaCard({ c, s, onAbrir, onCandidaturas, onToggleCandidaturas, men
         <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--ink)", lineHeight: 1.3, letterSpacing: -0.2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{c.titulo || "Sem título"}</div>
         <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 4, lineHeight: 1.45, minHeight: 34, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{c.descricao || c.objetivo || "Sem descrição."}</div>
         <div style={{ marginTop: 10 }}><InfoCampanha c={c} /></div>
+        <div style={{ marginTop: 8 }}><RotaPaises campanha={c} paisEmpresa={paisEmpresa} /></div>
       </div>
       <MiniIndicadores s={s} />
       <div style={{ display: "flex", gap: 8 }}>
@@ -398,7 +400,7 @@ function CampanhaRow({ c, s, onAbrir, onCandidaturas, onToggleCandidaturas, menu
 
 const VISTA_KEY = "rycs-campanhas-vista";
 
-function CampanhaLista({ campanhas, submissions, onAbrir, onEditar, onCriar, onArquivar, onExcluir, onToggleCandidaturas, onStatus, onCandidaturas, onContinuar, filtroBar }) {
+function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar, onCriar, onArquivar, onExcluir, onToggleCandidaturas, onStatus, onCandidaturas, onContinuar, filtroBar }) {
   const [filtro, setFiltro] = useState("");
   const [filtroModelo, setFiltroModelo] = useState("");
   const [filtroFuncao, setFiltroFuncao] = useState("");
@@ -689,7 +691,7 @@ function CampanhaLista({ campanhas, submissions, onAbrir, onEditar, onCriar, onA
           {visiveis.map((c) => (
             c.status === "rascunho"
               ? <CampanhaRascunhoCard key={c.id} c={c} onContinuar={onContinuar} onExcluir={onExcluir} menu={menuDe(c)} />
-              : <CampanhaCard key={c.id} c={c} s={statsDe(c, porCampanha)} onAbrir={onAbrir} onCandidaturas={onCandidaturas} onToggleCandidaturas={onToggleCandidaturas} menu={menuDe(c)} />
+              : <CampanhaCard key={c.id} c={c} s={statsDe(c, porCampanha)} paisEmpresa={paisEmpresa} onAbrir={onAbrir} onCandidaturas={onCandidaturas} onToggleCandidaturas={onToggleCandidaturas} menu={menuDe(c)} />
           ))}
         </div>
       ) : (
@@ -1005,6 +1007,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
 
   if (modo === "lista") return <>
     <CampanhaLista
+      paisEmpresa={emp?.pais}
       campanhas={campanhas}
       submissions={(db.submissions || []).filter((s) => s.companyId === emp.id)}
       filtroBar={filtroBar}
