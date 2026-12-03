@@ -130,7 +130,7 @@ test("voz por frase: fixas gravadas uma vez, só a frase com número da empresa 
   assert.deepEqual(segmentosDeFala("Então 10 reuniões viram R$ 15.000 em vendas. Quer quantas vezes de retorno?"),
     ["Então 10 reuniões viram R$ 15.000 em vendas.", "Quer quantas vezes de retorno?"]);
   const fixas = frasesFixas();
-  for (const f of ["Confirma?", "Mantenho?", "Quantos profissionais?", "Quer quantas vezes de retorno?", "Oi, sou o Rico.", "Posso publicar?"])
+  for (const f of ["Confirma?", "Mantenho?", "Quantos profissionais?", "Quer quantas vezes de retorno?", "Vou montar sua campanha com você."])
     assert.ok(fixas.includes(f), f);
   assert.ok(!fixas.some((f) => /R\$|\d{3}/.test(f)), "nenhuma frase fixa tem valor de empresa");
   // As fixas são gravadas uma única vez (TTS), então o custo é o total de
@@ -193,12 +193,7 @@ test("fala por cima: tira o eco do começo do que foi ouvido", () => {
   assert.equal(semEco("cinco vezes", "Quer quantas vezes de retorno?"), "cinco vezes");
 });
 
-test("nome do assistente por idioma: Rico em português e espanhol, Rick nos demais", () => {
-  assert.equal(nomeAssistente("pt-BR"), "Rico");
-  assert.equal(nomeAssistente("es"), "Rico");
-  assert.equal(nomeAssistente("en"), "Rick");
-  assert.equal(nomeAssistente("fr"), "Rick");
-  assert.equal(nomeAssistente(), "Rico");
-  assert.equal(saudacaoAssistente(), "Oi, sou o Rico. Vamos montar sua campanha.");
-  assert.equal(saudacaoAssistente({}, nomeAssistente("en")), "Oi, sou o Rick. Vamos montar sua campanha.");
+test("na interface o assistente se chama IA em qualquer idioma", () => {
+  for (const l of ["pt-BR", "es", "en", undefined]) assert.equal(nomeAssistente(l), "IA");
+  assert.equal(saudacaoAssistente(), "Oi! Vou montar sua campanha com você.");
 });

@@ -583,13 +583,13 @@ export function resumo(r) {
 // espanhol ele é o Rico: soa natural na voz, é apelido comum de Ricardo e
 // lembra "rico". Nos demais idiomas é o Rick: em inglês "Rico" lembra a lei
 // RICO e "Rich" soa como adjetivo. O idioma vem do seletor (src/lib/i18n.jsx).
-const NOME_POR_IDIOMA = { pt: "Rico", es: "Rico" };
-export function nomeAssistente(locale = "pt-BR") {
-  return NOME_POR_IDIOMA[String(locale || "pt-BR").split("-")[0].toLowerCase()] || "Rick";
+// Na interface o assistente agora é só "IA", em qualquer idioma.
+export function nomeAssistente() {
+  return "IA";
 }
 
-export function saudacao(emp = {}, nome = nomeAssistente()) {
-  return `Oi, sou o ${nome}. Vamos montar sua campanha.`;
+export function saudacao() {
+  return "Oi! Vou montar sua campanha com você.";
 }
 
 // Fim da conversa: a frase que convida a revisar e montar.
