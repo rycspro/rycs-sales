@@ -16,7 +16,14 @@ const responderErro = (res, e) => {
   console.error("[evolution]", e?.stack || e);
   res.status(500).json({ error: "Não foi possível concluir. Tente de novo em instantes." });
 };
-const soVendedor = (req, res, next) => (req.user?.role === "vendedor" && req.user.entityId ? next() : res.status(403).json({ error: "Apenas profissionais podem usar o WhatsApp pessoal." }));
+// Dono do número: o profissional (WhatsApp pessoal) ou a empresa (WhatsApp da empresa).
+const soDono = (req, res, next) => (["empresa", "vendedor"].includes(req.user?.role) && req.user.entityId && !req.user.ctx ? next() : res.status(403).json({ error: "Apenas profissionais e empresas podem conectar o WhatsApp." }));
+// Profissional precisa estar no piloto; a empresa conecta o número dela sem piloto.
+const liberado = (req) => req.user.role === "empresa" || evo.pilotoAutorizado(req.user.entityId);
+const dono = (req) => evo.donoDoUsuario(req.user);
+const filtroDono = (req) => (req.user.role === "empresa"
+  ? { sql: "sellerId IS NULL AND companyId = ?", arg: req.user.entityId }
+  : { sql: "sellerId = ?", arg: req.user.entityId });
 const soEquipe = (req, res, next) => (["empresa", "vendedor"].includes(req.user?.role) && req.user.entityId ? next() : res.status(403).json({ error: "Sem permissão" }));
 const soAdmin = (req, res, next) => (req.user?.role === "admin" ? next() : res.status(403).json({ error: "Sem permissão" }));
 
@@ -44,61 +51,64 @@ const router = Router();
 
 router.get("/evolution/info", soEquipe, rota((req, res) => {
   const configurada = evo.evolutionConfigurada();
-  if (req.user.role === "vendedor") {
-    const autorizado = evo.pilotoAutorizado(req.user.entityId);
-    const conexoes = autorizado ? evo.listarConexoes(req.user.entityId) : [];
-    const dados = autorizado ? evo.dadosConexao(req.user.entityId) : {};
-    return res.json({ configurada, autorizado, conexoes, ...dados });
-  }
-  res.json({ configurada });
+  const autorizado = liberado(req);
+  const conexoes = autorizado ? evo.listarConexoes(dono(req)) : [];
+  const dados = autorizado ? evo.dadosConexao(dono(req)) : {};
+  res.json({ configurada, autorizado, conexoes, ...dados });
 }));
 
-router.post("/evolution/conectar", soVendedor, rota(async (req, res) => {
+router.post("/evolution/conectar", soDono, rota(async (req, res) => {
   if (req.body?.consentimento !== true) throw erroCanal("Confirme o aviso para continuar.");
-  // Sem empresa: o WhatsApp pessoal é por profissional e atende todas as empresas dele.
+  // Profissional: sem empresa, o WhatsApp pessoal atende todas as empresas dele.
+  // Empresa: o número é da empresa e guarda todas as conversas dele.
   const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "";
-  const r = await evo.conectar({ user: req.user, sellerId: req.user.entityId, ip });
+  const d = dono(req);
+  const r = await evo.conectar({ user: req.user, sellerId: d.sellerId || "", companyId: d.companyId || "", ip });
   res.json({ ok: true, ...r });
 }));
 
-router.get("/evolution/qrcode", soVendedor, rota(async (req, res) => {
-  if (!evo.pilotoAutorizado(req.user.entityId)) throw erroCanal("Não autorizado.", 403);
-  const qr = await evo.buscarQrCode(req.user.entityId);
+router.get("/evolution/qrcode", soDono, rota(async (req, res) => {
+  if (!liberado(req)) throw erroCanal("Não autorizado.", 403);
+  const d = dono(req);
+  const qr = await evo.buscarQrCode(d.sellerId || `emp_${d.companyId}`);
   res.json(qr);
 }));
 
-router.get("/evolution/status", soVendedor, rota(async (req, res) => {
-  if (!evo.pilotoAutorizado(req.user.entityId)) throw erroCanal("Não autorizado.", 403);
-  const s = await evo.statusInstancia(req.user.entityId);
-  const dados = evo.dadosConexao(req.user.entityId);
+router.get("/evolution/status", soDono, rota(async (req, res) => {
+  if (!liberado(req)) throw erroCanal("Não autorizado.", 403);
+  const d = dono(req);
+  const s = await evo.statusInstancia(d.sellerId || `emp_${d.companyId}`);
+  const dados = evo.dadosConexao(d);
   res.json({ ...s, ...dados });
 }));
 
-router.post("/evolution/reconectar", soVendedor, rota(async (req, res) => {
-  if (!evo.pilotoAutorizado(req.user.entityId)) throw erroCanal("Não autorizado.", 403);
+router.post("/evolution/reconectar", soDono, rota(async (req, res) => {
+  if (!liberado(req)) throw erroCanal("Não autorizado.", 403);
   const cid = req.body?.conexaoId;
+  const f = filtroDono(req);
   const conexao = cid
-    ? db.prepare("SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND sellerId = ? AND status != 'desconectada'").get(cid, req.user.entityId)
-    : db.prepare("SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND sellerId = ? AND status != 'desconectada' ORDER BY criadoEm DESC LIMIT 1").get(req.user.entityId);
+    ? db.prepare(`SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND ${f.sql} AND status != 'desconectada'`).get(cid, f.arg)
+    : db.prepare(`SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND ${f.sql} AND status != 'desconectada' ORDER BY criadoEm DESC LIMIT 1`).get(f.arg);
   if (!conexao) throw erroCanal("Nenhuma conexão encontrada. Conecte primeiro.");
   const r = await evo.reconectar(conexao);
   res.json({ ok: true, ...r });
 }));
 
-router.post("/evolution/desconectar", soVendedor, rota(async (req, res) => {
+router.post("/evolution/desconectar", soDono, rota(async (req, res) => {
   const cid = req.body?.conexaoId;
+  const f = filtroDono(req);
   const conexao = cid
-    ? db.prepare("SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND sellerId = ?").get(cid, req.user.entityId)
-    : db.prepare("SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND sellerId = ? AND status != 'desconectada' ORDER BY criadoEm DESC LIMIT 1").get(req.user.entityId);
+    ? db.prepare(`SELECT * FROM canais_conexoes WHERE id = ? AND canal = 'evolution' AND ${f.sql}`).get(cid, f.arg)
+    : db.prepare(`SELECT * FROM canais_conexoes WHERE canal = 'evolution' AND ${f.sql} AND status != 'desconectada' ORDER BY criadoEm DESC LIMIT 1`).get(f.arg);
   if (!conexao) throw erroCanal("Nenhuma conexão encontrada.");
   await evo.desconectar(conexao);
   res.json({ ok: true });
 }));
 
-router.put("/evolution/renomear", soVendedor, rota((req, res) => {
+router.put("/evolution/renomear", soDono, rota((req, res) => {
   const { conexaoId, apelido } = req.body || {};
   if (!conexaoId) throw erroCanal("Informe a conexão.");
-  res.json(evo.renomearConexao(req.user.entityId, conexaoId, apelido));
+  res.json(evo.renomearConexao(dono(req), conexaoId, apelido));
 }));
 
 router.post("/evolution/enviar", soEquipe, rota(async (req, res) => {
@@ -111,6 +121,8 @@ router.post("/evolution/enviar", soEquipe, rota(async (req, res) => {
 
   // IDOR: vendedor só envia nas próprias conexões.
   if (req.user.role === "vendedor" && conexao.sellerId !== req.user.entityId) throw erroCanal("Sem permissão para enviar nesta conexão.", 403);
+  // Empresa acompanha o número do profissional, mas só responde pelo número dela.
+  if (req.user.role === "empresa" && (conexao.sellerId || conexao.companyId !== req.user.entityId)) throw erroCanal("Número do profissional: você acompanha e só ele responde.", 403);
 
   const para = conversa.contatoExterno || conversa.telefone;
   if (!para) throw erroCanal("Contato sem número.");

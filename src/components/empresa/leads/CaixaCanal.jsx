@@ -36,7 +36,9 @@ function Avatar({ nome, tam = 42 }) {
   return <span aria-hidden="true" style={{ width: tam, height: tam, borderRadius: "50%", background: "var(--brand-100)", color: "var(--brand)", display: "grid", placeItems: "center", fontWeight: 600, fontSize: tam * 0.36, flexShrink: 0 }}>{iniciais(nome)}</span>;
 }
 
-export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [], campanhas = [], onGerarPedido, onAbrirPipeline, tipoInicial = "" }) {
+// incluirEvolution: na caixa do WhatsApp da empresa, soma as conversas do
+// WhatsApp por QR Code (o número da empresa e os dos profissionais com leads dela).
+export default function CaixaCanal({ canal, incluirEvolution = false, papel = "empresa", aviso, time = [], campanhas = [], onGerarPedido, onAbrirPipeline, tipoInicial = "" }) {
   const id = useId();
   const largura = useLargura();
   const largo = largura >= 900;
@@ -51,11 +53,13 @@ export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [],
 
   const carregarInfo = () => api("/canais").then((r) => { if (r && !r.error) setInfo(r); else aviso?.(r?.error || "Não foi possível carregar as conexões."); });
   const carregarLista = () => {
-    const q = new URLSearchParams({ canal, tipo, busca });
+    const q = new URLSearchParams({ canal: incluirEvolution ? `${canal},evolution` : canal, tipo, busca });
     return api(`/canais/conversas?${q}`).then((r) => { if (Array.isArray(r?.conversas)) setLista(r.conversas); });
   };
   useEffect(() => { carregarInfo(); setAberta(""); setLista(null); }, [canal]); // eslint-disable-line react-hooks/exhaustive-deps
-  const conexoes = (info?.conexoes || []).filter((c) => c.canal === canal);
+  const conexoes = (info?.conexoes || []).filter((c) => c.canal === canal || (incluirEvolution && c.canal === "evolution"));
+  // Com o QR Code ligado, o cadastro oficial da Meta só aparece quando já liberado.
+  const metaOculta = incluirEvolution && !info?.[canal]?.configurada;
   const ligada = conexoes.length > 0 || (lista?.length || 0) > 0;
   useEffect(() => {
     carregarLista();
@@ -67,6 +71,7 @@ export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [],
 
   if (!info || (!lista && conexoes.length > 0)) return <div style={{ padding: 40, textAlign: "center" }}><div className="vx-spinner" /></div>;
 
+  if (!ligada && metaOculta) return null;
   if (!ligada) return <ConectarCanal canal={canal} papel={papel} info={info} aviso={aviso} recarregar={() => { carregarInfo(); carregarLista(); }} aberto setAberto={() => {}} />;
 
   const selecionada = (lista || []).find((c) => c.id === aberta);
@@ -128,9 +133,9 @@ export default function CaixaCanal({ canal, papel = "empresa", aviso, time = [],
 
       {(largo || !aberta) && <div className="vx-row" style={{ marginBottom: 10, flexWrap: "wrap" }}>
         <span className="vx-mut" style={{ fontSize: 13 }}>{conexoes.length ? conexoes.map((c) => (canal === "instagram" ? `@${c.nome}` : c.vendedor ? `${c.vendedor} (${c.numero})` : c.numero || c.nome)).join(" · ") : "Nenhuma conta conectada agora. O histórico continua abaixo."}</span>
-        <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} aria-expanded={contas} onClick={() => setContas(!contas)}><Settings2 size={14} aria-hidden="true" /> Contas conectadas</button>
+        {!metaOculta && <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} aria-expanded={contas} onClick={() => setContas(!contas)}><Settings2 size={14} aria-hidden="true" /> Contas conectadas</button>}
       </div>}
-      {contas && (largo || !aberta) && <ConectarCanal canal={canal} papel={papel} info={info} aviso={aviso} recarregar={() => { carregarInfo(); carregarLista(); }} aberto={novaConta} setAberto={setNovaConta} />}
+      {contas && !metaOculta && (largo || !aberta) && <ConectarCanal canal={canal} papel={papel} info={info} aviso={aviso} recarregar={() => { carregarInfo(); carregarLista(); }} aberto={novaConta} setAberto={setNovaConta} />}
 
       <div className="vx-card" style={{ padding: 0, overflow: "hidden", height: largo ? "max(520px, calc(100dvh - 250px))" : "auto", display: "grid", gridTemplateColumns: largo ? "minmax(260px, 340px) minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
         {(largo || !aberta) && listaEl}
