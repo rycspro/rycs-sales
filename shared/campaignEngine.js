@@ -301,7 +301,15 @@ export function diagnosticoCampanha(campanha = {}, empresa = {}) {
   // Recomendações (não bloqueiam)
   if (!String(campanha.publico || "").trim()) recomendacoes.push({ campo: "publico", msg: "Descreva o perfil do cliente ideal (ICP)" });
   if (!String(campanha.funcao || "").trim() && campanha.estruturaComercial !== "operacao") recomendacoes.push({ campo: "funcao", msg: "Defina a função comercial" });
-  if (!(campanha.treinamento || []).length) recomendacoes.push({ campo: "treinamento", msg: "Vincule um treinamento da Academy" });
+  // Treinamento segue a modalidade escolhida pela empresa: "sem" não cobra nada;
+  // "recomendado" só sugere conteúdo; "obrigatório" sem conteúdo trava o
+  // profissional, então bloqueia a publicação até haver o que estudar.
+  const modTreino = campanha.modalidadeTreinamento || (campanha.exigeCertificacao ? "obrigatorio" : "");
+  const temConteudoTreino = (campanha.treinamento || []).length > 0 || (campanha.matsKitTreinamento || []).length > 0
+    || (campanha.academySelecionados || []).length > 0;
+  if (modTreino === "obrigatorio" && !temConteudoTreino) bloqueios.push({ campo: "treinamento", msg: "Adicione o conteúdo do treinamento obrigatório" });
+  else if (modTreino === "recomendado" && !temConteudoTreino) recomendacoes.push({ campo: "treinamento", msg: "Adicione os conteúdos do treinamento recomendado" });
+  else if (!modTreino) recomendacoes.push({ campo: "treinamento", msg: "Defina como os profissionais serão treinados" });
   if (!String(campanha.descricao || "").trim()) recomendacoes.push({ campo: "descricao", msg: "Adicione uma descrição das atividades" });
   if (!loc.regiao && !String(campanha.regiao || "").trim() && campanha.modeloTrabalho !== "remoto") {
     recomendacoes.push({ campo: "regiao", msg: "Defina a região de atuação" });

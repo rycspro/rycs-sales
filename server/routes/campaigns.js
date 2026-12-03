@@ -16,6 +16,8 @@ import { investimentoRecomendado, capacidadeOperacional } from "../../shared/oti
 import { criarPergunta, criarCriterio } from "../../shared/qualificacaoLeads.js";
 import { normalizarConfig } from "../../shared/qualificacaoFicha.js";
 import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
+
+const MODALIDADES_TREINAMENTO = ["sem", "recomendado", "obrigatorio"];
 import { randomBytes, createHash } from "crypto";
 import { enviarConfirmacao, verificarLimiteReenvio } from "../services/confirmacaoService.js";
 import { listarComprovacoes, solicitarConfirmacaoWhatsapp, inicializarComprovacoes, processarResposta as processarRespostaComprovacao, adicionarPessoaLead, pessoasDoLead } from "../services/comprovacaoService.js";
@@ -275,8 +277,10 @@ router.post("/campaigns", (req, res) => {
       "selecaoLeadsFiltros", "distribuicaoVerba",
       "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
       "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
-      "validacaoAtividades"];
+      "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados"];
     const v2Sets = ["atualizadoEm = ?"]; const v2Vals = [criadoEm];
+    if (MODALIDADES_TREINAMENTO.includes(req.body.modalidadeTreinamento)) { v2Sets.push("modalidadeTreinamento = ?"); v2Vals.push(req.body.modalidadeTreinamento); }
+    if (typeof req.body.validacaoTreinamento === "string") { v2Sets.push("validacaoTreinamento = ?"); v2Vals.push(req.body.validacaoTreinamento); }
     for (const k of v2Plain) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k]); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
     for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(k === "qualificacaoConfig" ? normalizarConfig(req.body[k]) : req.body[k])); } }
@@ -325,7 +329,7 @@ router.patch("/campaigns/:id", (req, res) => {
     "temComissao", "remuneracaoCumulativa", "icpTipo", "versao", "processoAdmissao",
     "fonteLeads", "selecaoLeadsTipo", "distribuicaoLeads", "limiteLeadsSimultaneos", "limiteLeadsDia",
     "prazoContatoHoras", "prazoInatividadeHoras", "selecaoLeadsDinamica", "passoWizard", "modoDistribuicaoVerba",
-    "incluirNovosAutomaticamente", "metaQuantitativa"];
+    "incluirNovosAutomaticamente", "metaQuantitativa", "validacaoTreinamento"];
   const jsonFields = ["comissoes", "treinamento", "tarefas", "evidencias", "criteriosAprovacao", "modelosVerificacao",
     "etapasPipeline", "fluxoDirecionamento", "camposPersonalizados", "modelosCampos",
     "paisesRestritos", "regioesRestritas", "cidadesRestritas", "mercadoPaises", "mercadoRegioes",
@@ -334,7 +338,7 @@ router.patch("/campaigns/:id", (req, res) => {
     "selecaoLeadsFiltros", "distribuicaoVerba",
     "planejamentoReverso", "perguntasQualificacao", "criteriosQualificacaoLeads",
     "confirmacaoContato", "remuneracaoPorOrigem", "otimizacaoVerba", "recomendacoesIA", "qualificacaoConfig",
-    "validacaoAtividades"];
+    "validacaoAtividades", "conteudosTreinamento", "matsKitTreinamento", "academySelecionados"];
   const sets = [];
   const vals = [];
   for (const [k, v] of Object.entries(req.body)) {
@@ -343,6 +347,12 @@ router.patch("/campaigns/:id", (req, res) => {
       vals.push(["aceitaLeadProprio", "exigeCertificacao", "candidaturasAbertas", "temComissao", "remuneracaoCumulativa"].includes(k) ? (v ? 1 : 0) : v);
     }
     else if (k === "qualificacaoConfig") { sets.push(`${k} = ?`); vals.push(JSON.stringify(configQualificacaoParaSalvar(campaign, v))); }
+    else if (k === "modalidadeTreinamento") {
+      // A modalidade decide se o treinamento é obrigatório: as duas ficam coerentes.
+      const m = MODALIDADES_TREINAMENTO.includes(v) ? v : "";
+      sets.push("modalidadeTreinamento = ?"); vals.push(m);
+      if (m && !("exigeCertificacao" in req.body)) { sets.push("exigeCertificacao = ?"); vals.push(m === "obrigatorio" ? 1 : 0); }
+    }
     else if (jsonFields.includes(k)) { sets.push(`${k} = ?`); vals.push(JSON.stringify(v)); }
   }
   // Alcance + países aceitos são co-dependentes: normaliza juntos contra o país

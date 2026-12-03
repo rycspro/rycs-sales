@@ -3922,6 +3922,12 @@ db.exec(`
 
 // campaigns: coluna validacaoAtividades (config de métodos por atividade)
 adicionarColuna("campaigns", "validacaoAtividades", "TEXT DEFAULT '{}'");
+// Treinamento da campanha: "sem", "recomendado" ou "obrigatorio" ("" = não escolhido).
+adicionarColuna("campaigns", "modalidadeTreinamento", "TEXT DEFAULT ''");
+adicionarColuna("campaigns", "validacaoTreinamento", "TEXT DEFAULT ''");
+adicionarColuna("campaigns", "conteudosTreinamento", "TEXT DEFAULT '[]'");
+adicionarColuna("campaigns", "matsKitTreinamento", "TEXT DEFAULT '[]'");
+adicionarColuna("campaigns", "academySelecionados", "TEXT DEFAULT '[]'");
 // leads: coluna pessoas (array JSON de contatos adicionais)
 adicionarColuna("leads", "pessoas", "TEXT DEFAULT '[]'");
 

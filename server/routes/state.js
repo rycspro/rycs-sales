@@ -153,6 +153,7 @@ function parseCampaign(row) {
 // com o JSON gravado duas vezes, por isso a segunda leitura abaixo.
 const CAMPOS_JSON_CAMPANHA = {
   fluxoDirecionamento: [], camposPersonalizados: {}, modelosCampos: [],
+  conteudosTreinamento: [], matsKitTreinamento: [], academySelecionados: [],
   paisesRestritos: [], regioesRestritas: [], cidadesRestritas: [], mercadoPaises: [], mercadoRegioes: [],
   canais: [], idiomasExigidos: [], requisitosObrigatorios: [], requisitosDesejaveis: [],
   comissaoConfig: {}, acoesAtivas: [], icpEstruturado: {}, qualificacaoCriterios: [], reuniaoConfig: {},

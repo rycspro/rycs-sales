@@ -2015,7 +2015,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                       const sel = mod === id;
                       return (
                         <button key={id} type="button"
-                          onClick={() => { set("modalidadeTreinamento", id); if (id === "sem") { set("conteudosTreinamento", []); set("validacaoTreinamento", "conclusao"); } }}
+                          onClick={() => { set("modalidadeTreinamento", id); set("exigeCertificacao", id === "obrigatorio"); if (id === "sem") { set("conteudosTreinamento", []); set("validacaoTreinamento", "conclusao"); } }}
                           style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", borderRadius: 10, border: `1px solid ${sel ? "var(--brand)" : "var(--border)"}`, background: sel ? "var(--brand-50,#EFF6FF)" : "var(--surface)", cursor: "pointer", textAlign: "left", transition: "border-color .15s,background .15s" }}>
                           <div style={{ width: 36, height: 36, borderRadius: 9, background: sel ? "var(--brand)" : "var(--brand-50,#EFF6FF)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                             <Icon size={18} color={sel ? "#fff" : "var(--brand)"} />
@@ -4071,7 +4071,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Como entra</span><div style={{ fontWeight: 600 }}>{PROCESSOS_ADMISSAO.find((p) => p.id === campanha.processoAdmissao)?.label || "Manual"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Candidaturas</span><div style={{ fontWeight: 600 }}>{campanha.visibilidade === "publica" ? "Qualquer profissional" : campanha.visibilidade === "privada" ? "Só convidados" : campanha.visibilidade === "time_interno" ? "Exclusiva para meu time" : "Oculta"}</div></div>
               </>)}
-              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento obrigatório</span><div style={{ fontWeight: 600 }}>{campanha.exigeCertificacao ? "Sim" : "Não"}</div></div>
+              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento obrigatório</span><div style={{ fontWeight: 600 }}>{(campanha.modalidadeTreinamento || (campanha.exigeCertificacao ? "obrigatorio" : "")) === "obrigatorio" ? "Sim" : "Não"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Treinamento</span><div style={{ fontWeight: 600 }}>{(campanha.treinamento || []).length} módulo(s)</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Materiais de apoio</span><div style={{ fontWeight: 600 }}>{(campanha.materiaisVinculados || []).length} arquivo(s){(campanha.materiaisVinculados || []).some((m) => m.obrigatoriedade === "obrigatorio") ? ` (${(campanha.materiaisVinculados || []).filter((m) => m.obrigatoriedade === "obrigatorio").length} obrigatório(s))` : ""}</div></div>
               {campanha.estruturaComercial !== "operacao" && (<>
