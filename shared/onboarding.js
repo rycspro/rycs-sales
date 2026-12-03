@@ -109,6 +109,31 @@ export function formatarWhatsapp(digitos) {
   return d;
 }
 
+// Máscara progressiva para campo de WhatsApp brasileiro: "+55 (15) 99272-6799".
+// Aceita o número com ou sem 55 e limita a DDD + 9 dígitos.
+// O "+55" já exibido pela máscara sai antes de contar os dígitos, para
+// apagar com backspace não transformar o 55 em DDD.
+const digitosWhatsapp = (valor) => String(valor || "").replace(/^\s*\+\s*55/, "").replace(/\D/g, "");
+
+export function mascaraWhatsapp(valor) {
+  let d = digitosWhatsapp(valor);
+  if (d.startsWith("55") && d.length > 11) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (!d) return "";
+  if (d.length <= 2) return `+55 (${d}`;
+  const meio = d.length === 11 ? 7 : 6;
+  if (d.length <= meio) return `+55 (${d.slice(0, 2)}) ${d.slice(2)}`;
+  return `+55 (${d.slice(0, 2)}) ${d.slice(2, meio)}-${d.slice(meio)}`;
+}
+
+// Número pronto para o wa.me: só dígitos e sempre com o 55 do Brasil.
+// Vazio quando não há DDD + número completos.
+export function numeroWhatsappLink(valor) {
+  let d = digitosWhatsapp(valor);
+  if (d.startsWith("55") && d.length > 11) d = d.slice(2);
+  return d.length === 10 || d.length === 11 ? `55${d}` : "";
+}
+
 export const podeReenviarReset = (ultimoEnvio, agora = Date.now()) =>
   !ultimoEnvio || agora - ultimoEnvio >= REENVIO_RESET_MS;
 

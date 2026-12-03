@@ -21,3 +21,16 @@ test("teste de conhecimento sai dos dados da campanha, 4 alternativas e correta 
 test("campanha vazia ainda gera perguntas de conduta", () => {
   assert.ok(gerarQuizCampanha({}).length >= 2);
 });
+
+import { mascaraWhatsapp, numeroWhatsappLink } from "../shared/onboarding.js";
+test("WhatsApp de suporte: máscara e link sempre com 55", () => {
+  assert.equal(mascaraWhatsapp("5515992726799"), "+55 (15) 99272-6799");
+  assert.equal(mascaraWhatsapp("15992726799"), "+55 (15) 99272-6799");
+  assert.equal(numeroWhatsappLink("(15) 99272-6799"), "5515992726799");
+  assert.equal(numeroWhatsappLink("+55 (15) 3333-4444"), "551533334444");
+  assert.equal(numeroWhatsappLink("1599"), "");
+});
+test("WhatsApp: apagar até o DDD não vira 55", () => {
+  assert.equal(mascaraWhatsapp("+55 ("), "");
+  assert.equal(mascaraWhatsapp("+55 (1"), "+55 (1");
+});
