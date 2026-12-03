@@ -32,8 +32,8 @@ export default function Shell({ user, entity, role, active, onSelect, counts, be
     return () => { document.body.style.overflow = anterior; document.removeEventListener("keydown", onKey); };
   }, [menuMobile]);
   let rawItems = (NAV[role] || []).filter((item) => !item.key || (item.key !== "beta" || beta) && (item.key !== "colaborador" || colaborador) && (item.key !== "roteiro-cs" || role === "admin" || colaborador) && (item.key !== "agenda-comercial" || role === "admin" || acessoAgenda));
-  // Na empresa, "Materiais" leva o nome da empresa cadastrada.
-  const nomeEmpresa = role === "empresa" ? String(entity?.nome || "").trim() : "";
+  // Na empresa, "Materiais" leva só o primeiro nome da empresa cadastrada.
+  const nomeEmpresa = role === "empresa" ? String(entity?.nome || "").trim().split(/\s+/)[0] : "";
   if (nomeEmpresa) rawItems = rawItems.map((item) => item.key === "materiais" ? { ...item, label: nomeEmpresa } : item);
   const fimKeys = new Set(["outros"]);
   const fimItems = rawItems.filter((item) => fimKeys.has(item.key));
