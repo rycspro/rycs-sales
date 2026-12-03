@@ -267,7 +267,7 @@ export default function DestaqueEmpresa({ emp, up, aviso, recarregar }) {
     <div style={{ marginBottom: 16 }}>
       <div style={{ padding: "4px 0 16px" }}>
         <div className="vx-eyebrow">Visibilidade na vitrine</div>
-        <h1 className="vx-disp" style={{ margin: "2px 0 3px" }}>Destaque da empresa</h1>
+        <h1 className="vx-disp" style={{ margin: "2px 0 3px" }}>Upgrade</h1>
         <p style={{ margin: 0 }}>
           Aumente a visibilidade da sua empresa na vitrine. Disponível para qualquer empresa, independente do plano contratado — assinatura mensal no cartão, cancele quando quiser.
         </p>

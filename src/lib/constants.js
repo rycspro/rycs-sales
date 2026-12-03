@@ -117,9 +117,9 @@ export const NAV = {
     ] },
     { divider: true },
     { key: "pagamentos", label: "Pagamentos", Icon: CreditCard, children: [
-      { key: "planos", label: "Planos RYCS" },
       { key: "pagamentos-campanhas", label: "Campanhas" },
-      { key: "destaques", label: "Destaques" },
+      { key: "planos", label: "Planos RYCS" },
+      { key: "destaques", label: "Upgrade" },
     ] },
     { key: "outros", label: "Outros", Icon: Settings },
   ],
