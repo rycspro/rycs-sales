@@ -5,7 +5,8 @@ import { lerArquivoLeads, parseTabela, sugerirMapeamento } from "../../lib/impor
 
 // Configuração da discadora em 3 passos: subir a lista, marcar quem liga e
 // testar com o próprio número. Fila, membros e ativação são criados por trás;
-// os ajustes finos (horário, tentativas, várias filas) ficam na aba Avançado.
+// os ajustes finos (horário, tentativas, várias filas) ficam na aba Ajustes.
+// Ao salvar, volta para o painel da Discadora (onConcluir).
 
 const LOTE = 1000; // limite de linhas por chamada do /leads/import
 const soDigitos = (v) => String(v || "").replace(/\D/g, "");
@@ -26,9 +27,9 @@ function Passo({ n, titulo, feito, children }) {
   );
 }
 
-export default function ConfigurarDiscadora({ time = [], filas = [], settings, aviso, onAtualizar }) {
+export default function ConfigurarDiscadora({ time = [], filas = [], settings, aviso, onAtualizar, onConcluir, campaignIdInicial = "" }) {
   const [campanhas, setCampanhas] = useState([]);
-  const [campaignId, setCampaignId] = useState("");
+  const [campaignId, setCampaignId] = useState(campaignIdInicial);
   const [membros, setMembros] = useState([]);
   const [selecionados, setSelecionados] = useState(() => new Set());
   const [tabela, setTabela] = useState({ colunas: [], linhas: [] });
@@ -41,6 +42,7 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
   const [telTeste, setTelTeste] = useState("");
   const [testando, setTestando] = useState(false);
   const [testeOk, setTesteOk] = useState(false);
+  const [verTime, setVerTime] = useState(false);
   const fileRef = useRef(null);
 
   useEffect(() => {
@@ -149,10 +151,12 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
       }
       await ligarDiscadora();
       limparLista();
+      setVerTime(false);
       setResumo(msg);
       aviso?.(msg);
       await recarregarMembros(filaId);
       await onAtualizar?.();
+      onConcluir?.();
     } catch (e) {
       aviso?.("Erro: " + (e.message || "Falha ao salvar"));
     }
@@ -201,8 +205,7 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
     );
   }
 
-  return (
-    <div style={{ maxWidth: 760 }}>
+  const pilulas = (
       <div role="status" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
         {status.map((s) => (
           <span key={s.txt} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: "var(--radius-pill)", fontSize: 12, fontWeight: 600, background: s.ok ? "var(--green-50)" : "var(--surface-2)", color: s.ok ? "var(--green)" : "var(--muted)" }}>
@@ -210,6 +213,11 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
           </span>
         ))}
       </div>
+  );
+
+  return (
+    <div style={{ maxWidth: 760 }}>
+      {pilulas}
 
       {/* Passo 1 — Lista */}
       <Passo n={1} titulo="Suba a lista de contatos" feito={pendentes > 0}>
@@ -305,6 +313,15 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
           <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>Nenhum profissional aprovado no seu time ainda. Assim que você aprovar alguém, ele aparece aqui.</p>
         ) : (
           <>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: verTime ? 10 : 0 }}>
+              <span style={{ fontSize: 14 }}>
+                <strong>{selecionados.size}</strong> de {time.length} profissional(is) {todosMarcados ? "(todo o time)" : "marcado(s)"}
+              </span>
+              <button type="button" className="vx-btn" style={ALVO} aria-expanded={verTime} onClick={() => setVerTime(!verTime)}>
+                <Users size={15} aria-hidden="true" /> {verTime ? "Fechar lista" : "Alterar"}
+              </button>
+            </div>
+            {verTime && (<>
             <button type="button" className="vx-btn" style={{ ...ALVO, marginBottom: 8 }} onClick={marcarTodos}>
               <Users size={15} aria-hidden="true" /> {todosMarcados ? "Desmarcar todos" : "Marcar todos"}
             </button>
@@ -316,6 +333,7 @@ export default function ConfigurarDiscadora({ time = [], filas = [], settings, a
                 </label>
               ))}
             </div>
+            </>)}
           </>
         )}
       </Passo>
