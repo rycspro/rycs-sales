@@ -115,7 +115,7 @@ export const NAV = {
       { key: "fechamentos", label: "Fechamentos" },
       { key: "gestao-tarefas", label: "Gestão de tarefas" },
     ] },
-    { divider: true },
+    { section: "Mais opções" },
     { key: "pagamentos", label: "Pagamentos", Icon: CreditCard, children: [
       { key: "pagamentos-campanhas", label: "Campanhas" },
       { key: "planos", label: "Planos RYCS" },
