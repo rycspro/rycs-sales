@@ -3705,7 +3705,21 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               if (isOp) { const cfg = campanha[`config_${k}`] || {}; set(`config_${k}`, { ...cfg, aprovacaoPagamentos: v }); }
               else { set("aprovacaoPagamentos", v); }
             };
+            // A rotina comercial é opcional: as atividades remuneradas também
+            // podem ser escolhidas aqui, direto na remuneração.
+            const addAtivRem = (k, id) => {
+              if (isOp) { const cfg = campanha[`config_${k}`] || {}; set(`config_${k}`, { ...cfg, acoesAtivas: [...(cfg.acoesAtivas || []), id] }); }
+              else set("acoesAtivas", [...(campanha.acoesAtivas || []), id]);
+            };
+            const removerAtivRem = (k, id) => {
+              if (isOp) { const cfg = campanha[`config_${k}`] || {}; const t = { ...(cfg.tarefas || {}) }; delete t[id]; set(`config_${k}`, { ...cfg, acoesAtivas: (cfg.acoesAtivas || []).filter((x) => x !== id), tarefas: t }); }
+              else { const t = { ...(campanha.tarefas || {}) }; delete t[id]; setCampanha((c) => ({ ...c, acoesAtivas: (c.acoesAtivas || []).filter((x) => x !== id), tarefas: t })); }
+            };
             const acoesRem = getAtivsRem(funcaoRemAtiva);
+            const sugeridasRem = SUGESTOES_ACOES[funcaoRemAtiva] || [];
+            const paraAdicionar = [...ACOES_DISPONIVEIS]
+              .filter((a) => !acoesRem.includes(a.id))
+              .sort((a, b) => (sugeridasRem.includes(b.id) ? 1 : 0) - (sugeridasRem.includes(a.id) ? 1 : 0));
             const liberacao = getLiberacao(funcaoRemAtiva);
             const nomeAcao = (id) => ACOES_DISPONIVEIS.find((a) => a.id === id)?.nome || ACOES[id]?.nome || id;
             const regraAcao = (id) => ACOES[id]?.regra || "Critérios definidos pela RYCS de acordo com as evidências exigidas.";
@@ -3785,13 +3799,30 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                             </div>
                             <div className="vx-mut" style={{ fontSize: 10.5, marginTop: 2 }}>{isComissao ? "Comissão (%)" : "Valor em R$"}</div>
                           </div>
+                          <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" style={{ minWidth: 44, minHeight: 44, padding: 0, flexShrink: 0 }}
+                            aria-label={`Remover ${nomeAcao(id)}`} title="Remover atividade" onClick={() => removerAtivRem(funcaoRemAtiva, id)}>
+                            <X size={14} aria-hidden="true" />
+                          </button>
                         </div>
                       );
                     })}
                   </div>
-                ) : (
-                  <div style={{ marginTop: 10, padding: "16px", background: "var(--brand-50)", borderRadius: 10, border: "1px solid var(--brand-100)", textAlign: "center" }}>
-                    <div className="vx-mut" style={{ fontSize: 13 }}>Selecione as atividades na etapa <b>Profissionais → Monte a rotina comercial</b> para configurar a remuneração.</div>
+                ) : null}
+
+                {paraAdicionar.length > 0 && (
+                  <div style={{ marginTop: 10, padding: 14, background: "var(--brand-50)", borderRadius: 10, border: "1px solid var(--brand-100)" }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>
+                      {acoesRem.length ? "Adicionar outra atividade remunerada" : "Quais atividades você quer remunerar?"}
+                    </div>
+                    {!acoesRem.length && <div className="vx-mut" style={{ fontSize: 12.5, marginBottom: 8 }}>Escolha aqui mesmo; a rotina comercial é opcional.</div>}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+                      {paraAdicionar.map((a) => (
+                        <button key={a.id} type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44, gap: 6 }}
+                          onClick={() => addAtivRem(funcaoRemAtiva, a.id)}>
+                          <Plus size={13} aria-hidden="true" /> {a.nome}{sugeridasRem.includes(a.id) ? <span className="vx-mut" style={{ fontSize: 11 }}> · sugerida</span> : null}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
