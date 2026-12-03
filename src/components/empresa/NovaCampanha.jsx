@@ -1167,7 +1167,9 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
     return {
       dadosBasicos: true,
       modeloTrabalho: true,
-      mercado: !!campanha.modeloTrabalho,
+      // A localização dos clientes não depende do modelo de trabalho, que só é
+      // escolhido na etapa de profissionais.
+      mercado: true,
       origemLeads: !!campanha.mercado,
       canais: !!campanha.origemLeads,
       materiais: !!(campanha.canais && campanha.canais.length > 0),
@@ -1532,6 +1534,14 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
           </button>
         </div>
       )}
+      {/* trilha dos passos (fora da conversa com o Rico) */}
+      {!(iniciarComIA && passo === 1) && (
+        <div className="vx-wizard-stepper">
+          <div className="vx-ws-label">Etapa {passo + 1} de {PASSOS.length}</div>
+          <div className="vx-ws-bar"><div className="vx-ws-bar-fill" style={{ width: `${((passo) / (PASSOS.length - 1)) * 100}%` }} /></div>
+        </div>
+      )}
+
       {/* Modal Biblioteca — fora dos blocos de passo para funcionar em qualquer etapa */}
       {modalBiblioteca && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
