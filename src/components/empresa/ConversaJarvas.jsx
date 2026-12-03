@@ -449,7 +449,7 @@ export default function ConversaJarvas({ emp, onCampanha }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ historico: historico.current.slice(-20), mensagem: dito }),
+        body: JSON.stringify({ historico: historico.current, mensagem: dito }),
       }).then((res) => res.json());
 
       if (g !== geracao.current || id !== respostaId.current) {
