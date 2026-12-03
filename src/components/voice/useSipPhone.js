@@ -90,9 +90,15 @@ export function useSipPhone(ativo) {
     ua.call(`sip:teste-audio@${credRef.current.dominio}`, opcoesMidia());
   }, []);
 
-  const desligar = useCallback(() => {
-    sessaoRef.current?.terminate();
-  }, []);
+  // Resolve quando a sessão termina (ou em 3s), para quem precisa ligar logo depois.
+  const desligar = useCallback(() => new Promise((resolve) => {
+    const s = sessaoRef.current;
+    if (!s) return resolve();
+    s.once("ended", () => resolve());
+    s.once("failed", () => resolve());
+    setTimeout(resolve, 3000);
+    try { s.terminate(); } catch { resolve(); }
+  }), []);
 
   const alternarMudo = useCallback(() => {
     const s = sessaoRef.current;

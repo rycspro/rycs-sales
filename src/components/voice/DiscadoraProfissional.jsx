@@ -161,7 +161,9 @@ export default function DiscadoraProfissional({ aviso }) {
   const ligar = async () => {
     if (!voice.leadAtual) return;
     const prov = modalidade === "mock" || modalidade === "sip" ? modalidade : "mobile";
-    if (prov === "sip" && sip.estado !== "pronto") return aviso?.("O áudio do navegador ainda não está conectado.");
+    // Teste de áudio ainda aberto: encerra sozinho e segue para a ligação.
+    if (prov === "sip" && sip.estado === "em_chamada" && !voice.ligacaoAtual) await sip.desligar();
+    else if (prov === "sip" && sip.estado !== "pronto") return aviso?.("O áudio do navegador ainda não está conectado.");
     await voice.iniciarLigacao(voice.leadAtual.id, filaSelecionada, prov);
   };
 
