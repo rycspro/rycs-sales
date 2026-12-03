@@ -32,6 +32,7 @@ export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vend
   const [qrCode, setQrCode] = useState("");
   const [modalQr, setModalQr] = useState(false);
   const [mostrarForm, setMostrarForm] = useState(false);
+  const [conexaoQr, setConexaoQr] = useState(""); // conexão cujo QR está na tela
   const pollRef = useRef(null);
 
   const conexoes = info?.conexoes || [];
@@ -65,16 +66,22 @@ export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vend
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [info?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // O QR chega pela resposta do conectar ou, alguns segundos depois, pelo
+  // webhook (lido no polling). Mostra o mais recente da conexão em leitura.
   useEffect(() => {
-    if (info?.qrCode && info.status === "aguardando_qr") setQrCode(info.qrCode);
-  }, [info?.qrCode, info?.status]);
+    const c = (info?.conexoes || []).find((x) => x.id === conexaoQr);
+    const novo = c ? c.qrCode : info?.qrCode;
+    const status = c ? c.status : info?.status;
+    if (typeof novo === "string" && novo && status !== "ativa") setQrCode(novo);
+  }, [info, conexaoQr]);
 
   const conectar = async () => {
     setOcupado(true);
     try {
       const r = await api("/evolution/conectar", { consentimento: aceite });
       if (!r || r.error) throw new Error(r?.error || "Não foi possível conectar.");
-      if (r.qrCode) setQrCode(r.qrCode);
+      setQrCode(r.qrCode || "");
+      setConexaoQr(r.id || "");
       setModalQr(true);
       await carregar();
     } catch (e) { aviso?.(e.message); }
@@ -84,8 +91,10 @@ export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vend
   const reconectar = async (conexaoId) => {
     setOcupado(true);
     try {
+      setQrCode("");
       const r = await api("/evolution/reconectar", { conexaoId });
       if (!r || r.error) throw new Error(r?.error || "Não foi possível reconectar.");
+      setConexaoQr(r.id || conexaoId || "");
       if (r.qrCode) setQrCode(r.qrCode);
       setModalQr(true);
       await carregar();
@@ -93,10 +102,13 @@ export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vend
     finally { setOcupado(false); }
   };
 
+  // Novo QR: reabre o pareamento da conexão em leitura (grava o QR e o status).
   const atualizarQr = async () => {
+    if (conexaoQr) return reconectar(conexaoQr);
     try {
       const r = await api("/evolution/qrcode");
       if (r?.base64) setQrCode(r.base64);
+      else await carregar();
     } catch (e) { aviso?.(e.message); }
   };
 
@@ -221,7 +233,7 @@ export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vend
             </p>
 
             <div style={{ background: "#fff", borderRadius: 12, padding: 16, display: "inline-block", minWidth: 260, minHeight: 260 }}>
-              {qrCode ? (
+              {typeof qrCode === "string" && qrCode ? (
                 <img src={qrCode.startsWith("data:") ? qrCode : `data:image/png;base64,${qrCode}`} alt="QR Code do WhatsApp" style={{ width: 228, height: 228, imageRendering: "pixelated" }} />
               ) : (
                 <div style={{ width: 228, height: 228, display: "grid", placeItems: "center", color: "var(--muted-2)" }}>
@@ -234,12 +246,15 @@ export default function ConectarEvolution({ aviso, recarregarInfo, papel = "vend
               {info?.status === "ativa" ? (
                 <span style={{ color: "var(--green)" }}><Wifi size={14} style={{ verticalAlign: -2 }} /> Conectado!</span>
               ) : (
-                <span>O QR Code expira em ~45 segundos.</span>
+                <span>{(() => {
+                  const c = (info?.conexoes || []).find((x) => x.id === conexaoQr);
+                  return c?.ultimoErro && !qrCode ? c.ultimoErro : "O QR Code expira em ~45 segundos.";
+                })()}</span>
               )}
             </div>
 
             <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
-              <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={atualizarQr}>
+              <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={atualizarQr} disabled={ocupado}>
                 <RefreshCw size={14} aria-hidden="true" /> Novo QR Code
               </button>
               <button type="button" className="vx-btn vx-btn-sm" style={{ minHeight: 44 }} onClick={() => setModalQr(false)}>
