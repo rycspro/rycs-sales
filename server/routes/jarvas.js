@@ -226,10 +226,6 @@ function contextoEmpresa(companyId) {
     "SELECT categoria, nome FROM materiais WHERE companyId = ? AND ativo = 1 ORDER BY categoria LIMIT 15"
   ).all(companyId);
 
-  const colaboradores = db.prepare(
-    "SELECT nome, funcao FROM colaboradores WHERE companyId = ? AND status = 'ativo' LIMIT 8"
-  ).all(companyId);
-
   const produtos = db.prepare(`
     SELECT titulo, dados FROM company_info_entries
     WHERE companyId = ? AND secao = 'produtos' AND status = 'salvo' LIMIT 8
@@ -266,10 +262,6 @@ function contextoEmpresa(companyId) {
       (porCat[m.categoria] = porCat[m.categoria] || []).push(m.nome);
     }
     linhas.push(`\nMateriais disponíveis: ${Object.entries(porCat).map(([c, ns]) => `${c}: ${ns.join(", ")}`).join(" | ")}`);
-  }
-
-  if (colaboradores.length > 0) {
-    linhas.push(`\nTime interno: ${colaboradores.map((c) => `${c.nome}${c.funcao ? ` (${c.funcao})` : ""}`).join(", ")}`);
   }
 
   if (campanhasRecentes.length > 0) {
