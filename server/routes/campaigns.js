@@ -16,6 +16,7 @@ import { investimentoRecomendado, capacidadeOperacional } from "../../shared/oti
 import { criarPergunta, criarCriterio } from "../../shared/qualificacaoLeads.js";
 import { normalizarConfig } from "../../shared/qualificacaoFicha.js";
 import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
+import { gerarQuizCampanha } from "../services/quizCampanha.js";
 
 const MODALIDADES_TREINAMENTO = ["sem", "recomendado", "obrigatorio"];
 import { randomBytes, createHash } from "crypto";
@@ -80,6 +81,15 @@ router.post("/campaigns/sugerir", async (req, res) => {
 // Geração de treinamento com IA para uma campanha.
 // Usa o contexto da campanha + empresa + Cérebro da Operação.
 // Devolve módulos prontos para a empresa revisar — nada é salvo automaticamente.
+// Teste de conhecimento gerado pelo motor interno a partir da campanha.
+router.post("/campaigns/quiz-ia", (req, res) => {
+  if (req.user.role !== "empresa") return res.status(403).json({ error: "Apenas empresas" });
+  const empresa = db.prepare("SELECT nome, produto, icp FROM companies WHERE id = ?").get(req.user.entityId) || {};
+  const perguntas = gerarQuizCampanha({ campanha: req.body?.campanha || {}, empresa });
+  if (!perguntas.length) return res.status(422).json({ error: "Preencha o objetivo e o público da campanha para gerar o teste." });
+  res.json({ perguntas });
+});
+
 router.post("/campaigns/treinamento", async (req, res) => {
   if (req.user.role !== "empresa") return res.status(403).json({ error: "Apenas empresas" });
 

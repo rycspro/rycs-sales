@@ -2248,10 +2248,16 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
                                     if (gerandoQuizIA) return;
                                     setGerandoQuizIA(true);
                                     const r = await api("/campaigns/quiz-ia", {
-                                      campanha: { titulo: campanha.titulo, objetivo: campanha.objetivo, treinamento: campanha.treinamento || [], matsKit: campanha.matsKitTreinamento || [] },
+                                      campanha: {
+                                        titulo: campanha.titulo, objetivo: campanha.objetivo, publico: campanha.publico, produto: campanha.produto,
+                                        funcao: campanha.funcao, modeloTrabalho: campanha.modeloTrabalho, regiao: campanha.regiao, tarefas: campanha.tarefas || {},
+                                        treinamento: campanha.treinamento || [],
+                                        materiais: todosMatKit.filter((m) => (campanha.matsKitTreinamento || []).includes(m.id)).map((m) => m.nome),
+                                      },
                                     });
                                     setGerandoQuizIA(false);
-                                    if (r?.perguntas) { setPerguntasRascunho(r.perguntas); setModalPerguntas(true); }
+                                    if (r?.perguntas?.length) { setPerguntasRascunho(r.perguntas); setModalPerguntas(true); }
+                                    else aviso(r?.error || "Não foi possível gerar o teste. Tente de novo.");
                                   }}>
                                   {gerandoQuizIA ? <><Loader size={13} style={{ animation: "spin 1s linear infinite" }} /> Gerando…</> : <><Sparkles size={13} /> Gerar teste com IA</>}
                                 </button>
