@@ -120,26 +120,44 @@ export async function criarInstancia(sellerId) {
       events: ["QRCODE_UPDATED", "CONNECTION_UPDATE", "MESSAGES_UPSERT", "MESSAGES_UPDATE", "SEND_MESSAGE"],
     };
   }
-  // Tenta criar; se já existe, a Evolution retorna a instância existente.
-  const r = await evo("/instance/create", { metodo: "POST", dados });
-  return { instanceName: r.instance?.instanceName || nome, instanceId: r.instance?.instanceId || "", hash: r.hash || "" };
+  // Instância que já existe (reconexão ou "conectar outro"): segue com ela.
+  let r;
+  try { r = await evo("/instance/create", { metodo: "POST", dados }); }
+  catch (e) {
+    if (/already in use|already exists|já existe/i.test(e.message)) return { instanceName: nome, instanceId: "", hash: "", qrCode: "" };
+    throw e;
+  }
+  return { instanceName: r.instance?.instanceName || nome, instanceId: r.instance?.instanceId || "", hash: r.hash || "", qrCode: textoQr(r.qrcode) };
 }
+
+// A Evolution v2 manda o QR como objeto ({ base64, code }) no create e no
+// webhook, e como campos soltos no /instance/connect. Sempre devolve a imagem.
+export function textoQr(v) {
+  if (!v) return "";
+  if (typeof v === "string") return v.startsWith("data:image") || /^[A-Za-z0-9+/=]{200,}$/.test(v) ? v : "";
+  return textoQr(v.base64) || textoQr(v.qrcode);
+}
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export async function buscarQrCode(sellerId) {
   // sellerId aqui é a chave do dono (profissional ou "emp_<empresa>").
   const nome = nomeInstancia(sellerId);
-  try {
-    const r = await evo(`/instance/connect/${nome}`);
-    return { base64: r.base64 || "", code: r.code || "", pairingCode: r.pairingCode || "" };
-  } catch (e) {
-    // Se instância não existe, criar e tentar de novo.
-    if (/not found|instance not/i.test(e.message)) {
-      await criarInstancia(sellerId);
-      const r = await evo(`/instance/connect/${nome}`);
-      return { base64: r.base64 || "", code: r.code || "", pairingCode: r.pairingCode || "" };
+  const pedir = async () => {
+    try { return await evo(`/instance/connect/${nome}`); }
+    catch (e) {
+      // Se instância não existe, criar e tentar de novo.
+      if (!/not found|instance not|does not exist/i.test(e.message)) throw e;
+      const criada = await criarInstancia(sellerId);
+      if (criada.qrCode) return { base64: criada.qrCode };
+      return evo(`/instance/connect/${nome}`);
     }
-    throw e;
-  }
+  };
+  // Logo depois de criar/reabrir, o Baileys leva alguns segundos para gerar o
+  // primeiro QR e o connect volta só { count: 0 }: tenta de novo por ~6s. Se
+  // ainda vier vazio, o QR chega pelo webhook QRCODE_UPDATED.
+  let r = await pedir();
+  for (let i = 0; i < 3 && !textoQr(r?.base64); i++) { await espera(2000); r = await evo(`/instance/connect/${nome}`).catch(() => r); }
+  return { base64: textoQr(r?.base64), code: r?.code || "", pairingCode: r?.pairingCode || "" };
 }
 
 export async function statusInstancia(sellerId) {
@@ -185,7 +203,7 @@ export async function conectar({ user, sellerId, companyId = "", ip }) {
 
   const chave = chaveDono(dono);
   const instancia = await criarInstancia(chave);
-  const qr = await buscarQrCode(chave);
+  const qr = instancia.qrCode ? { base64: instancia.qrCode, code: "" } : await buscarQrCode(chave);
 
   // Grava a conexão como "aguardando_qr" — o webhook de CONNECTION_UPDATE muda para "ativa".
   const conexao = salvarConexao({
@@ -198,8 +216,8 @@ export async function conectar({ user, sellerId, companyId = "", ip }) {
     userId: user.id,
     dados: { instanceId: instancia.instanceId },
   });
-  // Marca como aguardando QR Code.
-  db.prepare("UPDATE canais_conexoes SET status = 'aguardando_qr', atualizadoEm = ? WHERE id = ?").run(agora(), conexao.id);
+  // Marca como aguardando QR Code, já com o QR que veio (ou vazio até o webhook).
+  guardarQr(conexao.id, qr.base64);
 
   return { id: conexao.id, qrCode: qr.base64, code: qr.code };
 }
@@ -207,8 +225,18 @@ export async function conectar({ user, sellerId, companyId = "", ip }) {
 export async function reconectar(conexao) {
   if (conexao.canal !== "evolution") throw erroCanal("Essa conexão não é do WhatsApp pessoal.");
   const qr = await buscarQrCode(chaveConexao(conexao));
-  db.prepare("UPDATE canais_conexoes SET status = 'aguardando_qr', ultimoErro = '', atualizadoEm = ? WHERE id = ?").run(agora(), conexao.id);
+  guardarQr(conexao.id, qr.base64);
   return { id: conexao.id, qrCode: qr.base64, code: qr.code };
+}
+
+// Guarda o QR atual (ou limpa o vencido) e põe a conexão em "aguardando_qr".
+function guardarQr(conexaoId, qr) {
+  const c = db.prepare("SELECT dados FROM canais_conexoes WHERE id = ?").get(conexaoId);
+  const dados = (() => { try { return JSON.parse(c?.dados || "{}"); } catch { return {}; } })();
+  dados.qrCode = textoQr(qr);
+  dados.qrCodeEm = dados.qrCode ? agora() : null;
+  db.prepare("UPDATE canais_conexoes SET dados = ?, status = 'aguardando_qr', ultimoErro = '', atualizadoEm = ? WHERE id = ?")
+    .run(JSON.stringify(dados), agora(), conexaoId);
 }
 
 export async function desconectar(conexao) {
@@ -288,10 +316,22 @@ function tratarConexao(conexao, data) {
       .run(numero, numero, numero, numero, t, conexao.id);
     return 1;
   }
-  if (state === "close" || state === "disconnected" || state === "refused") {
+  // "refused": o QR expirou sem leitura (a Evolution desiste após algumas
+  // tentativas). Não é queda: espera a pessoa pedir um novo QR.
+  if (state === "refused") {
+    const dados = (() => { try { return JSON.parse(conexao.dados || "{}"); } catch { return {}; } })();
+    dados.qrCode = ""; dados.qrCodeEm = null;
+    db.prepare("UPDATE canais_conexoes SET dados = ?, status = 'aguardando_qr', ultimoErro = 'O QR Code expirou sem ser lido. Clique em Reconectar.', atualizadoEm = ? WHERE id = ?")
+      .run(JSON.stringify(dados), t, conexao.id);
+    return 1;
+  }
+  if (state === "close" || state === "disconnected") {
     const motivo = data?.statusReason || "";
     // statusReason 401/403 = logout intencional; não reconectar.
     const intencional = /401|403|logout|banned/i.test(String(motivo));
+    // Ainda esperando a leitura do QR: o Baileys fecha e reabre o socket para
+    // renovar o código. Não é queda; segue aguardando o QR.
+    if (!intencional && conexao.status === "aguardando_qr") return 0;
     if (intencional) {
       db.prepare("UPDATE canais_conexoes SET status = 'desconectada', ultimoErro = ?, atualizadoEm = ? WHERE id = ?")
         .run(String(motivo).slice(0, 300), t, conexao.id);
@@ -304,6 +344,8 @@ function tratarConexao(conexao, data) {
     return 1;
   }
   if (state === "connecting") {
+    // Enquanto o QR está na tela, "connecting" é o próprio pareamento.
+    if (conexao.status === "aguardando_qr") return 0;
     db.prepare("UPDATE canais_conexoes SET status = 'reconectando', atualizadoEm = ? WHERE id = ?").run(t, conexao.id);
     return 1;
   }
@@ -312,8 +354,8 @@ function tratarConexao(conexao, data) {
 
 function tratarQrCode(conexao, data) {
   // Atualiza o QR Code guardado nos dados da conexão para o frontend buscar.
-  const qr = data?.qrcode || data?.base64 || "";
-  if (!qr) return 0;
+  const qr = textoQr(data?.qrcode) || textoQr(data?.base64) || textoQr(data);
+  if (!qr || conexao.status === "ativa") return 0;
   const t = agora();
   const dadosAtuais = (() => { try { return JSON.parse(conexao.dados || "{}"); } catch { return {}; } })();
   dadosAtuais.qrCode = qr;
@@ -466,7 +508,7 @@ export function dadosConexao(sellerOuDono) {
     status: conexao.status,
     numero: conexao.numero,
     nome: conexao.nome,
-    qrCode: dados.qrCode || "",
+    qrCode: textoQr(dados.qrCode),
     qrCodeEm: dados.qrCodeEm || null,
     ultimoErro: conexao.ultimoErro,
     criadoEm: conexao.criadoEm,
@@ -482,7 +524,7 @@ export function listarConexoes(sellerOuDono) {
     return {
       id: c.id, status: c.status, numero: c.numero, nome: c.nome,
       apelido: c.apelido || "",
-      qrCode: dados.qrCode || "", qrCodeEm: dados.qrCodeEm || null,
+      qrCode: textoQr(dados.qrCode), qrCodeEm: dados.qrCodeEm || null,
       ultimoErro: c.ultimoErro, criadoEm: c.criadoEm, atualizadoEm: c.atualizadoEm,
     };
   });
