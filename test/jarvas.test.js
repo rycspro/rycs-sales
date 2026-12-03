@@ -130,7 +130,7 @@ test("voz por frase: fixas gravadas uma vez, só a frase com número da empresa 
   assert.deepEqual(segmentosDeFala("Então 10 reuniões viram R$ 15.000 em vendas. Quer quantas vezes de retorno?"),
     ["Então 10 reuniões viram R$ 15.000 em vendas.", "Quer quantas vezes de retorno?"]);
   const fixas = frasesFixas();
-  for (const f of ["Confirma?", "Mantenho?", "Quantos profissionais?", "Quer quantas vezes de retorno?", "Oi, sou o Rico.", "Posso montar?"])
+  for (const f of ["Confirma?", "Mantenho?", "Quantos profissionais?", "Quer quantas vezes de retorno?", "Oi, sou o Rico.", "Posso publicar?"])
     assert.ok(fixas.includes(f), f);
   assert.ok(!fixas.some((f) => /R\$|\d{3}/.test(f)), "nenhuma frase fixa tem valor de empresa");
   // As fixas são gravadas uma única vez (TTS), então o custo é o total de
