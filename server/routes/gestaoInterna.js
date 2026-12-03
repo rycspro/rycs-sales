@@ -15,6 +15,7 @@ import { normalizarPedido, totais, editavel } from "../../shared/pedidos.js";
 import { normalizarServicos } from "../../shared/onboarding.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { emailConviteTime } from "../services/email.js";
+import { registrarAcaoComercial } from "../services/pipelineVendas.js";
 
 const router = Router();
 
@@ -1699,6 +1700,7 @@ router.post("/gestao/closings/:id/validate", async (req, res) => {
       catch (e) { avisos.push(e.message); }
     }
     if (status === "confirmed") {
+      registrarAcaoComercial({ companyId, leadId: c.leadId || null, opportunityId: c.dealId || null, acao: "venda_realizada", origem: "Fechamentos" });
       try { aprovarPedidoDaVenda(companyId, c.id, req); } catch (e) { avisos.push(`Pedido: ${e.message}`); }
       if (cfg.automacoes.sincronizarErp && conexaoErp(companyId)) {
         try { const p = await enviarVendaAoErp(companyId, c.id, req); historico(c.id, "erp_sync", req, { notes: `Pedido enviado ao ERP${p?.erpNumero ? ` (nº ${p.erpNumero})` : ""}` }); }

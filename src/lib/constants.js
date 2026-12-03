@@ -93,8 +93,9 @@ export const NAV = {
       { key: "campanhas-tarefas", label: "Tarefas" },
     ] },
     { key: "leads", label: "Leads", Icon: Target, children: [
-      { key: "integracoes", label: "Integrações" },
       { key: "calendario", label: "Calendário" },
+      { key: "pipeline", label: "Pipeline de vendas" },
+      { key: "integracoes", label: "Integrações" },
       { key: "loja-leads", label: "Loja de Leads" },
     ] },
     { key: "conversas", label: "Atendimentos", Icon: Headphones, children: [

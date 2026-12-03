@@ -1,6 +1,7 @@
 // Calendário Comercial Integrado — CRUD de eventos, participantes e stats.
 import { Router } from "express";
 import db from "../db.js";
+import { registrarAcaoComercial } from "../services/pipelineVendas.js";
 
 const router = Router();
 
@@ -208,6 +209,7 @@ router.post("/calendario", (req, res) => {
         ins.run(eventId, p.name, p.email || null, p.phone || null, p.role || "guest", now);
       }
     }
+    if (v.companyId && v.leadId) registrarAcaoComercial({ companyId: v.companyId, leadId: v.leadId, acao: "reuniao_agendada", origem: "Calendário" });
     res.json({ success: true, id: Number(eventId) });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -221,6 +223,10 @@ router.post("/calendario/:id/status", (req, res) => {
     if (!status) return res.status(400).json({ error: "Status é obrigatório." });
     if (!eventoVisivel(req, req.params.id)) return res.status(404).json({ error: "Evento não encontrado" });
     db.prepare("UPDATE calendar_events SET status = ?, updatedAt = ? WHERE id = ?").run(status, agora(), req.params.id);
+    if (status === "completed") {
+      const ev = db.prepare("SELECT companyId, leadId FROM calendar_events WHERE id = ?").get(req.params.id);
+      if (ev?.companyId && ev?.leadId) registrarAcaoComercial({ companyId: ev.companyId, leadId: ev.leadId, acao: "reuniao_realizada", origem: "Calendário" });
+    }
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
