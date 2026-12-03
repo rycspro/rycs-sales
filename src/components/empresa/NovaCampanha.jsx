@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import CidadeEstadoSelector from "./CidadeEstadoSelector.jsx";
-import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock, Package, Wrench, BarChart3 } from "lucide-react";
+import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock, Package, Wrench, BarChart3, Rocket } from "lucide-react";
 import { api, apiPatch, API_URL } from "../../lib/api.js";
 import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
 import ConversaJarvas from "./ConversaJarvas.jsx";
@@ -4066,7 +4066,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
         <>
           <h2 className="vx-disp" style={{ fontSize: 22, margin: "0 0 8px" }}>Tudo certo?</h2>
           <p className="vx-mut" style={{ marginTop: 0, marginBottom: 16, fontSize: 13 }}>
-            Confira o resumo. A campanha será salva como rascunho — você publica quando quiser.
+            Confira o resumo e publique, ou salve como rascunho para publicar depois.
           </p>
 
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
@@ -4175,7 +4175,7 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
               </div>
             ) : (
               <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--brand)" }}>
-                <CheckCircle2 size={14} /> Tudo certo! Pode salvar.
+                <CheckCircle2 size={14} /> Tudo certo! Pode publicar.
               </div>
             )}
             {opcionais.length > 0 && (
@@ -4228,11 +4228,18 @@ export default function NovaCampanha({ emp, aoCriar, aoCancelar, aviso, iniciarC
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-            <button className="vx-btn" onClick={() => setPasso(8)}><ArrowLeft size={14} /> Voltar</button>
-            <button className="vx-btn vx-btn-primary" disabled={salvando} onClick={() => criar()}>
+          <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap", alignItems: "center" }}>
+            <button className="vx-btn" style={{ minHeight: 44 }} onClick={() => setPasso(8)}><ArrowLeft size={14} /> Voltar</button>
+            <button className="vx-btn" style={{ minHeight: 44 }} disabled={salvando} onClick={() => criar()}>
               {salvando ? "Salvando…" : <>Salvar rascunho <Check size={14} /></>}
             </button>
+            {/* Publicar: salva e segue para a publicação (plano e verba são conferidos na lista). */}
+            <button className="vx-btn vx-btn-primary" style={{ minHeight: 44 }} disabled={salvando || obrigatorias.length > 0}
+              title={obrigatorias.length > 0 ? "Resolva as pendências para publicar" : undefined}
+              onClick={() => criar(campanha, { publicar: true })}>
+              {salvando ? "Publicando…" : <>Publicar campanha <Rocket size={14} /></>}
+            </button>
+            {obrigatorias.length > 0 && <span className="vx-mut" style={{ fontSize: 12.5 }}>Resolva as pendências acima para publicar.</span>}
           </div>
         </>
       )}
