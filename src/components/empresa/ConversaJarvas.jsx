@@ -9,12 +9,8 @@ import {
   semEco, nomeAssistente, saudacao, dinheiro,
 } from "../../../shared/jarvas.js";
 
-const CHIPS_ABERTURA = [
-  { rotulo: "Fechar vendas" },
-  { rotulo: "Agendar reuniões" },
-  { rotulo: "Gerar leads" },
-  { rotulo: "Visitas presenciais" },
-];
+// A abertura é livre: o empresário explica o que precisa, sem opções prontas.
+const CHIPS_ABERTURA = [];
 
 // Conversa assistida por voz com o Rico, sem botão de falar.
 //
@@ -206,7 +202,7 @@ export default function ConversaJarvas({ emp, db, up, aviso: avisoApp, onAcompan
     }
   };
 
-  const primeiraFala = () => `${saudacao()} O que você deseja alcançar com essa campanha?`;
+  const primeiraFala = () => `${saudacao()} Me conte o que você precisa para sua empresa.`;
 
   // ---- som ---------------------------------------------------------------
 

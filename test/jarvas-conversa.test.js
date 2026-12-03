@@ -23,14 +23,51 @@ async function conversar(base, falas) {
   return r;
 }
 
+test("primeira resposta completa: resumo e pedido de autorização sem nenhuma pergunta extra", async (t) => {
+  const { base } = await subirServidor(t, { ANTHROPIC_API_KEY: "" });
+  const r = await conversar(base, ["Preciso agendar reuniões para minha empresa. Vendo um CRM com ticket médio de 3 mil para diretores comerciais."]);
+  assert.equal(r.pronto, true, r.mensagem);
+  assert.equal(r.perguntasFeitas, 2, "abertura + autorização");
+  assert.deepEqual(r.impedimentos, []);
+  assert.deepEqual(r.pendentes, []);
+  assert.match(r.mensagem, /Posso publicar/);
+  assert.equal(r.campanha.objetivoChave, "reunioes");
+  assert.equal(r.campanha.produto, "CRM");
+  assert.ok(Object.values(r.campanha.tarefas).some((v) => v > 0));
+});
+
+test("só pergunta campo obrigatório pendente e vincula a pergunta ao campo", async (t) => {
+  const { base } = await subirServidor(t, { ANTHROPIC_API_KEY: "" });
+  const r1 = await conversar(base, ["Quero vender mais"]);
+  assert.equal(r1.pronto, false);
+  assert.deepEqual(r1.pergunta.campos, ["tarefas"], JSON.stringify(r1));
+  assert.match(r1.mensagem, /valor médio de uma venda/);
+  assert.doesNotMatch(r1.mensagem, /exigência|quando você quer começar|seu time|conduzir|contatos|clientes você quer/i);
+  const r2 = await conversar(base, ["R$ 4.000"]);
+  assert.equal(r2.pronto, true, r2.mensagem);
+  assert.equal(r2.perguntasFeitas, 3);
+  assert.deepEqual(r2.impedimentos, []);
+});
+
+test("visitas presenciais pedem cidade e estado reais", async (t) => {
+  const { base } = await subirServidor(t, { ANTHROPIC_API_KEY: "" });
+  const r1 = await conversar(base, ["Quero visitas presenciais a clínicas, ticket de 2 mil"]);
+  assert.equal(r1.pronto, false);
+  assert.equal(r1.pergunta.id, "localizacao");
+  const r2 = await conversar(base, ["Campinas, SP"]);
+  assert.equal(r2.pronto, true, r2.mensagem);
+  assert.equal(r2.campanha.cidade, "Campinas");
+  assert.equal(r2.campanha.estado, "SP");
+  assert.deepEqual(r2.impedimentos, []);
+});
+
 test("conversa por texto monta a campanha inteira com poucas perguntas", async (t) => {
   const { base } = await subirServidor(t, { ANTHROPIC_API_KEY: "" });
   const r = await conversar(base, [
-    "Quero agendar reuniões", "Vendo um CRM, ticket médio de 3 mil", "Diretores comerciais de indústrias em São Paulo",
-    "Preciso de clientes novos", "Eu mesmo", "não", "5 mil",
+    "Quero agendar reuniões com diretores comerciais de indústrias, orçamento de 5 mil", "Vendo um CRM, ticket médio de 3 mil",
   ]);
   assert.equal(r.pronto, true);
-  assert.ok(r.perguntasFeitas >= 4 && r.perguntasFeitas <= 10, `perguntas: ${r.perguntasFeitas}`);
+  assert.equal(r.perguntasFeitas, 3, `perguntas: ${r.perguntasFeitas}`);
   const c = r.campanha;
   assert.equal(c.objetivoChave, "reunioes");
   assert.equal(c.produto, "CRM");
@@ -59,19 +96,19 @@ test("respostas sem sentido não passam de 10 perguntas e o impedimento é infor
   const { base } = await subirServidor(t, { ANTHROPIC_API_KEY: "" });
   const r = await conversar(base, Array(14).fill("blablabla xyz"));
   assert.equal(r.pronto, true);
-  assert.equal(r.perguntasFeitas, 10);
-  assert.ok(r.impedimentos.length > 0, "sem valor de venda, não publica: vira rascunho com o motivo");
+  assert.ok(r.perguntasFeitas <= 10);
+  assert.ok(r.impedimentos.length > 0, "sem objetivo e valor de venda, não publica: vira rascunho com o motivo");
+  assert.match(r.mensagem, /rascunho/);
 });
 
 test("uma frase responde várias perguntas e o ajuste preserva o resto", async (t) => {
   const { base } = await subirServidor(t, { ANTHROPIC_API_KEY: "" });
   const r = await conversar(base, [
     "quero agendar reuniões para escritórios de advocacia, vendo software jurídico com ticket de 2 mil, trabalho remoto, orçamento de 3 mil",
-    "Preciso de clientes novos", "Closer da RYCS", "não", "agora",
     "muda a região para Campinas",
   ]);
   assert.equal(r.pronto, true);
-  assert.ok(r.perguntasFeitas <= 6, `perguntas: ${r.perguntasFeitas}`);
+  assert.equal(r.perguntasFeitas, 2, `perguntas: ${r.perguntasFeitas}`);
   assert.equal(r.campanha.objetivoChave, "reunioes");
   assert.equal(r.campanha.modeloTrabalho, "remoto");
   assert.equal(r.campanha.orcamento, 3000);

@@ -9,7 +9,8 @@ import { montarCampanha, OBJETIVOS } from "../../shared/objetivosCampanha.js";
 import { ACOES } from "../../shared/acoes.js";
 import { FUNCOES } from "../../shared/funcoes.js";
 import { capacidadeOperacional, investimentoRecomendado } from "../../shared/otimizacaoVerba.js";
-import { conduzir, frasesFixasConversa } from "../services/ricoConversa.js";
+import { conduzir, frasesFixasConversa, PEDIDO_PUBLICACAO } from "../services/ricoConversa.js";
+import { diagnosticoCampanha } from "../../shared/campaignEngine.js";
 import { gerarICPDeterministico } from "../services/campanhaAssistida.js";
 
 // Voz do Rico (ElevenLabs).
@@ -223,7 +224,7 @@ router.post("/jarvas/voz", async (req, res) => {
 // decisões das campanhas anteriores (viram recomendação, não pergunta).
 function contextoEmpresa(companyId) {
   const emp = db.prepare(`
-    SELECT nome, produto, ticket, icp, segmento, nicho, regiao, telefoneEmpresa
+    SELECT nome, produto, ticket, icp, segmento, nicho, regiao, endereco, telefoneEmpresa
     FROM companies WHERE id = ?
   `).get(companyId) || {};
 
@@ -337,6 +338,8 @@ function montarCampanhaIA(ai, ctx) {
     estruturaComercial: "independente",
     modeloTrabalho,
     restricaoGeo: isPresencial ? "regioes" : "nenhuma",
+    cidade: isPresencial ? (ai.cidade || "") : "",
+    estado: isPresencial ? (ai.estado || "") : "",
     mercado: nacional ? "pais_todo" : "regioes_pais",
     origemLeads: ai.origemLeads || "profissional",
     fontesContatosSelecionadas: ai.origemLeads !== "profissional" && ctx.totalLeads > 0 ? ["meus-contatos"] : [],
@@ -377,16 +380,27 @@ function montarCampanhaIA(ai, ctx) {
   };
 }
 
-// Validação interna antes de oferecer a publicação: o que impediria a
-// campanha de funcionar, em linguagem de empresário.
-function impedimentos(c) {
-  const m = [];
-  if (!c.objetivo || !c.produto || !c.publico) m.push("faltam objetivo, oferta ou público");
-  if (!Object.values(c.tarefas || {}).some((v) => Number(v) > 0)) m.push("sem o valor médio da venda não dá para calcular a remuneração das atividades");
-  if (!(Number(c.orcamento) > 0)) m.push("o investimento não pôde ser calculado");
-  if ((c.modeloTrabalho === "presencial" || c.modeloTrabalho === "hibrido") && !c.regiao) m.push("falta a região de atuação");
-  return m;
+// As mesmas validações da criação manual (diagnosticoCampanha). Ficam de fora
+// só as pendências opcionais da tela manual e as regras de cadastro e saldo,
+// que a publicação já aplica (aprovação, recarga, plano).
+const PENDENCIA_OPCIONAL = new Set(["descricao", "publico", "treinamento"]);
+const FORA_DA_CAMPANHA = new Set(["empresa"]);
+
+function pendenciasManuais(c) {
+  const diag = diagnosticoCampanha(c, { statusCadastro: "aprovada", saldo: Number.MAX_SAFE_INTEGER, saldoReservado: 0 });
+  return [...diag.bloqueios, ...diag.recomendacoes.filter((r) => !PENDENCIA_OPCIONAL.has(r.campo))]
+    .filter((p) => !FORA_DA_CAMPANHA.has(p.campo));
 }
+
+// Monta a campanha com o que a conversa já tem; objetivo não informado fica
+// vazio (não é decisão que a IA tome pelo empresário).
+function campanhaParaValidar(ai, ctx) {
+  const c = montarCampanhaIA(ai, ctx);
+  if (!ai.objetivoChave) { c.objetivo = ""; c.objetivoUI = ""; }
+  return c;
+}
+
+const impedimentos = (c) => pendenciasManuais(c).map((p) => p.msg);
 
 function resumoCampanha(c) {
   const obj = OBJETIVOS[c.objetivoChave] || {};
@@ -425,11 +439,19 @@ const gravarConversa = (companyId, mensagens) => db.prepare(`INSERT INTO jarvas_
 
 function responderConversa(companyId, mensagens) {
   const ctx = contextoEmpresa(companyId);
+  // O backend decide as perguntas: só campos obrigatórios pendentes.
+  ctx.validar = (estado) => pendenciasManuais(campanhaParaValidar(estado, ctx)).map((p) => p.campo);
   const r = conduzir({ mensagens, ctx });
   if (!r.pronto) return { ...r, mensagens: mensagens.length };
-  const campanha = montarCampanhaIA(r.campanha, ctx);
+  const campanha = campanhaParaValidar(r.campanha, ctx);
   const bloqueios = impedimentos(campanha);
-  return { ...r, campanha, resumo: resumoCampanha(campanha), impedimentos: bloqueios, mensagens: mensagens.length };
+  // Pendência que só o empresário resolve e não foi resolvida: guarda o
+  // rascunho e diz o motivo, em vez de publicar.
+  const mensagem = bloqueios.length
+    ? r.mensagem.replace(PEDIDO_PUBLICACAO, `Ainda não dá para publicar: ${bloqueios.join("; ").toLowerCase()}. Posso salvar como rascunho para você completar depois?`)
+    : r.mensagem;
+  const chips = bloqueios.length ? ["Pode salvar", "Mudar algo"] : r.chips;
+  return { ...r, mensagem, chips, campanha, resumo: resumoCampanha(campanha), impedimentos: bloqueios, mensagens: mensagens.length };
 }
 
 const MAX_MENSAGENS_CONVERSA = 200;

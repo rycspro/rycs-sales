@@ -6,14 +6,16 @@
 // cadastro da empresa (produtos, cliente ideal, região, ticket, time interno)
 // e das campanhas anteriores, que viram recomendação em vez de pergunta.
 //
-// Só pergunta o essencial: objetivo, produto (se houver vários), cliente
-// ideal (se não houver no cadastro), origem dos leads, modelo de trabalho,
-// região (quando presencial) e investimento. Nunca pergunta vagas, conversão
-// ou retorno. Resposta não entendida duas vezes vira recomendação do Rico.
+// A abertura é livre ("Me conte o que você precisa para sua empresa."). Depois
+// disso, só existe pergunta quando um campo obrigatório da campanha manual,
+// aplicável à configuração atual, está pendente e depende exclusivamente do
+// empresário (objetivo, valor da venda para remunerar as atividades, cidade e
+// estado da operação presencial). O resto vem do cadastro ou dos padrões.
 
 import { OBJETIVOS } from "../../shared/objetivosCampanha.js";
 import { detectarObjetivo, extrairRegiao, extrairPublico } from "../../shared/interpretacaoCampanha.js";
 import { OBJETIVO_OPCOES, rotuloObjetivo, numeroDe, dinheiro, segmentosDeFala } from "../../shared/jarvas.js";
+import { ESTADOS_BR, CIDADES_BR } from "../../shared/localidades.js";
 
 const sem = (t) => String(t || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
 const capitalizar = (t) => (t ? t[0].toLocaleUpperCase("pt-BR") + t.slice(1) : t);
@@ -212,15 +214,6 @@ function lerComoCompra(bruto, n, pendente) {
   return null;
 }
 
-const SEM_EXIGENCIA = /\b(nao|nenhuma|nada|sem exigencia|pode seguir|tanto faz|qualquer)\b/;
-
-function lerExigencias(bruto, n, pendente) {
-  if (pendente !== "exigencias") return null;
-  if (/^(nao|nenhuma|nada|sem)\b/.test(n) || /\bpode seguir\b/.test(n)) return "";
-  const t = limpar(bruto);
-  return t.length >= 3 ? capitalizar(t.slice(0, 300)) : null;
-}
-
 const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -263,12 +256,36 @@ function lerPeriodo(n, pendente) {
   if (ini) p.inicio = ini.tipo === "imediato" ? "imediato" : ini.data;
   const fim = depois != null ? lerData(depois) : null;
   if (fim?.data) p.dataFim = fim.data;
-  if (pendente === "inicio" && !p.inicio && (SEM_EXIGENCIA.test(n) || /\bsem data\b/.test(n))) p.inicio = "imediato";
+  if (pendente === "inicio" && !p.inicio && /\bsem data\b/.test(n)) p.inicio = "imediato";
   return p;
 }
 
 // ---------------------------------------------------------------------------
-// Decisões que a IA assume sem perguntar.
+// Localização (cidade/estado), usada só quando a operação é presencial.
+
+const ESTADO_POR_NOME = ESTADOS_BR.map((e) => ({ uf: e.uf, n: sem(e.nome) }));
+const CIDADES = Object.entries(CIDADES_BR).flatMap(([uf, lista]) => lista.map((c) => ({ uf, nome: c, n: sem(c) })))
+  .sort((a, b) => b.n.length - a.n.length);
+const contemPalavra = (texto, termo) => new RegExp(`(^|[^a-z0-9])${termo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texto);
+
+// "Campinas/SP", "em Belo Horizonte", "Minas Gerais": cidade e UF reais.
+export function lerLocal(texto) {
+  const bruto = String(texto || "");
+  const n = sem(bruto);
+  if (!n) return {};
+  const sigla = bruto.match(/\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/);
+  let uf = sigla?.[1] || null;
+  const cidade = CIDADES.find((c) => (!uf || c.uf === uf) && contemPalavra(n, c.n));
+  if (!uf) uf = cidade?.uf || ESTADO_POR_NOME.find((e) => contemPalavra(n, e.n))?.uf || null;
+  const r = {};
+  if (uf) r.estado = uf;
+  if (cidade && cidade.uf === uf) r.cidade = cidade.nome;
+  return r;
+}
+
+// ---------------------------------------------------------------------------
+// Preenchimento automático: dados da empresa, cadastro e padrões da versão
+// manual. Nada que dependa de decisão do empresário é inventado aqui.
 
 const PRESENCIAL = (e) => e.modeloTrabalho === "presencial" || e.modeloTrabalho === "hibrido";
 
@@ -284,14 +301,25 @@ function decidirSozinho(estado, ctx) {
   const obj = OBJETIVOS[e.objetivoChave];
   if (!e.produto) {
     if (ctx.produtos.length === 1) e.produto = ctx.produtos[0].nome;
-    else if (!ctx.produtos.length && ctx.emp.produto) e.produto = ctx.emp.produto;
+    else if (ctx.produtos.length) e.produto = ctx.produtos.map((p) => p.nome).join(", ");
+    else if (ctx.emp.produto) e.produto = ctx.emp.produto;
   }
+  if (!e.ticket) { const t = ticketConhecido(e, ctx); if (t) e.ticket = t; }
   if (!e.publico && ctx.emp.icp) { e.publico = ctx.emp.icp; e._publicoDoCadastro = true; }
   if (e.objetivoChave === "reativacao" && !e.origemLeads) e.origemLeads = "empresa";
   if (obj?.usaVisitasPorDia && !e.modeloTrabalho) e.modeloTrabalho = "presencial";
-  if (e.modeloTrabalho && !PRESENCIAL(e) && !e.regiao) e.regiao = ctx.emp.regiao || "Todo o Brasil";
-  // Sem time interno cadastrado, a equipe é da RYCS: não há o que perguntar.
+  // Cidade e estado: o que foi dito na conversa, senão o endereço da empresa.
+  if (PRESENCIAL(e) && (!e.cidade || !e.estado)) {
+    const dito = lerLocal(e.regiao);
+    const cadastro = lerLocal(`${ctx.emp.endereco || ""} ${ctx.emp.regiao || ""}`);
+    const fonte = dito.estado ? dito : cadastro;
+    if (!e.estado && fonte.estado) e.estado = fonte.estado;
+    if (!e.cidade && fonte.cidade && fonte.estado === e.estado) e.cidade = fonte.cidade;
+    if (!e.regiao && e.cidade) e.regiao = `${e.cidade}/${e.estado}`;
+  }
+  if (!PRESENCIAL(e) && !e.regiao) e.regiao = ctx.emp.regiao || "Todo o Brasil";
   if (!e.origemProfissionais && !ctx.time?.length) e.origemProfissionais = "rycs";
+  if (!e.origemLeads) e.origemLeads = ctx.anteriores[0]?.origemLeads || "profissional";
   // Base própria sem nenhum contato importado: os profissionais também buscam.
   if (e.origemLeads === "empresa" && ctx.totalLeads === 0) { e.origemLeads = "ambos"; e._semBase = true; }
   const ant = ctx.anteriores[0];
@@ -299,242 +327,198 @@ function decidirSozinho(estado, ctx) {
   return e;
 }
 
-// Padrão seguro quando a pessoa não sabe, não foi entendida duas vezes ou o
-// limite de perguntas chegou. `null` = não existe padrão seguro.
-function recomendar(campo, estado, ctx) {
-  const ant = ctx.anteriores[0] || {};
-  switch (campo) {
-    case "objetivo": return { objetivoChave: "reunioes" };
-    case "oferta": {
-      const p = {};
-      if (!estado.produto) p.produto = ctx.produtos.map((x) => x.nome).join(", ") || ctx.emp.produto || "";
-      return p;
-    }
-    case "clientes": {
-      const p = {};
-      if (!estado.publico) p.publico = ctx.emp.segmento ? `Empresas do segmento ${ctx.emp.segmento}` : "Empresas com potencial de compra do produto";
-      if (!estado.regiao) p.regiao = ctx.emp.regiao || ant.regiao || "Todo o Brasil";
-      return p;
-    }
-    case "origemLeads": return { origemLeads: ant.origemLeads || (estado.objetivoChave === "reativacao" ? "empresa" : "profissional") };
-    case "reunioes": return { quemReunioes: "empresa" };
-    case "compra": return { comoCompra: "Direto com o profissional" };
-    case "equipe": return { origemProfissionais: "rycs" };
-    case "exigencias": return { exigencias: "", modeloTrabalho: estado.modeloTrabalho || ant.modeloTrabalho || "remoto" };
-    case "orcamento": return { orcamento: 0 };
-    case "inicio": return { inicio: "imediato" };
-    default: return {};
-  }
-}
-
-// Perguntas na ordem de importância. `essencial`: sempre perguntada se faltar.
-// As demais só entram enquanto a conversa está dentro da meta de perguntas.
-const BLOCOS = [
-  { id: "objetivo", essencial: true, falta: (e) => !e.objetivoChave },
-  { id: "oferta", essencial: true, falta: (e, ctx) => !e.produto || !ticketConhecido(e, ctx) },
-  { id: "clientes", essencial: true, falta: (e) => !e.publico || (PRESENCIAL(e) && !e.regiao) },
-  { id: "origemLeads", essencial: true, falta: (e) => !e.origemLeads },
-  { id: "reunioes", essencial: true, falta: (e) => ["reunioes", "prospeccao", "completa", "leads"].includes(e.objetivoChave) && !e.quemReunioes },
-  { id: "compra", essencial: false, falta: (e) => e.objetivoChave === "vendas" && !e.comoCompra },
-  { id: "equipe", essencial: false, falta: (e) => !e.origemProfissionais },
-  { id: "exigencias", essencial: false, falta: (e) => e.exigencias == null },
-  { id: "orcamento", essencial: true, falta: (e) => e.orcamento == null },
-  { id: "inicio", essencial: false, falta: (e) => !e.inicio },
-];
-
-// Meta de 4 a 6 perguntas; teto absoluto de 10 contando a confirmação.
-export const LIMITE_PERGUNTAS = 10;
-const META_PERGUNTAS = 6;
-
-function proximoBloco(e, ctx, feitas) {
-  for (const b of BLOCOS) {
-    if (!b.falta(e, ctx) || e._pulados?.[b.id]) continue;
-    if (b.essencial || feitas < META_PERGUNTAS) return b.id;
-  }
-  return null;
-}
-
-// Tudo que ainda falta (inclusive opcional) recebe o padrão seguro.
-function completarComPadroes(e, ctx) {
-  let r = e;
-  for (const b of BLOCOS) if (b.falta(r, ctx) && !r._pulados?.[b.id]) r = decidirSozinho({ ...r, ...recomendar(b.id, r, ctx) }, ctx);
-  return r;
-}
-
 // ---------------------------------------------------------------------------
-// Perguntas e reações.
+// Controle das perguntas pelos campos obrigatórios da campanha manual.
+//
+// O validador (`ctx.validar`) monta a campanha e roda as mesmas validações da
+// criação manual, devolvendo os identificadores dos campos obrigatórios
+// pendentes. Só viram pergunta os campos que dependem exclusivamente do
+// empresário; o resto é preenchido sozinho ou vira impedimento.
 
-function perguntar(campo, e, ctx) {
-  const obj = OBJETIVOS[e.objetivoChave];
-  switch (campo) {
+// Campo da campanha manual → pergunta que o resolve.
+const PERGUNTA_DO_CAMPO = { objetivo: "objetivo", tarefas: "tarefas", cidade: "localizacao", estado: "localizacao", regiao: "localizacao" };
+const ORDEM = ["objetivo", "tarefas", "localizacao"];
+
+function pendenciasPadrao(e, ctx) {
+  const p = [];
+  if (!e.objetivoChave) p.push("objetivo");
+  if (!ticketConhecido(e, ctx)) p.push("tarefas");
+  if (PRESENCIAL(e)) { if (!e.estado) p.push("estado"); if (!e.cidade) p.push("cidade"); }
+  return p;
+}
+
+function camposPendentes(e, ctx) {
+  return (typeof ctx.validar === "function" ? ctx.validar(e) : pendenciasPadrao(e, ctx)) || [];
+}
+
+// Próxima pergunta autorizada: campo obrigatório, aplicável, pendente, sem
+// valor automático e ainda não dado como impossível nesta conversa.
+function proximaPergunta(e, ctx) {
+  const pendentes = camposPendentes(e, ctx);
+  const perguntas = new Set(pendentes.map((c) => PERGUNTA_DO_CAMPO[c]).filter(Boolean));
+  const id = ORDEM.find((q) => perguntas.has(q) && !e._pulados?.[q]) || null;
+  return { id, campos: id ? pendentes.filter((c) => PERGUNTA_DO_CAMPO[c] === id) : [], pendentes };
+}
+
+export const LIMITE_PERGUNTAS = 10;
+
+function perguntar(id, e, ctx) {
+  switch (id) {
     case "objetivo":
-      return { texto: "O que você deseja alcançar com essa campanha?", chips: ["Fechar vendas", "Agendar reuniões", "Gerar leads", "Visitas presenciais"] };
-    case "oferta": {
-      if (!e.produto)
-        return { texto: "O que você quer vender nessa campanha e qual é o valor médio de uma venda?", chips: [...ctx.produtos.slice(0, 3).map((p) => p.nome), "Todos"] };
-      return { texto: `Qual é o valor médio de uma venda${e.produto ? ` de ${e.produto}` : ""}?`, chips: ["R$ 500", "R$ 2.000", "R$ 10.000"] };
+      return { texto: "Qual resultado você quer que os profissionais entreguem nessa campanha?", chips: OBJETIVO_OPCOES.filter((o) => ["vendas", "reunioes", "leads", "visitas"].includes(o.valor)).map((o) => o.label) };
+    case "tarefas": {
+      // Opções só dos preços cadastrados nos produtos da empresa.
+      const precos = [...new Set(ctx.produtos.map((p) => Number(p.preco)).filter((v) => v > 0))].slice(0, 4);
+      return { texto: `Qual é o valor médio de uma venda${e.produto ? ` de ${e.produto}` : ""}? Com ele eu calculo quanto pagar por cada atividade.`, chips: precos.map((v) => dinheiro(v)) };
     }
-    case "clientes":
-      if (e.publico && PRESENCIAL(e)) return { texto: "Em quais cidades ou regiões os profissionais vão atuar?", chips: [ctx.emp.regiao].filter(Boolean) };
-      return { texto: "Quem são os clientes que você quer alcançar e em quais regiões?", chips: [] };
-    case "origemLeads":
-      return { texto: "Você já tem contatos para trabalhar ou os profissionais precisam encontrar clientes novos?",
-        chips: ["Tenho contatos", "Preciso de clientes novos", "Os dois"] };
-    case "reunioes":
-      return { texto: "Quem vai conduzir as reuniões agendadas: você ou seu time, ou um closer da RYCS?", chips: ["Eu ou meu time", "Closer da RYCS"] };
-    case "compra":
-      return { texto: "Como o cliente fecha a compra: pelo site, com o seu time ou direto com o profissional?", chips: ["Pelo site", "Com meu time", "Direto com o profissional"] };
-    case "equipe":
-      return { texto: "Você quer usar seu próprio time, profissionais da RYCS ou os dois?", chips: ["Meu time", "Profissionais da RYCS", "Os dois"] };
-    case "exigencias":
-      return { texto: `Tem alguma exigência para os profissionais ou para o trabalho? Por exemplo: ${obj?.usaVisitasPorDia ? "experiência ou horário" : "presencial, experiência ou horário"}.`,
-        chips: ["Não, pode seguir", obj?.usaVisitasPorDia ? "Com experiência" : "Presencial", "Com experiência"].filter((v, i, a) => a.indexOf(v) === i) };
-    case "orcamento":
-      return { texto: "Quanto você deseja investir nessa campanha? Se preferir, eu recomendo um valor.", chips: ["Recomende um valor", "R$ 2.000", "R$ 5.000", "R$ 10.000"] };
-    case "inicio":
-      return { texto: "Quando você quer começar? Existe uma data limite?", chips: ["Começar agora", "Semana que vem", "Próximo mês"] };
+    case "localizacao": {
+      const cad = lerLocal(`${ctx.emp.endereco || ""} ${ctx.emp.regiao || ""}`);
+      const chip = cad.cidade && cad.estado ? [`${cad.cidade}/${cad.estado}`] : [];
+      if (e.estado && !e.cidade) return { texto: `Em qual cidade de ${e.estado} os profissionais vão atuar?`, chips: chip.filter((c) => c.endsWith(`/${e.estado}`)) };
+      return { texto: "Em qual cidade e estado os profissionais vão atuar?", chips: chip };
+    }
     default:
       return { texto: "", chips: [] };
   }
 }
 
-function pedirDeNovo(campo, e, ctx) {
-  const q = perguntar(campo, e, ctx);
+function pedirDeNovo(id, e, ctx) {
+  const q = perguntar(id, e, ctx);
   const dica = {
-    objetivo: "Pode ser fechar vendas, agendar reuniões, gerar leads, visitas ou reativar clientes.",
-    oferta: "Diga o valor médio de uma venda, por exemplo \"R$ 3.000\".",
-    origemLeads: "Me diz se você já tem uma lista de contatos ou se precisa de clientes novos.",
-    reunioes: "Você ou seu time, ou um closer da RYCS?",
-    orcamento: "Diga um valor, ou \"recomende um valor\".",
-    inicio: "Pode ser \"agora\", uma data ou \"semana que vem\".",
-  }[campo];
+    objetivo: "Pode ser fechar vendas, agendar reuniões, gerar leads ou visitas presenciais.",
+    tarefas: "Diga o valor médio de uma venda, por exemplo \"R$ 3.000\".",
+    localizacao: "Diga a cidade e o estado, por exemplo \"Campinas, SP\".",
+  }[id];
   return { texto: `Não entendi bem. ${dica || q.texto}`, chips: q.chips };
 }
 
-function reagir(patch, e, ctx, recomendados) {
+function reagir(patch, e) {
   const frases = [];
   if (patch.objetivoChave) {
     const obj = OBJETIVOS[e.objetivoChave];
     frases.push(`${rotuloObjetivo(e.objetivoChave)}: vou usar ${obj?.funcao?.toUpperCase() || "um profissional"}.`);
   }
   if (patch.ticket) frases.push(`Venda média de ${dinheiro(e.ticket)}.`);
-  if (patch.origemLeads) frases.push(e._semBase ? "Você ainda não tem contatos importados, então os profissionais também vão buscar clientes novos." : `Certo, ${ORIGEM_ROTULO[e.origemLeads]}.`);
-  if (patch.regiao && patch.publico) frases.push(sem(e.publico).includes(sem(e.regiao)) ? `Clientes: ${e.publico}.` : `Clientes: ${e.publico}, em ${e.regiao}.`);
-  if (patch.orcamento != null) frases.push(e.orcamento > 0 ? `Investimento de ${dinheiro(e.orcamento)}.` : "Eu recomendo o investimento pelo seu ticket.");
-  for (const c of recomendados) {
-    if (c === "orcamento" || c === "inicio" || c === "exigencias") continue;
-    const v = { objetivo: rotuloObjetivo(e.objetivoChave).toLowerCase(), origemLeads: ORIGEM_ROTULO[e.origemLeads], clientes: e.regiao, reunioes: "reuniões com seu time" }[c];
-    if (v) frases.push(`Vou seguir com ${v}; dá para mudar antes de publicar.`);
-  }
+  if ((patch.regiao || patch.cidade) && e.cidade) frases.push(`Atuação em ${e.cidade}/${e.estado}.`);
   return frases.join(" ");
 }
 
-// ---------------------------------------------------------------------------
-// Replay da conversa inteira, com o contador de perguntas.
+const CAMPOS_ESTADO = ["objetivoChave", "produto", "ticket", "publico", "regiao", "cidade", "estado", "origemLeads", "modeloTrabalho", "orcamento", "canais",
+  "nivelExperiencia", "origemProfissionais", "titulo", "quemReunioes", "comoCompra", "inicio", "dataFim"];
 
-const CAMPOS_ESTADO = ["objetivoChave", "produto", "ticket", "publico", "regiao", "origemLeads", "modeloTrabalho", "orcamento", "canais",
-  "nivelExperiencia", "origemProfissionais", "titulo", "quemReunioes", "comoCompra", "exigencias", "inicio", "dataFim"];
+export const ABERTURA = "Me conte o que você precisa para sua empresa.";
+export const PEDIDO_PUBLICACAO = "Sua campanha está pronta. Confira o resumo. Posso publicar com essas configurações?";
 
 // Frases fixas da conversa (sem dado da empresa), gravadas uma vez na voz.
 export function frasesFixasConversa() {
   const ctx = { emp: {}, produtos: [], anteriores: [], time: [], totalLeads: 0 };
-  const textos = BLOCOS.flatMap((b) => [perguntar(b.id, {}, ctx).texto, pedirDeNovo(b.id, {}, ctx).texto]);
-  textos.push("Sua campanha está pronta. Confira o resumo. Posso publicar com essas configurações?", "Publicando sua campanha.", "Sua campanha foi publicada com sucesso!");
+  const textos = [ABERTURA, ...ORDEM.flatMap((id) => [perguntar(id, {}, ctx).texto, pedirDeNovo(id, {}, ctx).texto])];
+  textos.push(PEDIDO_PUBLICACAO, "Publicando sua campanha.", "Sua campanha foi publicada com sucesso!");
   return [...new Set(textos.flatMap((t) => segmentosDeFala(t)).filter((f) => f && !/R\$/.test(f)))];
 }
 
 // Como a frase é lida conforme a pergunta em aberto.
-function modoLeitura(pendente, e) {
-  if (pendente === "oferta") return e.produto ? "ticket" : "produto";
-  if (pendente === "clientes") return e.publico ? "regiao" : "publico";
-  if (pendente === "exigencias") return "modeloTrabalho";
-  return pendente;
+const MODO_LEITURA = { objetivo: "objetivo", tarefas: "oferta", localizacao: "regiao" };
+
+// Produto dito livremente ("vendo software jurídico com ticket de 2 mil").
+function produtoLivre(bruto) {
+  const m = bruto.match(/\b(?:vendo|vendemos|comercializo|comercializamos|ofere[cç]o|oferecemos|trabalho com|trabalhamos com)\s+(?:(?:um|uma|o|a|os|as)\s+)?([^,.;!?]+)/i);
+  if (!m) return null;
+  const t = m[1].split(/\s+(?:com |e |de |por |a |para |pra )?(?:ticket|valor|pre[cç]o|que custa|custa|r\$|m[eé]dia)|\s+(?:para|pra|em|no|na)\s/i)[0].trim();
+  return t.length >= 2 && t.length <= 80 && /[a-zà-ú]{2}/i.test(t) ? capitalizar(t) : null;
 }
 
+// Replay da conversa inteira. O backend decide se existe pergunta autorizada.
 export function conduzir({ mensagens = [], ctx }) {
   let estado = decidirSozinho({}, ctx);
-  // A abertura já é a primeira pergunta.
-  let feitas = 1;
-  let pendente = proximoBloco(estado, ctx, feitas);
+  let feitas = 1; // a abertura
+  let pendente = "abertura";
   const tentativas = {};
-  let ultimo = { patch: {}, recomendados: [], naoEntendeu: false, ajuste: false };
+  let ultimo = { patch: {}, naoEntendeu: false, ajuste: false };
   let limiteAtingido = false;
+  let pronto = false;
 
   for (const texto of mensagens) {
-    const ajuste = pendente == null;
+    const ajuste = pronto;
     const n = sem(texto);
-    const patch = interpretar(texto, modoLeitura(pendente, estado), estado, ctx);
-    const tk = lerTicket(texto, n, pendente);
+    const perguntaAberta = pendente === "abertura" || ajuste ? null : pendente;
+    const patch = interpretar(texto, MODO_LEITURA[perguntaAberta] || null, estado, ctx);
+    if (!patch.produto) { const p = produtoLivre(texto); if (p) patch.produto = p; }
+    const tk = lerTicket(texto, n, perguntaAberta === "tarefas" ? "oferta" : null);
     if (tk) patch.ticket = tk;
-    const quem = lerQuemReunioes(n, pendente);
-    if (quem && (pendente === "reunioes" || ajuste)) patch.quemReunioes = quem;
-    const compra = lerComoCompra(texto, n, pendente);
+    if (/\b(reunio\w*|closer)\b/.test(n)) { const quem = lerQuemReunioes(n, null); if (quem) patch.quemReunioes = quem; }
+    const compra = lerComoCompra(texto, n, null);
     if (compra) patch.comoCompra = compra;
-    const exig = lerExigencias(texto, n, pendente);
-    if (exig != null) patch.exigencias = exig;
-    Object.assign(patch, lerPeriodo(n, pendente));
-    // Depois do resumo, uma data sozinha ("semana que vem") ajusta o início.
+    Object.assign(patch, lerPeriodo(n, null));
     if (ajuste && !patch.inicio) { const d = lerData(n); if (d) patch.inicio = d.tipo === "imediato" ? "imediato" : d.data; }
-    if (pendente === "orcamento" && /\brecomend\w*\b/.test(n)) patch.orcamento = 0;
+    // Local dito na conversa substitui o anterior.
+    const local = lerLocal(patch.regiao || (perguntaAberta === "localizacao" ? texto : ""));
+    if (local.estado) { patch.estado = local.estado; delete estado.cidade; }
+    if (local.cidade) patch.cidade = local.cidade;
+    if (patch.modeloTrabalho && !PRESENCIAL({ modeloTrabalho: patch.modeloTrabalho })) { delete estado.cidade; delete estado.estado; }
 
     estado = { ...estado, ...patch };
     if (patch.publico) delete estado._publicoDoCadastro;
-    const recomendados = [];
-    let naoEntendeu = false;
-    const campoPerguntado = pendente;
-
-    if (pendente && BLOCOS.find((b) => b.id === pendente).falta(decidirSozinho(estado, ctx), ctx)) {
-      const saudacao = SAUDACAO.test(n) && !Object.keys(patch).length;
-      if (!saudacao) tentativas[pendente] = (tentativas[pendente] || 0) + 1;
-      if (saudacao) { /* só repete a pergunta */ } else if (NAO_SEI.test(n) || tentativas[pendente] >= MAX_TENTATIVAS || (pendente === "exigencias" && SEM_EXIGENCIA.test(n))) {
-        Object.assign(estado, recomendar(pendente, estado, ctx));
-        recomendados.push(pendente);
-        // Sem padrão seguro (ex.: valor da venda): não insiste mais.
-        if (BLOCOS.find((b) => b.id === pendente).falta(decidirSozinho(estado, ctx), ctx)) estado._pulados = { ...estado._pulados, [pendente]: true };
-      } else if (!Object.keys(patch).length) naoEntendeu = true;
-    }
+    if (patch.ticket || patch.produto) delete estado._pulados?.tarefas;
     estado = decidirSozinho(estado, ctx);
-    pendente = ajuste ? null : proximoBloco(estado, ctx, feitas);
-    // Teto absoluto: a próxima fala precisa ser a confirmação.
-    if (pendente && feitas >= LIMITE_PERGUNTAS - 1) {
-      estado = completarComPadroes(estado, ctx);
-      pendente = null;
-      limiteAtingido = true;
+
+    let naoEntendeu = false;
+    const campoPerguntado = perguntaAberta;
+    // A pergunta feita continua pendente? Tenta mais uma vez; na segunda
+    // falha (ou "não sei") não insiste e não inventa o valor.
+    if (perguntaAberta && proximaPergunta(estado, ctx).id === perguntaAberta) {
+      const saudacao = SAUDACAO.test(n) && !Object.keys(patch).length;
+      if (!saudacao) tentativas[perguntaAberta] = (tentativas[perguntaAberta] || 0) + 1;
+      if (!saudacao && (NAO_SEI.test(n) || tentativas[perguntaAberta] >= MAX_TENTATIVAS)) estado._pulados = { ...estado._pulados, [perguntaAberta]: true };
+      else if (!saudacao) naoEntendeu = true;
     }
-    if (pendente) feitas += 1;
-    else if (!ajuste) feitas += 1;
+
+    const prox = proximaPergunta(estado, ctx);
+    // Teto absoluto: a última fala precisa ser o pedido de autorização.
+    if (prox.id && feitas < LIMITE_PERGUNTAS - 1) {
+      pendente = prox.id;
+      pronto = false;
+      feitas += 1;
+    } else {
+      if (prox.id) limiteAtingido = true;
+      pendente = null;
+      if (!pronto) feitas += 1; // o pedido de autorização
+      pronto = true;
+    }
     const querMudar = ajuste && !Object.keys(patch).length && /\b(mudar|alterar|trocar|ajustar)( algo| uma coisa)?$/.test(n);
-    ultimo = { patch, recomendados, naoEntendeu, ajuste, querMudar, campoPerguntado };
+    ultimo = { patch, naoEntendeu: naoEntendeu && !pronto, ajuste, querMudar, campoPerguntado };
   }
 
-  // Sem nenhuma mensagem: a pergunta de abertura.
-  const pronto = pendente == null;
-  if (pronto) estado = completarComPadroes(estado, ctx);
-
   let mensagem, chips;
-  if (ultimo.naoEntendeu && !pronto) {
-    ({ texto: mensagem, chips } = pedirDeNovo(ultimo.campoPerguntado, estado, ctx));
+  if (!mensagens.length) {
+    mensagem = ABERTURA; chips = [];
+  } else if (ultimo.naoEntendeu && pendente === ultimo.campoPerguntado) {
+    ({ texto: mensagem, chips } = pedirDeNovo(pendente, estado, ctx));
   } else if (pronto && ultimo.querMudar) {
     mensagem = "O que você quer mudar? Pode ser o objetivo, o público, a região, a origem dos contatos, o investimento ou a data de início.";
     chips = [];
   } else if (pronto) {
-    const reacao = ultimo.ajuste ? (Object.keys(ultimo.patch).length ? "Feito." : "Não entendi a mudança. Diga, por exemplo, \"muda a região para Campinas\".") : reagir(ultimo.patch, estado, ctx, ultimo.recomendados);
-    mensagem = [reacao, "Sua campanha está pronta. Confira o resumo. Posso publicar com essas configurações?"].filter(Boolean).join(" ");
+    const reacao = ultimo.ajuste ? (Object.keys(ultimo.patch).length ? "Feito." : "Não entendi a mudança. Diga, por exemplo, \"muda a região para Campinas\".") : reagir(ultimo.patch, estado);
+    mensagem = [reacao, PEDIDO_PUBLICACAO].filter(Boolean).join(" ");
     chips = ["Pode publicar", "Mudar algo"];
   } else {
     const q = perguntar(pendente, estado, ctx);
-    mensagem = [reagir(ultimo.patch, estado, ctx, ultimo.recomendados), q.texto].filter(Boolean).join(" ");
+    mensagem = [reagir(ultimo.patch, estado), q.texto].filter(Boolean).join(" ");
     chips = q.chips;
   }
 
   const campanha = {};
   for (const k of CAMPOS_ESTADO) if (estado[k] != null) campanha[k] = estado[k];
+  const atual = proximaPergunta(estado, ctx);
 
   return {
     mensagem,
     chips: chips.slice(0, 4),
     campanha,
-    pendentes: BLOCOS.filter((b) => b.falta(estado, ctx)).map((b) => b.id),
+    // Campos obrigatórios da campanha manual ainda pendentes e a pergunta
+    // (com os campos a que está vinculada) autorizada pelo backend.
+    pendentes: atual.pendentes,
+    pergunta: pronto ? null : { id: pendente, campos: atual.campos },
     pronto,
     perguntasFeitas: Math.min(feitas, LIMITE_PERGUNTAS),
     limitePerguntas: LIMITE_PERGUNTAS,
