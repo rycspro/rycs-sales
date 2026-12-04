@@ -1067,6 +1067,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     <CampaignDetail
       campanha={existente}
       db={db}
+      pais={emp?.pais}
       onVoltar={() => setModo("lista")}
       onEditar={() => { setEdicao({ ...existente }); setModo("editor"); }}
       onStatus={mudarStatus}

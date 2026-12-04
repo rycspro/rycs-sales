@@ -20,7 +20,7 @@ import { rotaPaises } from "../../../shared/oportunidades.js";
 import { PAISES, bandeiraPais } from "../../../shared/paises.js";
 import { ModalSaldo } from "./PagamentosEmpresa.jsx";
 import {
-  MODELOS_TRABALHO, RESTRICOES_GEO, MERCADOS, ORIGENS_LEAD, CANAIS,
+  MODELOS_TRABALHO, RESTRICOES_GEO, MERCADOS, rotuloMercado, ORIGENS_LEAD, CANAIS,
   NIVEIS_EXPERIENCIA, PROCESSOS_ADMISSAO, OBJETIVOS_UI, ORDEM_OBJETIVOS_UI,
   ACOES_DISPONIVEIS, SUGESTOES_ACOES, ORIGENS_PROFISSIONAIS, SELECAO_RAPIDA,
   regrasLocalizacao, camposVisiveis, diagnosticoCampanha, migrarCampanhaAntiga,
@@ -1081,6 +1081,14 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const _passoSalvo = Math.min(Math.max(Number(_rawPasso) || 0, 0), PASSOS.length - 1);
   const [passo, _setPasso] = useState(rascunhoCampanhaInicial ? _passoSalvo : (iniciarComIA ? 1 : 0));
   const [etapaConfirmacao, setEtapaConfirmacao] = useState(false);
+  // Maior etapa já alcançada (marcada como feita na trilha). Antes de a campanha existir, só dá para ir até ela.
+  const [passoMax, setPassoMax] = useState(passo);
+  useEffect(() => { setPassoMax((m) => Math.max(m, passo)); }, [passo]);
+  const trilhaRef = useRef(null);
+  useEffect(() => { // no celular a trilha rola: mantém a etapa atual visível
+    const nav = trilhaRef.current, el = nav?.querySelector('[aria-current="step"]');
+    if (nav && el && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = el.offsetLeft - nav.clientWidth / 2 + el.offsetWidth / 2;
+  }, [passo]);
   const setPasso = (p) => { _setPasso(p); setEtapaConfirmacao(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const [campanha, setCampanha] = useState(rascunho || rascunhoSalvo.current?.campanha || null);
   // id do registro persistente no banco (DRAFT). Existe desde a primeira
@@ -1594,15 +1602,25 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
 
   // `alvo` permite salvar a campanha recém-montada pela Rico antes de o estado
   // do React refletir; `publicar` pede à lista que publique logo em seguida.
-  // Nunca deixa a tela presa em "Publicando…": qualquer falha no caminho
-  // libera os botões e mostra o motivo.
+  // Publicar/salvar nunca pode ficar preso em "Publicando…": se uma requisição
+  // falhar ou demorar demais, o botão volta e a empresa vê o motivo.
   const criar = async (alvo = campanha, opcoes = {}) => {
-    try { return await criarCampanha(alvo, opcoes); } catch (err) {
-      console.error("[criar campanha]", err);
-      aviso(`Não foi possível concluir (${err?.message || "erro inesperado"}). Tente de novo; seu rascunho está salvo.`);
-    } finally { setSalvando(false); }
+    let limite;
+    try {
+      await Promise.race([
+        criarCampanha(alvo, opcoes),
+        new Promise((_, rej) => { limite = setTimeout(() => rej(new Error("tempo")), 60000); }),
+      ]);
+    } catch (e) {
+      console.error("[nova campanha] falha ao salvar/publicar", e);
+      setSalvando(false);
+      aviso(e?.message === "tempo"
+        ? "O servidor demorou para responder. Sua campanha está salva como rascunho; tente publicar de novo."
+        : "Não foi possível concluir agora. Verifique a conexão e tente de novo.");
+    } finally {
+      clearTimeout(limite);
+    }
   };
-
   const criarCampanha = async (alvo = campanha, { publicar = false } = {}) => {
     const campanha = alvo;
     if (!campanha?.titulo?.trim()) { if (publicar) setPasso(2); return aviso("Dê um título à campanha."); }
@@ -1703,9 +1721,15 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     if (!campanha) { (aoSair || aoCancelar)?.(); return; }
     setSalvando(true);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    const res = await garantirRascunhoPersistido(campanha);
-    if (res.error) { setSalvando(false); return aviso(res.error); }
-    await gravarRelacionamentos(res.id, campanha);
+    try {
+      const res = await garantirRascunhoPersistido(campanha);
+      if (res.error) { setSalvando(false); return aviso(res.error); }
+      await gravarRelacionamentos(res.id, campanha);
+    } catch (e) {
+      console.error("[nova campanha] falha ao salvar", e);
+      setSalvando(false);
+      return aviso("Não foi possível salvar agora. Verifique a conexão e tente de novo.");
+    }
     setSalvando(false);
     seqSalvoRef.current = ++seqRef.current;
     setEstadoSalvamento("salvo");
@@ -1746,7 +1770,20 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
       {!(iniciarComIA && passo === 1) && (
         <div className="vx-wizard-stepper">
           <div className="vx-ws-label">Etapa {passo + 1} de {PASSOS.length}</div>
-          <div className="vx-ws-bar"><div className="vx-ws-bar-fill" style={{ width: `${((passo) / (PASSOS.length - 1)) * 100}%` }} /></div>
+          <nav ref={trilhaRef} className="vx-ws-steps vx-ws-nav" aria-label="Etapas da campanha">
+            {PASSOS_CURTOS.map((nome, i) => {
+              const estado = i === passo ? "active" : i <= passoMax ? "done" : "todo";
+              const clicavel = i !== passo && (!!campanha || i <= passoMax); // com a campanha criada, pula para qualquer etapa
+              return (
+                <button key={nome} type="button" className="vx-ws-step" data-state={estado} disabled={!clicavel && i !== passo}
+                  aria-current={i === passo ? "step" : undefined} title={PASSOS[i]}
+                  onClick={() => { if (clicavel) setPasso(i); }}>
+                  <span className="vx-ws-circle">{i < passoMax && i !== passo ? <Check size={14} /> : i + 1}</span>
+                  <span className="vx-ws-title">{nome}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
       )}
 
@@ -2557,7 +2594,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
             <div style={{ display: "grid", gap: 8 }}>
               {[
-                { id: "pais_todo", label: "Em todo o meu país", icon: MapPin, subtitle: "O profissional pode atuar em qualquer estado ou cidade." },
+                { id: "pais_todo", label: rotuloMercado("pais_todo", emp?.pais), icon: MapPin, subtitle: "O profissional pode atuar em qualquer estado ou cidade." },
                 { id: "regioes_pais", label: "Em regiões específicas", icon: Filter, subtitle: "Defina estados ou cidades onde os clientes estão." },
                 { id: "outros_paises", label: "Em outros países", icon: Globe, subtitle: "Clientes fora do seu país de origem." },
                 { id: "global", label: "Em qualquer lugar do mundo", icon: Globe, subtitle: "Sem restrição geográfica nenhuma." },
@@ -4265,7 +4302,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                 : <div><span className="vx-mut" style={{ fontSize: 11.5 }}>O que faz</span><div style={{ fontWeight: 600 }}>{FUNCOES[campanha.funcao]?.nome || campanha.funcao}</div></div>
               }
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Cliente ideal</span><div style={{ fontWeight: 600 }}>{campanha.publico || "—"}</div></div>
-              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Mercado</span><div style={{ fontWeight: 600 }}>{MERCADOS[campanha.mercado]?.label || "—"}</div></div>
+              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Mercado</span><div style={{ fontWeight: 600 }}>{rotuloMercado(campanha.mercado, emp?.pais) || "—"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Origem dos contatos</span><div style={{ fontWeight: 600 }}>{ORIGENS_LEAD[campanha.origemLeads]?.label || "—"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Meios de contato</span><div style={{ fontWeight: 600 }}>{(campanha.canais || []).map((c) => CANAIS.find((x) => x.id === c)?.nome || c).join(", ") || "—"}</div></div>
               {campanha.estruturaComercial !== "operacao" && (<>
