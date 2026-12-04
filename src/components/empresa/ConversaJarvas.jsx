@@ -552,8 +552,10 @@ export default function ConversaJarvas({ emp, db, up, aviso: avisoApp, onAcompan
     return publicar(registro);
   };
 
-  const recomecar = () => {
-    fetch(`${API_URL}/api/jarvas/conversa`, { method: "DELETE", credentials: "include" }).catch(() => {});
+  // Recomeçar já abre a conversa nova com a pergunta inicial (o toque no
+  // botão libera o áudio), sem parar na tela do orbe.
+  const recomecar = async () => {
+    const apagar = fetch(`${API_URL}/api/jarvas/conversa`, { method: "DELETE", credentials: "include" }).catch(() => {});
     setResultado(null); setContador(null);
     impedimentos.current = [];
     geracao.current++;
@@ -568,6 +570,9 @@ export default function ConversaJarvas({ emp, db, up, aviso: avisoApp, onAcompan
     mudarFase("parado");
     setLegenda({ palavras: [], ate: 0 });
     setOuvido(""); setChips([]); setLinhasResumo(null); setTexto(""); setAviso("");
+    prepararAudio();
+    await apagar;
+    if (faseRef.current === "parado") comecar();
   };
 
   // O orb abre a conversa e, depois, pausa e retoma.
