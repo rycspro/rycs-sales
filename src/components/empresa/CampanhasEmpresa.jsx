@@ -796,18 +796,23 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     setPopupVerba(null);
     aviso("Campanha publicada. A verba foi reservada.");
     recarregar?.();
+    return true;
   };
 
   // Campanha montada e aprovada na conversa com a Rico: publica direto.
   // Sem plano ou sem saldo, abre o mesmo aviso da publicação manual.
   const publicarCriada = async (criada) => {
     if (bloqueado) { aviso("Campanha salva. Assine um plano para publicar."); setPopupPlano("sem-plano"); return; }
-    const cv = await api(`/campaigns/${criada.id}/check-verba`);
-    if (cv?.faltante > 0) {
-      setPopupVerba({ id: criada.id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: criada.titulo });
-      return;
+    // Operação: publica a campanha de cada função, não só a primeira.
+    const ids = criada.campanhasOperacao?.length ? criada.campanhasOperacao : [criada.id];
+    for (const id of ids) {
+      const cv = await api(`/campaigns/${id}/check-verba`, {});
+      if (cv?.faltante > 0) {
+        setPopupVerba({ id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: criada.titulo });
+        return;
+      }
+      if (!(await executarPublicacao(id, id === criada.id ? criada : {}))) return;
     }
-    return executarPublicacao(criada.id, criada);
   };
 
   const mudarStatus = async (status) => {
@@ -816,7 +821,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     if (!id) return;
     if (existente) await apiPatch(`/campaigns/${id}`, campanha);
     if (status === "ativa") {
-      const cv = await api(`/campaigns/${id}/check-verba`);
+      const cv = await api(`/campaigns/${id}/check-verba`, {});
       if (cv?.faltante > 0) {
         setPopupVerba({ id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: campanha.titulo });
         return;
@@ -891,7 +896,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
             <AbastecerCaixa emp={emp} db={db} up={up} aviso={aviso} />
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
               <button className="vx-btn vx-btn-primary" style={{ flex: 1 }} disabled={publicando} onClick={async () => {
-                const cv = await api(`/campaigns/${popupVerba.id}/check-verba`);
+                const cv = await api(`/campaigns/${popupVerba.id}/check-verba`, {});
                 if (cv?.faltante > 0) {
                   setPopupVerba((p) => ({ ...p, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante }));
                   return aviso("Saldo ainda insuficiente. Aguarde a confirmação do pagamento.");
@@ -1018,7 +1023,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
   // Pausar/Retomar a partir do card — reutiliza o mesmo endpoint de status do editor.
   const mudarStatusCampanha = async (c, status) => {
     if (status === "ativa") {
-      const cv = await api(`/campaigns/${c.id}/check-verba`);
+      const cv = await api(`/campaigns/${c.id}/check-verba`, {});
       if (cv?.faltante > 0) {
         setPopupVerba({ id: c.id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: c.titulo });
         return;

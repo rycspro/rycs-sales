@@ -805,10 +805,12 @@ router.put("/campaigns/:id/materiais", (req, res) => {
   db.transaction(() => {
     db.prepare("DELETE FROM materiais_campanhas WHERE campaignId = ?").run(campaign.id);
     const ins = db.prepare("INSERT OR IGNORE INTO materiais_campanhas (materialId, campaignId, vinculadoEm, categoria, obrigatoriedade, acaoVinculada, ordem, regraAcesso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    const existeMaterial = db.prepare("SELECT 1 FROM materiais WHERE id = ?");
     for (let i = 0; i < materiais.length; i++) {
       const m = materiais[i];
       const materialId = m.id || m.materialId;
-      if (!materialId) continue;
+      // Material inexistente (apagado da biblioteca) não derruba o vínculo dos demais.
+      if (!materialId || !existeMaterial.get(materialId)) continue;
       ins.run(materialId, campaign.id, agora(), m.categoria || "outros", m.obrigatoriedade || "complementar", m.acaoVinculada || "", i, m.regraAcesso || "todos");
     }
   })();

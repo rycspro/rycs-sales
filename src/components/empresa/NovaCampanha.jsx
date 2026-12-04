@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import CidadeEstadoSelector from "./CidadeEstadoSelector.jsx";
 import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock, Package, Wrench, BarChart3, Rocket } from "lucide-react";
-import { api, apiPatch, API_URL } from "../../lib/api.js";
+import { api, apiPatch, apiPut, API_URL } from "../../lib/api.js";
 import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
 import ConversaJarvas from "./ConversaJarvas.jsx";
 import ConfigQualificacao from "./qualificacao/ConfigQualificacao.jsx";
@@ -1544,10 +1544,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         id: m.id, materialId: m.id, categoria: m.categoria || "outros",
         obrigatoriedade: m.obrigatoriedade || "complementar", ordem: i,
       }));
-      await fetch(`${API_URL}/api/campaigns/${id}/materiais`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ materiais: payload2 }), credentials: "include",
-      });
+      await apiPut(`/campaigns/${id}/materiais`, { materiais: payload2 });
     }
   };
 
@@ -1561,10 +1558,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     await vincularMateriais(id, c);
     const leadIds = c.leadsSelecionados || [];
     if (leadIds.length) {
-      await fetch(`${API_URL}/api/campaigns/${id}/leads`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadIds }), credentials: "include",
-      });
+      await apiPut(`/campaigns/${id}/leads`, { leadIds });
     }
     const listaIds = c.listasSelecionadas || [];
     for (const listaId of listaIds) {
@@ -1600,7 +1594,16 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
 
   // `alvo` permite salvar a campanha recém-montada pela Rico antes de o estado
   // do React refletir; `publicar` pede à lista que publique logo em seguida.
-  const criar = async (alvo = campanha, { publicar = false } = {}) => {
+  // Nunca deixa a tela presa em "Publicando…": qualquer falha no caminho
+  // libera os botões e mostra o motivo.
+  const criar = async (alvo = campanha, opcoes = {}) => {
+    try { return await criarCampanha(alvo, opcoes); } catch (err) {
+      console.error("[criar campanha]", err);
+      aviso(`Não foi possível concluir (${err?.message || "erro inesperado"}). Tente de novo; seu rascunho está salvo.`);
+    } finally { setSalvando(false); }
+  };
+
+  const criarCampanha = async (alvo = campanha, { publicar = false } = {}) => {
     const campanha = alvo;
     if (!campanha?.titulo?.trim()) { if (publicar) setPasso(2); return aviso("Dê um título à campanha."); }
     setSalvando(true);
@@ -1672,12 +1675,10 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
       for (const cid of idsCriados) await vincularMateriais(cid, campanha);
       // Vincula leads à primeira campanha
       const leadIds = campanha.leadsSelecionados || [];
-      if (leadIds.length && idsCriados[0]) {
-        await fetch(`${API_URL}/api/campaigns/${idsCriados[0]}/leads`, {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ leadIds }), credentials: "include",
-        });
-      }
+      if (leadIds.length && idsCriados[0]) await apiPut(`/campaigns/${idsCriados[0]}/leads`, { leadIds });
+      // Listas de leads (Loja/Listas) também entram na primeira função.
+      if (idsCriados[0]) for (const listaId of campanha.listasSelecionadas || []) await api("/loja-leads/vincular", { listaId, campaignId: idsCriados[0], modo: "inclusao" });
+      if (!idsCriados.length) { aviso("Não foi possível salvar as funções da operação. Tente de novo."); return; }
       setSalvando(false);
       seqSalvoRef.current = ++seqRef.current;
       setEstadoSalvamento("salvo");
