@@ -14,6 +14,7 @@ import { FUNCOES } from "../../../shared/funcoes.js";
 import { classificarCampanha, codigoPais, parsePaisesAceitos } from "../../../shared/oportunidades.js";
 import { SEGMENTOS, rotuloSegmentoEmpresa } from "../../../shared/segmentos.js";
 import { MODELOS_TRABALHO, OBJETIVOS_UI, NIVEIS_EXPERIENCIA } from "../../../shared/campaignEngine.js";
+import { DetalheOperacao, OperacaoOportunidadeCard, agruparOportunidades } from "./OperacaoOportunidade.jsx";
 
 const SEGMENTO_LABEL = Object.fromEntries(SEGMENTOS.map((s) => [s.valor, s.label]));
 const segmentoLabel = (val) => SEGMENTO_LABEL[val] || val || "";
@@ -23,6 +24,7 @@ let abaMemoria = "empresas";
 const NOME_PAIS = Object.fromEntries(PAISES.map((p) => [p.code, p.nome]));
 const nomePais = (code) => NOME_PAIS[String(code || "").toUpperCase()] || code || "—";
 
+const ehOperacao = (c) => c?.estruturaComercial === "operacao" && !!c.operacaoId && !!c.funcao;
 const parseObj = (v) => { if (v && typeof v === "object") return v; try { return JSON.parse(v || "{}"); } catch { return {}; } };
 const maxTarefa = (c) => { const vs = Object.values(parseObj(c.tarefas)).map(Number).filter((n) => n > 0); return vs.length ? Math.max(...vs) : 0; };
 
@@ -100,6 +102,7 @@ export default function Oportunidades({ eu, db, aviso, recarregar, abrirCampanha
   const setAba = (v) => { abaMemoria = v; setAbaRaw(v); };
   const [empresaSel, setEmpresaSel] = useState(null);
   const [campanhaSel, setCampanhaSel] = useState(null);
+  const [operacaoSel, setOperacaoSel] = useState(null); // { operacaoId, inicial }
   const [metricas, setMetricas] = useState({});
 
   useEffect(() => {
@@ -175,26 +178,31 @@ export default function Oportunidades({ eu, db, aviso, recarregar, abrirCampanha
     return { paises: [...paises], funcoes: [...funcoes], moedas: [...moedas], modelos: [...modelos], objetivos: [...objetivos] };
   }, [classificadas]);
 
-  const aplicarFiltros = (lista) => {
+  const passaFiltros = ({ c, emp }) => {
     const q = filtros.busca.trim().toLowerCase();
-    let out = lista.filter(({ c, emp }) => {
-      if (filtros.salvas && !salvas.has(c.id)) return false;
-      if (q && !`${c.titulo || ""} ${emp.nome || ""} ${c.descricao || ""}`.toLowerCase().includes(q)) return false;
-      if (filtros.pais && emp.pais !== filtros.pais) return false;
-      if (filtros.funcao && c.funcao !== filtros.funcao) return false;
-      if (filtros.moeda && emp.moeda !== filtros.moeda) return false;
-      const tarefas = parseObj(c.tarefas);
-      if (filtros.pagamento === "tarefa" && !Object.values(tarefas).some((v) => Number(v) > 0)) return false;
-      if (filtros.pagamento === "comissao" && !(Number(c.percentualComissao) > 0)) return false;
-      if (filtros.remMin && maxTarefa(c) < Number(filtros.remMin)) return false;
-      if (filtros.modeloTrabalho && c.modeloTrabalho !== filtros.modeloTrabalho) return false;
-      if (filtros.objetivo && c.objetivoUI !== filtros.objetivo) return false;
-      if (filtros.experiencia && c.nivelExperiencia !== filtros.experiencia) return false;
-      return true;
+    if (q && !`${c.titulo || ""} ${emp.nome || ""} ${c.descricao || ""} ${FUNCOES[c.funcao]?.nome || ""}`.toLowerCase().includes(q)) return false;
+    if (filtros.pais && emp.pais !== filtros.pais) return false;
+    if (filtros.funcao && c.funcao !== filtros.funcao) return false;
+    if (filtros.moeda && emp.moeda !== filtros.moeda) return false;
+    const tarefas = parseObj(c.tarefas);
+    if (filtros.pagamento === "tarefa" && !Object.values(tarefas).some((v) => Number(v) > 0)) return false;
+    if (filtros.pagamento === "comissao" && !(Number(c.percentualComissao) > 0)) return false;
+    if (filtros.remMin && maxTarefa(c) < Number(filtros.remMin)) return false;
+    if (filtros.modeloTrabalho && c.modeloTrabalho !== filtros.modeloTrabalho) return false;
+    if (filtros.objetivo && c.objetivoUI !== filtros.objetivo) return false;
+    if (filtros.experiencia && c.nivelExperiencia !== filtros.experiencia) return false;
+    return true;
+  };
+  // Operação em equipe = 1 resultado: entra se alguma das funções atende aos filtros.
+  const membrosDe = (it) => (it.op ? it.membros : [it]);
+  const aplicarFiltros = (lista) => {
+    let out = agruparOportunidades(lista).filter((it) => {
+      if (filtros.salvas && !membrosDe(it).some((m) => salvas.has(m.c.id))) return false;
+      return membrosDe(it).some(passaFiltros);
     });
-    out = [...out].sort((a, b) => filtros.ordenar === "remuneracao"
-      ? maxTarefa(b.c) - maxTarefa(a.c)
-      : (b.c.criadoEm || 0) - (a.c.criadoEm || 0));
+    const maxIt = (it) => Math.max(...membrosDe(it).map((m) => maxTarefa(m.c)));
+    const recente = (it) => Math.max(...membrosDe(it).map((m) => m.c.criadoEm || 0));
+    out = [...out].sort((a, b) => filtros.ordenar === "remuneracao" ? maxIt(b) - maxIt(a) : recente(b) - recente(a));
     return out;
   };
 
@@ -223,11 +231,21 @@ export default function Oportunidades({ eu, db, aviso, recarregar, abrirCampanha
     const r = await api(`/campaigns/${campanha.id}/apply`, { mensagem: (mensagem || "").trim() });
     setCandidatando(false);
     if (r?.error) return aviso(r.error);
-    aviso("Candidatura enviada! A empresa vai analisar seu perfil.");
+    aviso(ehOperacao(campanha)
+      ? `Candidatura enviada para a equipe como ${FUNCOES[campanha.funcao]?.nome || String(campanha.funcao).toUpperCase()}! A empresa vai analisar seu perfil.`
+      : "Candidatura enviada! A empresa vai analisar seu perfil.");
     recarregar?.();
   };
 
+  const abrirOperacao = (g, inicial) => setOperacaoSel({ operacaoId: g.operacaoId, inicial });
+
   // ---- navegação interna ----
+  if (operacaoSel) {
+    const g = agruparOportunidades(classificadasTodas.filter((x) => x.c.operacaoId === operacaoSel.operacaoId && ["ativa", "pausada"].includes(x.c.status))).find((it) => it.op);
+    if (!g) { setOperacaoSel(null); return null; }
+    return <DetalheOperacao g={g} inicial={operacaoSel.inicial} candidatar={candidatar} candidatando={candidatando}
+      abrirCampanha={abrirCampanha} onVoltar={() => setOperacaoSel(null)} />;
+  }
   if (campanhaSel) {
     const item = classificadasTodas.find((x) => x.c.id === campanhaSel) || { c: (db.campaigns || []).find((c) => c.id === campanhaSel), emp: {}, cls: {} };
     if (!item?.c) { setCampanhaSel(null); return null; }
@@ -246,14 +264,14 @@ export default function Oportunidades({ eu, db, aviso, recarregar, abrirCampanha
         return (b.c.criadoEm || 0) - (a.c.criadoEm || 0);
       });
     return <DetalheEmpresa emp={emp} itens={itens}
-      onVoltar={() => setEmpresaSel(null)} onAbrirCampanha={(c) => setCampanhaSel(c.id)}
+      onVoltar={() => setEmpresaSel(null)} onAbrirCampanha={(c) => setCampanhaSel(c.id)} onAbrirOperacao={abrirOperacao}
       salvas={salvas} onSalvar={toggleSalvar} />;
   }
 
   const abas = [
     { id: "empresas", label: "Empresas", Icon: Building2, count: empresas.length },
-    { id: "nacionais", label: "Oportunidades nacionais", Icon: Flag, count: nacionais.length },
-    { id: "internacionais", label: "Oportunidades internacionais", Icon: Globe2, count: internacionais.length },
+    { id: "nacionais", label: "Oportunidades nacionais", Icon: Flag, count: agruparOportunidades(nacionais).length },
+    { id: "internacionais", label: "Oportunidades internacionais", Icon: Globe2, count: agruparOportunidades(internacionais).length },
   ];
 
   return (
@@ -276,12 +294,12 @@ export default function Oportunidades({ eu, db, aviso, recarregar, abrirCampanha
           <GridEmpresas empresas={empresasFiltradas} onAbrir={(e) => setEmpresaSel(e.id)} />
         )}
         {aba === "nacionais" && (
-          <GridCampanhas key={`nac-${JSON.stringify(filtros)}`} itens={aplicarFiltros(nacionais)} onAbrir={(c) => setCampanhaSel(c.id)}
+          <GridCampanhas key={`nac-${JSON.stringify(filtros)}`} itens={aplicarFiltros(nacionais)} onAbrir={(c) => setCampanhaSel(c.id)} onAbrirOperacao={abrirOperacao}
             salvas={salvas} onSalvar={toggleSalvar}
             vazio="Nenhuma campanha nacional corresponde aos filtros." />
         )}
         {aba === "internacionais" && (
-          <GridCampanhas key={`intl-${JSON.stringify(filtros)}`} itens={aplicarFiltros(internacionais)} internacional onAbrir={(c) => setCampanhaSel(c.id)}
+          <GridCampanhas key={`intl-${JSON.stringify(filtros)}`} itens={aplicarFiltros(internacionais)} internacional onAbrir={(c) => setCampanhaSel(c.id)} onAbrirOperacao={abrirOperacao}
             salvas={salvas} onSalvar={toggleSalvar}
             vazio="Nenhuma campanha internacional corresponde aos filtros." />
         )}
@@ -523,15 +541,17 @@ function CampanhaCard({ item, internacional, onAbrir, salva, onSalvar, mostrarSt
   );
 }
 
-function GridCampanhas({ itens, internacional, onAbrir, vazio, salvas, onSalvar, mostrarStatus }) {
+function GridCampanhas({ itens, internacional, onAbrir, onAbrirOperacao, vazio, salvas, onSalvar, mostrarStatus }) {
   const [limite, setLimite] = useState(12);
   if (!itens.length) return <Vazio Icon={internacional ? Globe2 : Flag} texto={vazio} />;
   const visiveis = itens.slice(0, limite);
   return (
     <>
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 310px), 1fr))" }}>
-        {visiveis.map((item) => <CampanhaCard key={item.c.id} item={item} internacional={internacional} onAbrir={onAbrir}
-          salva={salvas?.has(item.c.id)} onSalvar={onSalvar} mostrarStatus={mostrarStatus} />)}
+        {visiveis.map((item) => item.op
+          ? <OperacaoOportunidadeCard key={item.key} g={item} onAbrir={onAbrirOperacao} salva={item.membros.some((m) => salvas?.has(m.c.id))} onSalvar={onSalvar} />
+          : <CampanhaCard key={item.c.id} item={item} internacional={internacional} onAbrir={onAbrir}
+            salva={salvas?.has(item.c.id)} onSalvar={onSalvar} mostrarStatus={mostrarStatus} />)}
       </div>
       {itens.length > limite && (
         <div style={{ textAlign: "center", marginTop: 14 }}>
@@ -545,7 +565,7 @@ function GridCampanhas({ itens, internacional, onAbrir, vazio, salvas, onSalvar,
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-function DetalheEmpresa({ emp, itens, onVoltar, onAbrirCampanha, salvas, onSalvar }) {
+function DetalheEmpresa({ emp, itens, onVoltar, onAbrirCampanha, onAbrirOperacao, salvas, onSalvar }) {
   const desc = emp.descricaoInstitucional || emp.produto || emp.icp || "";
   const seg = rotuloSegmentoEmpresa(emp);
   return (
@@ -576,7 +596,7 @@ function DetalheEmpresa({ emp, itens, onVoltar, onAbrirCampanha, salvas, onSalva
       </div>
 
       {(() => {
-        const ativas = itens.filter((x) => x.c.status === "ativa");
+        const ativas = agruparOportunidades(itens.filter((x) => x.c.status === "ativa"));
         const historico = itens.filter((x) => x.c.status !== "ativa");
         return itens.length > 0 ? (
           <>
@@ -585,7 +605,7 @@ function DetalheEmpresa({ emp, itens, onVoltar, onAbrirCampanha, salvas, onSalva
               <span className="vx-mono" style={{ fontSize: 12, color: "var(--muted)" }}>({ativas.length})</span>
             </div>
             {ativas.length > 0 ? (
-              <GridCampanhas itens={ativas} onAbrir={onAbrirCampanha} salvas={salvas} onSalvar={onSalvar} mostrarStatus vazio="" />
+              <GridCampanhas itens={ativas} onAbrir={onAbrirCampanha} onAbrirOperacao={onAbrirOperacao} salvas={salvas} onSalvar={onSalvar} mostrarStatus vazio="" />
             ) : (
               <p className="vx-mut" style={{ fontSize: 13, margin: "0 0 4px" }}>Esta empresa não tem campanhas abertas no momento.</p>
             )}

@@ -1726,6 +1726,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           operacaoId,
           vagas: divisao[fk]?.vagas || 1,
           nivelExperiencia: cfg.nivelExperiencia || campanha.nivelExperiencia,
+          origemProfissionais: cfg.origemProfissionais || "rycs",
           processoAdmissao: cfg.processoAdmissao || campanha.processoAdmissao,
           acoesAtivas: cfg.acoesAtivas || [],
           tarefas: cfg.tarefas || {},

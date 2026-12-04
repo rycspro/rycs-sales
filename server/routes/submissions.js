@@ -18,6 +18,7 @@ import { calcularValorTarefa, valoresDaLiberacao } from "../../shared/valorTaref
 import { avaliarRegras } from "../../shared/aprovacoes.js";
 import { registrarEventoAuditoria, registrarEvidencias, verificarTrilhaAuditoria, resumoEvidencias } from "../services/auditTrail.js";
 import { solicitar as solicitarAuditoria } from "../services/audit/index.js";
+import { agendamentoLiberado } from "../services/equipeOperacao.js";
 import { registrarEventoCampanha } from "../services/campaignEvents.js";
 
 const router = Router();
@@ -47,6 +48,9 @@ router.post("/submissions", async (req, res) => {
     const vinculo = db.prepare("SELECT status FROM applications WHERE sellerId = ? AND companyId = ?").get(sellerId, companyId);
     if (vinculo?.status !== "aprovado") return res.status(403).json({ error: "Profissional não aprovado nesta empresa" });
     if (tipo === "agendamento") {
+      // Operação em equipe: só agenda com alguém disponível na etapa seguinte.
+      const dep = agendamentoLiberado(campanha);
+      if (!dep.ok) return res.status(422).json({ error: dep.motivo, dependencia: dep.faltam });
       if (!leadId) return res.status(400).json({ error: "Selecione o lead da reunião agendada" });
       const lead = db.prepare(
         "SELECT id, nome, telefone FROM leads WHERE id = ? AND sellerId = ? AND companyId = ? AND campaignId = ?"

@@ -1019,7 +1019,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         for (const x of irmas) {
           porFuncao[x.funcao] = x.id;
           configs[`config_${x.funcao}`] = {
-            vagas: x.vagas, nivelExperiencia: x.nivelExperiencia, processoAdmissao: x.processoAdmissao,
+            vagas: x.vagas, nivelExperiencia: x.nivelExperiencia, processoAdmissao: x.processoAdmissao, origemProfissionais: x.origemProfissionais || "rycs",
             acoesAtivas: x.acoesAtivas || [], tarefas: x.tarefas || {}, remuneracaoCumulativa: x.remuneracaoCumulativa,
             prazoHoras: x.prazoHoras, limitePorProfissional: x.limitePorProfissional, orcamento: x.orcamento,
           };

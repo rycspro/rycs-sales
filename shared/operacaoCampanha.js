@@ -80,3 +80,19 @@ export function agruparPorOperacao(campanhas = []) {
     return { ...it, membros, status: statusDaOperacao(membros), titulo: tituloBaseOperacao(membros[0].titulo) };
   });
 }
+
+// Status da equipe da operação (lado do profissional e da empresa).
+export const STATUS_EQUIPE = {
+  em_formacao: "Equipe em formação",
+  completa: "Equipe completa",
+  em_andamento: "Operação em andamento",
+  aguardando_substituicao: "Aguardando substituição de profissional",
+};
+
+// Disponibilidade operacional do profissional aprovado.
+export const DISPONIBILIDADE = {
+  aguardando_formacao: "Aguardando formação da equipe",
+  aguardando_oportunidades: "Aguardando oportunidades",
+  disponivel: "Disponível para trabalhar",
+  em_andamento: "Atividades em andamento",
+};

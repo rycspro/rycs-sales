@@ -7,6 +7,8 @@ import { exigirOportunidadesLiberadas } from "../services/acessoProfissional.js"
 import { empresaLiberada } from "../services/acessoEmpresa.js";
 import { reservarVerbaCampanha, liberarVerbaCampanha, posicaoEmpresa, reservadoDaCampanha } from "../services/financeiro.js";
 import { ATIVIDADES_FUNCAO, ATIVIDADE_PADRAO } from "../../shared/operacaoCampanha.js";
+import { agendamentoLiberado, avisosAoOcuparFuncao, disponibilidadeDoProfissional, ehMembroDeOperacao, equipeDaOperacao, funcaoOcupada, minhaFuncaoNaOperacao } from "../services/equipeOperacao.js";
+import { notificar } from "./notifications.js";
 import { atendeCertificacaoDaCampanha } from "../../shared/campaignAcademy.js";
 import { obterOperacaoCampanha, obterVisaoGeralCampanhas } from "../services/campaignOperations.js";
 import { registrarEventoCampanha } from "../services/campaignEvents.js";
@@ -287,7 +289,7 @@ router.post("/campaigns", (req, res) => {
     registrarEventoCampanha({ companyId, campaignId: id, tipo: "CAMPAIGN_CREATED", actorId: req.user.id, actorRole: role, source: "USER", criadoEm });
 
     // V2 fields — saved via UPDATE to keep INSERT stable
-    const v2Plain = ["modeloTrabalho", "restricaoGeo", "origemLeads", "mercado", "nivelExperiencia",
+    const v2Plain = ["modeloTrabalho", "restricaoGeo", "origemLeads", "mercado", "nivelExperiencia", "origemProfissionais",
       "disponibilidade", "disponibilidadeDetalhes", "limiteProf", "visibilidade", "objetivoUI",
       "icpTipo", "versao", "processoAdmissao",
       "fonteLeads", "selecaoLeadsTipo", "distribuicaoLeads", "limiteLeadsSimultaneos", "limiteLeadsDia",
@@ -352,7 +354,7 @@ router.patch("/campaigns/:id", (req, res) => {
   const allowed = ["titulo", "descricao", "produto", "publico", "vagas", "requisitos", "objetivo", "regiao", "funcao",
     "orcamento", "prazoHoras", "duracaoDias", "limitePorProfissional", "aceitaLeadProprio", "exigeCertificacao", "visitasPorDia",
     "cidade", "estado", "lat", "lng", "percentualComissao", "modoJarvas", "candidaturasAbertas",
-    "modeloTrabalho", "restricaoGeo", "origemLeads", "mercado", "nivelExperiencia",
+    "modeloTrabalho", "restricaoGeo", "origemLeads", "mercado", "nivelExperiencia", "origemProfissionais",
     "disponibilidade", "disponibilidadeDetalhes", "limiteProf", "visibilidade", "objetivoUI",
     "temComissao", "remuneracaoCumulativa", "icpTipo", "versao", "processoAdmissao",
     "fonteLeads", "selecaoLeadsTipo", "distribuicaoLeads", "limiteLeadsSimultaneos", "limiteLeadsDia",
@@ -619,6 +621,45 @@ router.post("/campaigns/:id/status", (req, res) => {
   }
 });
 
+// Avisa os profissionais que estavam esperando a função recém-ocupada.
+function enviarAvisosEquipe(campaign) {
+  try {
+    for (const a of avisosAoOcuparFuncao(campaign)) {
+      const u = db.prepare("SELECT id FROM users WHERE entityId = ? AND role = 'vendedor'").get(a.sellerId);
+      if (u) notificar(u.id, "campanha", a.titulo, a.corpo);
+    }
+  } catch (e) { console.error("[equipe-operacao] aviso", e.message); }
+}
+
+// Equipe da operação: funções, vagas, vínculos e status. Profissional vê os
+// nomes da equipe só quando faz parte dela (aprovado em alguma função).
+router.get("/operacoes/:id/equipe", (req, res) => {
+  const { role, entityId } = req.user;
+  const eq = equipeDaOperacao(req.params.id);
+  if (!eq.funcoes.length) return res.status(404).json({ error: "Operação não encontrada" });
+  const companyId = db.prepare("SELECT companyId FROM campaigns WHERE id = ?").get(eq.funcoes[0].campaignId)?.companyId;
+  if (role === "empresa" && companyId !== entityId) return res.status(403).json({ error: "Sem permissão" });
+  let minha = null;
+  let membroDaEquipe = role === "empresa" || role === "admin";
+  if (role === "vendedor") {
+    minha = minhaFuncaoNaOperacao(req.params.id, entityId);
+    membroDaEquipe = minha?.status === "aprovado";
+    if (minha) {
+      const c = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(minha.id);
+      minha = { ...minha, campaignId: minha.id, disponibilidade: minha.status === "aprovado" ? disponibilidadeDoProfissional(c, entityId) : null };
+    }
+  }
+  const funcoes = eq.funcoes.map((f) => ({
+    ...f,
+    profissionais: membroDaEquipe
+      ? db.prepare(`SELECT s.id, s.nome, s.foto FROM campaign_applications a JOIN sellers s ON s.id = a.sellerId
+          WHERE a.campaignId = ? AND a.status = 'aprovado' ORDER BY a.criadoEm`).all(f.campaignId)
+          .map((p) => ({ id: p.id, nome: String(p.nome || "").split(" ")[0], foto: p.foto || "", eu: p.id === entityId }))
+      : [],
+  }));
+  res.json({ ...eq, funcoes, minha });
+});
+
 router.post("/campaigns/:id/apply", (req, res) => {
   const { role, entityId } = req.user;
   if (role !== "vendedor") return res.status(403).json({ error: "Apenas profissionais podem se candidatar" });
@@ -632,6 +673,18 @@ router.post("/campaigns/:id/apply", (req, res) => {
   const existing = db.prepare("SELECT id FROM campaign_applications WHERE campaignId = ? AND sellerId = ?").get(req.params.id, entityId);
   if (existing) return res.status(409).json({ error: "Já se candidatou a esta campanha" });
 
+  // Operação em equipe: o profissional entra em UMA função da operação, e só
+  // se a função tiver vaga aberta para profissionais da RYCS.
+  if (ehMembroDeOperacao(campaign)) {
+    const ja = minhaFuncaoNaOperacao(campaign.operacaoId, entityId);
+    if (ja) return res.status(409).json({ error: `Você já faz parte desta equipe como ${String(ja.funcao).toUpperCase()}.` });
+    if (campaign.origemProfissionais === "interno") return res.status(422).json({ error: "Esta função é ocupada pela equipe interna da empresa." });
+    const vagas = Number(campaign.vagas) || 0;
+    const aprovados = db.prepare("SELECT COUNT(*) n FROM campaign_applications WHERE campaignId = ? AND status = 'aprovado'").get(campaign.id).n;
+    if (vagas > 0 && aprovados >= vagas) return res.status(422).json({ error: "As vagas desta função já foram preenchidas." });
+  }
+
+  const ocupadaAntes = ehMembroDeOperacao(campaign) ? funcaoOcupada(campaign) : true;
   const id = uid();
   const criadoEm = agora();
   const mensagem = String(req.body?.mensagem || "").slice(0, 1000).trim();
@@ -650,6 +703,7 @@ router.post("/campaigns/:id/apply", (req, res) => {
       registrarEventoCampanha({ companyId: campaign.companyId, campaignId: campaign.id, tipo: "PROFESSIONAL_APPROVED", actorId: "sistema", actorRole: "sistema", sellerId: entityId, source: "SYSTEM" });
     }
   })();
+  if (autoAprovado && !ocupadaAntes) enviarAvisosEquipe(campaign);
   res.json({ id, status: statusCand });
 });
 
@@ -669,6 +723,7 @@ router.patch("/campaigns/:campaignId/applications/:appId", (req, res) => {
     "SELECT * FROM campaign_applications WHERE id = ? AND campaignId = ?"
   ).get(req.params.appId, campaign.id);
   if (!candidatura) return res.status(404).json({ error: "Candidatura não encontrada" });
+  const ocupadaAntes = ehMembroDeOperacao(campaign) ? funcaoOcupada(campaign) : true;
 
   db.transaction(() => {
     db.prepare("UPDATE campaign_applications SET status = ? WHERE id = ?").run(status, req.params.appId);
@@ -683,6 +738,7 @@ router.patch("/campaigns/:campaignId/applications/:appId", (req, res) => {
       registrarEventoCampanha({ companyId: campaign.companyId, campaignId: campaign.id, tipo: "PROFESSIONAL_JOINED", actorId: req.user.id, actorRole: role, sellerId: candidatura.sellerId, source: "USER" });
     }
   })();
+  if (status === "aprovado" && !ocupadaAntes) enviarAvisosEquipe(campaign);
   res.json({ ok: true });
 });
 
@@ -1686,6 +1742,10 @@ router.post("/campaigns/:id/agendar", (req, res) => {
   if (role === "empresa" && camp.companyId !== entityId) return res.status(403).json({ error: "Sem permissão" });
   if (role === "vendedor" && !db.prepare("SELECT 1 FROM campaign_applications WHERE campaignId = ? AND sellerId = ? AND status = 'aprovado'").get(camp.id, entityId)) {
     return res.status(403).json({ error: "Profissional não aprovado" });
+  }
+  if (role === "vendedor") {
+    const dep = agendamentoLiberado(db.prepare("SELECT * FROM campaigns WHERE id = ?").get(camp.id));
+    if (!dep.ok) return res.status(422).json({ error: dep.motivo, dependencia: dep.faltam });
   }
 
   const { closerId, leadId, data, horaInicio, horaFim, titulo, tipo, linkReuniao, local } = req.body;
