@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { Activity, Archive, ChevronDown, CirclePause, ClipboardCheck, FileText, Filter, GitBranch, LayoutGrid, List, Lock, MapPin, Megaphone, MoreHorizontal, Pause, Play, Plus, Rocket, Save, Search, SearchX, ShieldCheck, SlidersHorizontal, Sparkles, Users, UserCheck, Wallet, Clock, Laptop, Building2, AlertCircle, CheckCircle2, Trash2 } from "lucide-react";
-import { EditorEtapas } from "./PipelineKanban.jsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Archive, ChevronDown, FileText, Filter, GitBranch, Globe, LayoutGrid, List, MapPin, Megaphone, MoreHorizontal, Pause, Play, Plus, Rocket, Search, SearchX, SlidersHorizontal, Sparkles, Users, UserCheck, Wallet, Clock, Laptop, Building2, CheckCircle2, Trash2 } from "lucide-react";
 import { api, apiPatch, apiDelete } from "../../lib/api.js";
-import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
-import { campanhaPodeSerPublicada, saldoDisponivel } from "../../../shared/empresa.js";
+import { lerJson, gravarJson } from "../../lib/armazenamento.js";
 import { money } from "../../lib/utils.js";
-import { ACOES, ORDEM_ACOES } from "../../lib/constants.js";
 import NovaCampanha from "./NovaCampanha.jsx";
 import RotaPaises from "../ui/RotaPaises.jsx";
-import CampaignsDashboard from "./CampaignsDashboard.jsx";
 import CampaignDetail from "./CampaignDetail.jsx";
+import GerenciarOperacao, { EstruturaOperacao } from "./GerenciarOperacao.jsx";
 import AbastecerCaixa from "./AbastecerCaixa.jsx";
-import { MODELOS_TRABALHO, STATUS_CAMPANHA_V2, OBJETIVOS_UI, diagnosticoCampanha, migrarCampanhaAntiga } from "../../../shared/campaignEngine.js";
+import { MODELOS_TRABALHO, STATUS_CAMPANHA_V2, OBJETIVOS_UI, rotuloMercado } from "../../../shared/campaignEngine.js";
+import { agruparPorOperacao, ehDaOperacao, tituloBaseOperacao } from "../../../shared/operacaoCampanha.js";
 import { FUNCOES } from "../../../shared/funcoes.js";
 
 // ── Status config (V2 — cores derivadas de STATUS_CAMPANHA_V2) ───────
@@ -67,7 +65,7 @@ function MenuCampanha({ campanha, onVisualizar, onEditar, onArquivar, onExcluir,
 
   const arquivavel = campanha.status !== "encerrada" && campanha.status !== "cancelada";
   const opcoes = [
-    { label: "Visualizar", acao: () => { setAberto(false); onVisualizar?.(campanha); } },
+    campanha.status !== "rascunho" && { label: campanha._grupo ? "Gerenciar operação" : "Gerenciar", acao: () => { setAberto(false); onVisualizar?.(campanha); } },
     { label: "Editar", acao: () => { setAberto(false); onEditar(campanha); } },
     campanha.status === "ativa" && { label: "Pausar", acao: () => { setAberto(false); onStatus?.(campanha, "pausada"); } },
     campanha.status === "pausada" && { label: "Retomar", acao: () => { setAberto(false); onStatus?.(campanha, "ativa"); } },
@@ -303,7 +301,7 @@ function dataEdicao(c) {
 
 const nomeRascunho = (c) => (c.titulo && c.titulo.trim() && c.titulo !== "Campanha sem título") ? c.titulo : "Campanha sem título";
 
-function CampanhaRascunhoCard({ c, onContinuar, onExcluir, menu }) {
+function CampanhaRascunhoCard({ c, onContinuar, onExcluir, menu, titulo, funcoes }) {
   const pct = progressoRascunho(c);
   const etapa = PASSOS_WIZARD[Number(c.passoWizard) || 0] || PASSOS_WIZARD[0];
   const quando = dataEdicao(c);
@@ -316,9 +314,11 @@ function CampanhaRascunhoCard({ c, onContinuar, onExcluir, menu }) {
         {menu}
       </div>
       <div onClick={() => onContinuar(c)} style={{ cursor: "pointer", flex: 1 }}>
-        <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--ink)", lineHeight: 1.3, letterSpacing: -0.2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{nomeRascunho(c)}</div>
+        <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--ink)", lineHeight: 1.3, letterSpacing: -0.2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{titulo || nomeRascunho(c)}</div>
+        {funcoes && <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 3 }}>Operação com múltiplos profissionais</div>}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", alignItems: "center", marginTop: 6 }}>
-          {c.funcao && <MetricChip icon={Users} label={FUNCAO_LABEL[c.funcao] || c.funcao.toUpperCase()} />}
+          {funcoes ? <MetricChip icon={Users} label={funcoes.map((f) => FUNCAO_LABEL[f] || f).join(" · ")} />
+            : c.funcao && <MetricChip icon={Users} label={FUNCAO_LABEL[c.funcao] || c.funcao.toUpperCase()} />}
           <MetricChip icon={FileText} label={`Etapa: ${etapa}`} />
         </div>
       </div>
@@ -403,9 +403,110 @@ function CampanhaRow({ c, s, onAbrir, onCandidaturas, onToggleCandidaturas, menu
   );
 }
 
+// Liga/desliga da operação inteira: publicada ↔ pausada.
+function ToggleOperacao({ status, onStatus }) {
+  if (status !== "ativa" && status !== "pausada") return null;
+  const ativa = status === "ativa";
+  return (
+    <button type="button" role="switch" aria-checked={ativa}
+      aria-label={ativa ? "Pausar operação" : "Retomar operação"}
+      title={ativa ? "Operação ativa — clique para pausar" : "Operação pausada — clique para retomar"}
+      onClick={(e) => { e.stopPropagation(); onStatus(ativa ? "pausada" : "ativa"); }}
+      style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "none", background: "transparent", cursor: "pointer", padding: "2px 4px", minHeight: 32 }}>
+      {ativa ? <Play size={13} color="var(--brand)" /> : <Pause size={13} color="var(--muted)" />}
+      <span style={{ position: "relative", width: 32, height: 18, borderRadius: 999, flexShrink: 0, background: ativa ? "var(--brand)" : "var(--surface-3, #cbd5e1)", transition: "background .18s" }}>
+        <span style={{ position: "absolute", top: 2, left: ativa ? 16 : 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,.25)", transition: "left .18s" }} />
+      </span>
+    </button>
+  );
+}
+
+// Indicadores somados das funções da operação (profissional contado uma vez).
+function statsDaOperacao(membros, porCampanha) {
+  const ativos = new Set();
+  let recebidas = 0, pendentes = 0, concluidas = 0;
+  for (const m of membros) {
+    const s = statsDe(m, porCampanha);
+    recebidas += s.recebidas; pendentes += s.pendentes; concluidas += s.concluidas;
+    for (const a of (m.candidaturas || [])) if (a.status === "aprovado") ativos.add(a.sellerId);
+  }
+  return { recebidas, pendentes, concluidas, ativos: ativos.size };
+}
+
+function BotaoCandidaturas({ s, onClick }) {
+  return (
+    <button className="vx-btn vx-btn-sm" style={{ justifyContent: "center", whiteSpace: "nowrap" }} onClick={onClick}>
+      Candidaturas{s.pendentes > 0 && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 20, background: "var(--brand-50)", color: "var(--brand)" }}>{s.pendentes}</span>}
+    </button>
+  );
+}
+
+// Card único da operação (várias funções = um card).
+function OperacaoCard({ g, s, paisEmpresa, vinculos, onGerenciar, onCandidaturas, onStatus, menu }) {
+  const base = g.membros[0];
+  const mercado = rotuloMercado(base.mercado, paisEmpresa);
+  return (
+    <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12, transition: "border-color .15s, box-shadow .15s" }}
+      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--brand-200)"; e.currentTarget.style.boxShadow = "0 4px 18px rgba(17,24,39,.05)"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.boxShadow = "none"; }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <StatusBadge status={g.status} />
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <ToggleOperacao status={g.status} onStatus={onStatus} />
+          {menu}
+        </div>
+      </div>
+      <div onClick={onGerenciar} style={{ cursor: "pointer" }}>
+        <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--ink)", lineHeight: 1.3, letterSpacing: -0.2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{g.titulo || "Operação"}</div>
+        <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 3 }}>Operação com múltiplos profissionais</div>
+      </div>
+      <EstruturaOperacao membros={g.membros} vinculos={vinculos} compacto />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", alignItems: "center" }}>
+        <ModeloBadge modelo={base.modeloTrabalho || "remoto"} />
+        {mercado && <MetricChip icon={Globe} label={mercado} />}
+        <MetricChip icon={GitBranch} label={`${g.membros.length} funções`} />
+      </div>
+      <MiniIndicadores s={s} />
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="vx-btn vx-btn-primary vx-btn-sm" style={{ flex: 1, justifyContent: "center" }} onClick={onGerenciar}>Gerenciar operação</button>
+        <BotaoCandidaturas s={s} onClick={onCandidaturas} />
+      </div>
+    </div>
+  );
+}
+
+function OperacaoRow({ g, s, onGerenciar, onCandidaturas, onStatus, menu }) {
+  const col = (val, label) => (
+    <div style={{ textAlign: "center", minWidth: 70 }}>
+      <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)", fontVariantNumeric: "tabular-nums", letterSpacing: "-.04em" }}>{val}</div>
+      <div style={{ fontSize: 10, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".03em" }}>{label}</div>
+    </div>
+  );
+  return (
+    <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "12px 14px", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+      <div onClick={onGerenciar} style={{ flex: "1 1 160px", minWidth: 0, cursor: "pointer" }}>
+        <StatusBadge status={g.status} />
+        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)", marginTop: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.titulo || "Operação"}</div>
+        <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>Operação · {g.membros.map((m) => FUNCAO_LABEL[m.funcao] || m.funcao).join(" · ")}</div>
+      </div>
+      <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
+        {col(s.recebidas, "Candidat.")}
+        {col(s.ativos, "Ativos")}
+        {col(s.concluidas, "Concl.")}
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", flex: "1 1 auto" }}>
+        <BotaoCandidaturas s={s} onClick={onCandidaturas} />
+        <button className="vx-btn vx-btn-primary vx-btn-sm" onClick={onGerenciar} style={{ whiteSpace: "nowrap" }}>Gerenciar operação</button>
+        <ToggleOperacao status={g.status} onStatus={onStatus} />
+        {menu}
+      </div>
+    </div>
+  );
+}
+
 const VISTA_KEY = "rycs-campanhas-vista";
 
-function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar, onCriar, onArquivar, onExcluir, onToggleCandidaturas, onStatus, onCandidaturas, onContinuar, filtroBar }) {
+function CampanhaLista({ paisEmpresa, campanhas, vinculos = [], submissions, onAbrir, onEditar, onCriar, onArquivar, onExcluir, onToggleCandidaturas, onStatus, onCandidaturas, onContinuar, filtroBar }) {
   const [filtro, setFiltro] = useState("");
   const [filtroModelo, setFiltroModelo] = useState("");
   const [filtroFuncao, setFiltroFuncao] = useState("");
@@ -413,8 +514,6 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
   const [busca, setBusca] = useState("");
   const [buscaDeb, setBuscaDeb] = useState("");
   const [vista, setVista] = useState(() => (lerJson(VISTA_KEY, "grade") === "lista" ? "lista" : "grade"));
-  const [operacoes, setOperacoes] = useState([]);
-  const [verOperacoes, setVerOperacoes] = useState(false);
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const filtrosRef = useRef(null);
 
@@ -424,10 +523,6 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
     document.addEventListener("mousedown", fechar);
     return () => document.removeEventListener("mousedown", fechar);
   }, [filtrosAbertos]);
-
-  useEffect(() => {
-    api("/operacoes").then((r) => { if (Array.isArray(r)) setOperacoes(r); }).catch(() => {});
-  }, [campanhas.length]);
 
   useEffect(() => { const t = setTimeout(() => setBuscaDeb(busca.trim().toLowerCase()), 200); return () => clearTimeout(t); }, [busca]);
   const trocarVista = (v) => { setVista(v); gravarJson(VISTA_KEY, v); };
@@ -443,12 +538,17 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
     return m;
   }, [submissions]);
 
+  // Operação (várias funções, mesmo operacaoId) conta e aparece como 1 item.
+  const itens = useMemo(() => agruparPorOperacao(campanhas), [campanhas]);
+  const statusItem = (it) => it.tipo === "operacao" ? it.status : it.campanha.status;
+  const membrosItem = (it) => it.tipo === "operacao" ? it.membros : [it.campanha];
+
   const counts = useMemo(() => Object.fromEntries(
-    FILTROS_STATUS.slice(1).map(([k]) => [k, campanhas.filter((c) => c.status === k).length])
-  ), [campanhas]);
+    FILTROS_STATUS.slice(1).map(([k]) => [k, itens.filter((it) => statusItem(it) === k).length])
+  ), [itens]);
 
   // Indicadores do topo (dados reais)
-  const ativas = campanhas.filter((c) => c.status === "ativa").length;
+  const ativas = itens.filter((it) => statusItem(it) === "ativa").length;
   // Profissionais trabalhando: distintos aprovados nas campanhas publicadas.
   const profissionaisTrabalhando = useMemo(() => {
     const set = new Set();
@@ -460,16 +560,16 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
   // Arquivadas (encerrada/cancelada) só aparecem quando o usuário pede.
   const ARQUIVADAS = ["encerrada", "cancelada"];
   const visiveis = useMemo(() => {
-    let r = campanhas;
-    if (arquivadas) r = r.filter((c) => ARQUIVADAS.includes(c.status));
-    else r = r.filter((c) => !ARQUIVADAS.includes(c.status));
-    if (filtro) r = r.filter((c) => c.status === filtro);
-    if (filtroModelo) r = r.filter((c) => c.modeloTrabalho === filtroModelo);
-    if (filtroFuncao) r = r.filter((c) => c.funcao === filtroFuncao);
-    if (buscaDeb) r = r.filter((c) => [c.titulo, c.objetivo, c.descricao, c.regiao, c.funcao]
-      .some((v) => String(v || "").toLowerCase().includes(buscaDeb)));
+    let r = itens;
+    if (arquivadas) r = r.filter((it) => ARQUIVADAS.includes(statusItem(it)));
+    else r = r.filter((it) => !ARQUIVADAS.includes(statusItem(it)));
+    if (filtro) r = r.filter((it) => statusItem(it) === filtro);
+    if (filtroModelo) r = r.filter((it) => (membrosItem(it)[0].modeloTrabalho || "remoto") === filtroModelo);
+    if (filtroFuncao) r = r.filter((it) => membrosItem(it).some((c) => c.funcao === filtroFuncao));
+    if (buscaDeb) r = r.filter((it) => membrosItem(it).some((c) => [c.titulo, c.objetivo, c.descricao, c.regiao, c.funcao, FUNCAO_LABEL[c.funcao]]
+      .some((v) => String(v || "").toLowerCase().includes(buscaDeb))));
     return r;
-  }, [campanhas, arquivadas, filtro, filtroModelo, filtroFuncao, buscaDeb]);
+  }, [itens, arquivadas, filtro, filtroModelo, filtroFuncao, buscaDeb]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pills = arquivadas
     ? FILTROS_STATUS.filter(([k]) => k === "" || ARQUIVADAS.includes(k))
@@ -479,6 +579,24 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
     <MenuCampanha campanha={c} onVisualizar={onAbrir} onEditar={onEditar} onArquivar={onArquivar}
       onExcluir={onExcluir} onStatus={onStatus} />
   );
+
+  const renderItem = (it) => {
+    if (it.tipo === "operacao") {
+      const rep = { ...it.membros[0], status: it.status, titulo: it.titulo, _grupo: it };
+      const menu = menuDe(rep);
+      if (it.status === "rascunho") return <CampanhaRascunhoCard key={it.operacaoId} c={rep} titulo={it.titulo} funcoes={it.membros.map((m) => m.funcao)} onContinuar={() => onContinuar(rep)} onExcluir={() => onExcluir(rep)} menu={menu} />;
+      const s = statsDaOperacao(it.membros, porCampanha);
+      const props = { g: it, s, menu, onGerenciar: () => onAbrir(rep), onCandidaturas: () => onCandidaturas(rep), onStatus: (st) => onStatus(rep, st) };
+      return vista === "grade"
+        ? <OperacaoCard key={it.operacaoId} {...props} paisEmpresa={paisEmpresa} vinculos={vinculos} />
+        : <OperacaoRow key={it.operacaoId} {...props} />;
+    }
+    const c = it.campanha;
+    if (c.status === "rascunho") return <CampanhaRascunhoCard key={c.id} c={c} onContinuar={onContinuar} onExcluir={onExcluir} menu={menuDe(c)} />;
+    return vista === "grade"
+      ? <CampanhaCard key={c.id} c={c} s={statsDe(c, porCampanha)} paisEmpresa={paisEmpresa} onAbrir={onAbrir} onCandidaturas={onCandidaturas} onToggleCandidaturas={onToggleCandidaturas} menu={menuDe(c)} />
+      : <CampanhaRow key={c.id} c={c} s={statsDe(c, porCampanha)} onAbrir={onAbrir} onCandidaturas={onCandidaturas} onToggleCandidaturas={onToggleCandidaturas} menu={menuDe(c)} />;
+  };
 
   return (
     <div className="vx-fade">
@@ -497,55 +615,6 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
           <IndicadorTopo label="Campanhas ativas" valor={ativas} descricao="Operações em andamento" Icon={Megaphone} />
           <IndicadorTopo label="Profissionais trabalhando" valor={profissionaisTrabalhando} descricao="Ativos nas campanhas publicadas" Icon={UserCheck} />
           <IndicadorTopo label="Tarefas em execução" valor={tarefasExecucao} descricao="Atividades em andamento" Icon={Activity} />
-        </div>
-      )}
-
-      {/* Operações vinculadas */}
-      {operacoes.length > 0 && (
-        <div style={{ marginBottom: 16 }}>
-          <button type="button" className="vx-btn vx-btn-sm" onClick={() => setVerOperacoes((v) => !v)}
-            style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: verOperacoes ? 10 : 0 }}>
-            <GitBranch size={14} /> Operações vinculadas
-            <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 20, background: "var(--brand-50)", color: "var(--brand)" }}>{operacoes.length}</span>
-            <ChevronDown size={13} style={{ transform: verOperacoes ? "rotate(180deg)" : "none", transition: "transform .15s" }} />
-          </button>
-          {verOperacoes && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))", gap: 10 }}>
-              {operacoes.map((op) => {
-                const campanhasOp = campanhas.filter((c) => c.operacaoId === op.id);
-                const ativasOp = campanhasOp.filter((c) => c.status === "ativa").length;
-                const profsOp = new Set();
-                campanhasOp.forEach((c) => (c.candidaturas || []).filter((a) => a.status === "aprovado").forEach((a) => profsOp.add(a.sellerId)));
-                return (
-                  <div key={op.id} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: 14 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                      <div style={{ width: 32, height: 32, borderRadius: 8, background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--brand)" }}>
-                        <GitBranch size={15} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{op.nome}</div>
-                        <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{campanhasOp.length} campanha{campanhasOp.length !== 1 ? "s" : ""}</div>
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 12, fontSize: 12, color: "var(--muted)" }}>
-                      <span style={{ display: "flex", alignItems: "center", gap: 4 }}><Play size={11} /> {ativasOp} ativa{ativasOp !== 1 ? "s" : ""}</span>
-                      <span style={{ display: "flex", alignItems: "center", gap: 4 }}><Users size={11} /> {profsOp.size} profissiona{profsOp.size !== 1 ? "is" : "l"}</span>
-                    </div>
-                    {campanhasOp.length > 0 && (
-                      <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 4 }}>
-                        {campanhasOp.slice(0, 4).map((c) => (
-                          <button key={c.id} onClick={() => onAbrir(c)} className="vx-btn" style={{ padding: "2px 8px", fontSize: 11, borderRadius: 6 }}>
-                            {(c.titulo || "Sem título").slice(0, 20)}{c.titulo?.length > 20 ? "…" : ""}
-                          </button>
-                        ))}
-                        {campanhasOp.length > 4 && <span style={{ fontSize: 11, color: "var(--muted)", alignSelf: "center" }}>+{campanhasOp.length - 4}</span>}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
       )}
 
@@ -581,7 +650,7 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {pills.map(([key, label]) => {
                     const on = filtro === key;
-                    const total = key ? counts[key] : (arquivadas ? counts["encerrada"] + counts["cancelada"] : campanhas.length - counts["encerrada"] - counts["cancelada"]);
+                    const total = key ? counts[key] : (arquivadas ? counts["encerrada"] + counts["cancelada"] : itens.length - counts["encerrada"] - counts["cancelada"]);
                     return (
                       <button key={key || "todas"} onClick={() => setFiltro(key)}
                         style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
@@ -690,44 +759,24 @@ function CampanhaLista({ paisEmpresa, campanhas, submissions, onAbrir, onEditar,
         </div>
       )}
 
-      {/* Lista de campanhas */}
-      {visiveis.length > 0 && (vista === "grade" ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))", gap: 12 }}>
-          {visiveis.map((c) => (
-            c.status === "rascunho"
-              ? <CampanhaRascunhoCard key={c.id} c={c} onContinuar={onContinuar} onExcluir={onExcluir} menu={menuDe(c)} />
-              : <CampanhaCard key={c.id} c={c} s={statsDe(c, porCampanha)} paisEmpresa={paisEmpresa} onAbrir={onAbrir} onCandidaturas={onCandidaturas} onToggleCandidaturas={onToggleCandidaturas} menu={menuDe(c)} />
-          ))}
+      {/* Lista de campanhas: operação = 1 card; campanha avulsa = card individual */}
+      {visiveis.length > 0 && (
+        <div style={vista === "grade"
+          ? { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))", gap: 12 }
+          : { display: "flex", flexDirection: "column", gap: 8 }}>
+          {visiveis.map(renderItem)}
         </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {visiveis.map((c) => (
-            c.status === "rascunho"
-              ? <CampanhaRascunhoCard key={c.id} c={c} onContinuar={onContinuar} onExcluir={onExcluir} menu={menuDe(c)} />
-              : <CampanhaRow key={c.id} c={c} s={statsDe(c, porCampanha)} onAbrir={onAbrir} onCandidaturas={onCandidaturas} onToggleCandidaturas={onToggleCandidaturas} menu={menuDe(c)} />
-          ))}
-        </div>
-      ))}
+      )}
     </div>
   );
 }
 
-const novaCampanha = (emp) => ({
-  titulo: "", descricao: "", produto: emp.produto || "", objetivo: "Gerar reuniões qualificadas",
-  publico: emp.icp || "", regiao: emp.regiao || "", funcao: "sdr", vagas: 2, orcamento: 0,
-  prazoHoras: 48, limitePorProfissional: 10, aceitaLeadProprio: false, exigeCertificacao: true,
-  duracaoDias: 30,
-  tarefas: { agendamento: 0, realizada: 0, venda:0, ligacao:0, follow:0 }, evidencias: {
-    agendamento: ["Lead no ICP", "Data e participantes", "Confirmação", "Vídeo ou registro verificável"],
-    realizada: ["Presença", "Duração", "Gravação ou transcrição autorizada"],
-  }, criteriosAprovacao: { agendamento: "Lead válido, não duplicado e reunião confirmada.", realizada: "Participantes presentes e reunião concluída conforme a campanha." }, treinamento: [], requisitos: "",
-});
-
 export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtroData, filtroBar, bloqueado, irParaPlano }) {
   const [popupPlano, setPopupPlano] = useState(null); // null | "sem-plano" (só publicação exige plano)
-  const [popupVerba, setPopupVerba] = useState(null); // null | { id, verba, disponivel, faltante, campanhaTitulo }
+  const [popupVerba, setPopupVerba] = useState(null); // null | { ids, verba, disponivel, faltante, campanhaTitulo, total }
   const [publicando, setPublicando] = useState(false);
-  const [popupPublicado, setPopupPublicado] = useState(null); // null | { titulo, funcoes }
+  const publicandoRef = useRef(false); // trava contra cliques repetidos em Publicar
+  const [popupPublicado, setPopupPublicado] = useState(null); // null | { titulo, funcoes, ids }
   const campanhasBase = (db.campaigns || []).filter((c) => c.companyId === emp.id);
   const campanhas = (() => {
     if (!filtroData) return campanhasBase;
@@ -742,114 +791,61 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     });
     return r;
   })();
-  // Criar e editar deixam de ser a mesma tela. Criar é decisão comercial e
-  // ganha um assistente de três passos; editar é ajuste fino e continua no
-  // editor completo, com todos os campos à mão.
   const [criando, setCriando] = useState(false);
   const [criarComIA, setCriarComIA] = useState(false);
-  // Rascunho que está sendo retomado no wizard (Continuar edição). null = criação nova.
+  // Campanha/operação retomada no assistente. null = criação nova.
   const [rascunhoEdicao, setRascunhoEdicao] = useState(null);
-  const [modo, setModo] = useState(campanhas.length ? "lista" : "lista");
-  const [recarregarDashboard, setRecarregarDashboard] = useState(0);
-  const [selecionada, setSelecionada] = useState(campanhas[0]?.id || "nova");
+  // lista | detalhe (campanha individual) | operacao (página única da operação)
+  const [modo, setModo] = useState("lista");
+  const [selecionada, setSelecionada] = useState(null);
+  const [detalheInicial, setDetalheInicial] = useState(null); // { aba, filtro } ao abrir pelo botão Candidaturas
+  const [operacaoAberta, setOperacaoAberta] = useState(null); // { operacaoId, aba, abaDetalhe }
+  const [vinculos, setVinculos] = useState([]);
   const existente = campanhas.find((c) => c.id === selecionada);
-  const [rascunhoNovo, setRascunhoNovo] = useState(() => lerJson(`rycs-campanha-${emp.id}`, null) || novaCampanha(emp));
-  const [edicao, setEdicao] = useState(null);
-  const [alterado,setAlterado]=useState(false);
-  const campanha = edicao?.id === selecionada ? edicao : existente || rascunhoNovo;
-  const set = (k, valor) => {
-    const atualizar = (c) => ({ ...c, [k]: valor });
-    existente ? setEdicao(atualizar(campanha)) : setRascunhoNovo(atualizar(campanha));
-    setAlterado(true);
-  };
-  const check = useMemo(() => campanhaPodeSerPublicada(campanha, emp), [campanha, emp]);
-  const disponivel = saldoDisponivel(emp);
-  useEffect(()=>{if(!existente)gravarJson(`rycs-campanha-${emp.id}`,rascunhoNovo);},[rascunhoNovo,existente,emp.id]);
-  useEffect(()=>{const sair=(e)=>{if(alterado){e.preventDefault();e.returnValue="";}};window.addEventListener("beforeunload",sair);return()=>window.removeEventListener("beforeunload",sair);},[alterado]);
-  const passos=["Informações gerais","Objetivo e público","Profissionais e Time","Leads","Academy","Tarefas e Valores","Aprovações","Orçamento e ROI","Revisão","Publicação"];
-  const concluidos=[campanha.titulo,campanha.publico,true,true,(campanha.treinamento||[]).length,Object.values(campanha.tarefas||{}).some(Number),campanha.criteriosAprovacao,campanha.orcamento,check.pendencias.length===0,campanha.status==="ativa"].filter(Boolean).length;
 
-  const salvar = async () => {
-    if (!campanha.titulo.trim()) return aviso("Dê um título à campanha.");
-    let r;
-    if (existente) r = await apiPatch(`/campaigns/${existente.id}`, campanha);
-    else r = await api("/campaigns", campanha);
-    if (!r || r.error) return aviso(r?.error || "Não foi possível salvar.");
-    if (existente) {
-      up((d) => ({ campaigns: d.campaigns.map((c) => c.id === existente.id ? { ...c, ...campanha } : c) }));
-    } else {
-      const criada = { ...campanha, id: r.id, companyId: emp.id, status: "rascunho", criadoEm: Date.now() };
-      up((d) => ({ campaigns: [...(d.campaigns || []), criada] }));
-      setSelecionada(r.id); setEdicao(criada); setRascunhoNovo(novaCampanha(emp));
-    }
-    aviso("Campanha salva como rascunho.");
-    setAlterado(false);removerArmazenado(`rycs-campanha-${emp.id}`);
-    return r.id || existente.id;
-  };
-  // Publica uma campanha. `restantes`: demais funções da operação, que seguem
-  // depois desta (inclusive quando o saldo precisa ser completado no meio).
-  const executarPublicacao = async (id, dadosCampanha, { restantes = [], titulo, total = 1 } = {}) => {
-    const nome = titulo || dadosCampanha?.titulo || campanha.titulo;
+  // Vínculos de transferência entre funções (setas da jornada da operação).
+  useEffect(() => {
+    api("/operacoes").then((r) => { if (Array.isArray(r)) setVinculos(r.flatMap((op) => op.vinculos || [])); }).catch(() => {});
+  }, [campanhasBase.length]);
+
+  const membrosDaOperacao = (operacaoId) => campanhasBase
+    .filter((c) => c.operacaoId === operacaoId && ehDaOperacao(c) && !["cancelada"].includes(c.status))
+    .sort((a, b) => (Number(a.ordemOperacao) || 0) - (Number(b.ordemOperacao) || 0));
+
+  // Publica uma campanha ou todas as funções de uma operação de uma vez só
+  // (/campaigns/publicar-lote): mesma transação, sem reservar verba duas vezes
+  // e sem criar nada novo. Funções já publicadas são ignoradas no servidor.
+  const publicarIds = async (ids, { titulo, total = ids.length, retomada = false } = {}) => {
+    if (!ids?.length || publicandoRef.current) return;
+    publicandoRef.current = true;
     setPublicando(true);
-    const r = await api(`/campaigns/${id}/status`, { status: "ativa" });
-    setPublicando(false);
+    let r;
+    try { r = await api("/campaigns/publicar-lote", { ids }); }
+    finally { publicandoRef.current = false; setPublicando(false); }
     if (!r || r.error) {
       if (r?.acao === "adicionar-saldo") {
-        setPopupVerba({ id, verba: r.verba, disponivel: r.disponivel, faltante: r.faltante, campanhaTitulo: nome, dados: dadosCampanha, restantes, total });
+        if (popupVerba) aviso("Saldo ainda insuficiente. Aguarde a confirmação do pagamento.");
+        setPopupVerba({ ids, verba: r.verba, disponivel: r.disponivel, faltante: r.faltante, campanhaTitulo: titulo, total });
         return;
       }
-      if (r?.acao === "escolher-plano") { setPopupPlano("sem-plano"); return; }
+      if (r?.acao === "escolher-plano") { setPopupVerba(null); setPopupPlano("sem-plano"); return; }
       return aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível publicar.");
     }
-    up((d) => ({ campaigns: d.campaigns.map((c) => c.id === id ? { ...c, ...dadosCampanha, status: "ativa" } : c) }));
-    setEdicao((c) => c && c.id === id ? { ...c, status: "ativa" } : c);
+    up((d) => ({ campaigns: d.campaigns.map((c) => ids.includes(c.id) ? { ...c, status: "ativa" } : c) }));
     setPopupVerba(null);
-    if (restantes.length) return publicarIds(restantes, {}, { titulo: nome, total });
-    setPopupPublicado({ titulo: nome, funcoes: total });
+    if (retomada) { aviso(total > 1 ? "Operação retomada." : "Campanha retomada."); recarregar?.(); return true; }
+    setModo("lista");
+    setPopupPublicado({ titulo, funcoes: total });
     recarregar?.();
     return true;
   };
 
-  // Confere o saldo de cada campanha antes de publicar; falta de saldo abre o
-  // aviso de verba e a publicação continua de onde parou.
-  const publicarIds = async (ids, dados, { titulo, total = ids.length } = {}) => {
-    const [id, ...restantes] = ids;
-    if (!id) return;
-    const cv = await api(`/campaigns/${id}/check-verba`, {});
-    if (cv?.faltante > 0) {
-      setPopupVerba({ id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: titulo || dados?.titulo, dados, restantes, total });
-      return;
-    }
-    return executarPublicacao(id, dados, { restantes, titulo, total });
-  };
-
-  // Campanha montada e aprovada na conversa com a Rico: publica direto.
-  // Sem plano ou sem saldo, abre o mesmo aviso da publicação manual.
+  // Campanha salva no assistente com "Publicar": publica a campanha ou todas
+  // as funções da operação. Sem plano ou sem saldo, abre o aviso correspondente.
   const publicarCriada = async (criada) => {
     if (bloqueado) { aviso("Campanha salva. Assine um plano para publicar."); setPopupPlano("sem-plano"); return; }
-    // Operação: publica a campanha de cada função, não só a primeira.
     const ids = criada.campanhasOperacao?.length ? criada.campanhasOperacao : [criada.id];
-    return publicarIds(ids, criada, { titulo: criada.titulo });
-  };
-
-  const mudarStatus = async (status) => {
-    if (status === "ativa" && bloqueado) { setPopupPlano("sem-plano"); return; }
-    const id = existente?.id || await salvar();
-    if (!id) return;
-    if (existente) await apiPatch(`/campaigns/${id}`, campanha);
-    if (status === "ativa") return publicarIds([id], campanha, { titulo: campanha.titulo });
-    const r = await api(`/campaigns/${id}/status`, { status });
-    if (!r || r.error) return aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível alterar a campanha.");
-    up((d) => ({ campaigns: d.campaigns.map((c) => c.id === id ? { ...c, ...campanha, status } : c) }));
-    setEdicao((c) => c ? { ...c, status } : c);
-    aviso(status === "pausada" ? "Campanha pausada." : "Status atualizado.");
-  };
-  const adicionarModulo = () => set("treinamento", [...(campanha.treinamento || []), { id: `mod-${Date.now()}`, titulo: "", conteudo: "" }]);
-  const decidirCandidatura = async (app, status) => {
-    const r = await apiPatch(`/campaigns/${campanha.id}/applications/${app.id}`, { status });
-    if (!r || r.error) return aviso(r?.error || "Não foi possível decidir a candidatura.");
-    aviso(status === "aprovado" ? "Profissional aprovado e liberado para trabalhar." : "Candidatura recusada.");
-    await recarregar?.();
+    return publicarIds(ids, { titulo: tituloBaseOperacao(criada.titulo) || criada.titulo });
   };
 
   const popupPlanoModal = popupPlano && (
@@ -868,69 +864,44 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     </div>
   );
 
+  const repetirPublicacao = () => publicarIds(popupVerba.ids, { titulo: popupVerba.campanhaTitulo, total: popupVerba.total || popupVerba.ids.length });
+
   const popupVerbaModal = popupVerba && (
     <div onClick={() => setPopupVerba(null)} style={{ position: "fixed", inset: 0, zIndex: 130, background: "rgba(248,250,252,.45)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 18, boxShadow: "0 20px 50px rgba(0,0,0,.14)", width: "100%", maxWidth: 480, padding: "28px 26px", maxHeight: "90vh", overflowY: "auto" }}>
-        <div style={{ width: 52, height: 52, borderRadius: "50%", background: popupVerba.faltante > 0 ? "rgba(245,158,11,0.1)" : "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
-          {popupVerba.faltante > 0 ? <Wallet size={22} color="#f59e0b" /> : <ShieldCheck size={22} color="var(--brand)" />}
+        <div style={{ width: 52, height: 52, borderRadius: "50%", background: "rgba(245,158,11,0.1)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
+          <Wallet size={22} color="#f59e0b" />
         </div>
-        <h3 className="vx-disp" style={{ margin: "0 0 6px", fontSize: 18, textAlign: "center" }}>
-          {popupVerba.faltante > 0 ? "Confirme a verba da campanha" : "Confirmar verba e publicar"}
-        </h3>
+        <h3 className="vx-disp" style={{ margin: "0 0 6px", fontSize: 18, textAlign: "center" }}>Confirme a verba da campanha</h3>
         <p className="vx-mut" style={{ margin: "0 0 16px", fontSize: 13.5, lineHeight: 1.6, textAlign: "center" }}>
-          {popupVerba.campanhaTitulo}
+          {popupVerba.campanhaTitulo}{popupVerba.total > 1 ? ` · ${popupVerba.total} funções` : ""}
         </p>
-
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
           <div className="vx-row" style={{ padding: "10px 14px", borderRadius: 10, background: "var(--surface-2)" }}>
-            <span className="vx-mut" style={{ fontSize: 13 }}>Verba da campanha</span>
+            <span className="vx-mut" style={{ fontSize: 13 }}>{popupVerba.total > 1 ? "Verba da operação" : "Verba da campanha"}</span>
             <b className="vx-mono" style={{ fontSize: 14 }}>{money(popupVerba.verba)}</b>
           </div>
           <div className="vx-row" style={{ padding: "10px 14px", borderRadius: 10, background: "var(--surface-2)" }}>
             <span className="vx-mut" style={{ fontSize: 13 }}>Saldo disponível</span>
-            <b className="vx-mono" style={{ fontSize: 14, color: popupVerba.faltante > 0 ? "var(--red, #dc2626)" : "var(--brand)" }}>{money(popupVerba.disponivel)}</b>
+            <b className="vx-mono" style={{ fontSize: 14, color: "var(--red, #dc2626)" }}>{money(popupVerba.disponivel)}</b>
           </div>
-          {popupVerba.faltante > 0 && (
-            <div className="vx-row" style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.2)" }}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: "#f59e0b" }}>Valor faltante</span>
-              <b className="vx-mono" style={{ fontSize: 14, color: "#f59e0b" }}>{money(popupVerba.faltante)}</b>
-            </div>
-          )}
+          <div className="vx-row" style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.2)" }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: "#f59e0b" }}>Valor faltante</span>
+            <b className="vx-mono" style={{ fontSize: 14, color: "#f59e0b" }}>{money(popupVerba.faltante)}</b>
+          </div>
         </div>
-
-        {popupVerba.faltante > 0 ? (
-          <>
-            <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 12, lineHeight: 1.6 }}>
-              Adicione pelo menos <b className="vx-mono">{money(popupVerba.faltante)}</b> ao caixa para publicar esta campanha. Após a confirmação do pagamento, clique em <b>Publicar</b>.
-            </div>
-            <AbastecerCaixa emp={emp} db={db} up={up} aviso={aviso} />
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button className="vx-btn vx-btn-primary" style={{ flex: 1 }} disabled={publicando} onClick={async () => {
-                const cv = await api(`/campaigns/${popupVerba.id}/check-verba`, {});
-                if (cv?.faltante > 0) {
-                  setPopupVerba((p) => ({ ...p, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante }));
-                  return aviso("Saldo ainda insuficiente. Aguarde a confirmação do pagamento.");
-                }
-                executarPublicacao(popupVerba.id, popupVerba.dados || {}, { restantes: popupVerba.restantes || [], titulo: popupVerba.campanhaTitulo, total: popupVerba.total || 1 });
-              }}>
-                <Rocket size={14} /> {publicando ? "Publicando…" : "Adicionar saldo e publicar"}
-              </button>
-            </div>
-            <button className="vx-btn vx-btn-block" style={{ marginTop: 8 }} onClick={() => { setPopupVerba(null); aviso("Campanha mantida como rascunho."); }}>
-              Salvar como rascunho
-            </button>
-          </>
-        ) : (
-          <>
-            <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 16, lineHeight: 1.6 }}>
-              A verba será reservada integralmente no caixa da empresa. Enquanto a campanha estiver ativa, esse valor não poderá ser usado em outras campanhas.
-            </div>
-            <button className="vx-btn vx-btn-primary vx-btn-block" disabled={publicando} onClick={() => executarPublicacao(popupVerba.id, popupVerba.dados || {}, { restantes: popupVerba.restantes || [], titulo: popupVerba.campanhaTitulo, total: popupVerba.total || 1 })}>
-              <ShieldCheck size={14} /> {publicando ? "Publicando…" : "Confirmar verba e publicar"}
-            </button>
-            <button className="vx-btn vx-btn-block" style={{ marginTop: 8 }} onClick={() => setPopupVerba(null)}>Agora não</button>
-          </>
-        )}
+        <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 12, lineHeight: 1.6 }}>
+          Adicione pelo menos <b className="vx-mono">{money(popupVerba.faltante)}</b> ao caixa para publicar. Após a confirmação do pagamento, clique em <b>Publicar</b>.
+        </div>
+        <AbastecerCaixa emp={emp} db={db} up={up} aviso={aviso} />
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <button className="vx-btn vx-btn-primary" style={{ flex: 1 }} disabled={publicando} onClick={repetirPublicacao}>
+            <Rocket size={14} /> {publicando ? "Publicando…" : "Adicionar saldo e publicar"}
+          </button>
+        </div>
+        <button className="vx-btn vx-btn-block" style={{ marginTop: 8 }} onClick={() => { setPopupVerba(null); aviso("Campanha mantida como rascunho."); }}>
+          Salvar como rascunho
+        </button>
       </div>
     </div>
   );
@@ -941,15 +912,17 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         <div style={{ width: 56, height: 56, borderRadius: "50%", background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
           <CheckCircle2 size={28} color="var(--brand)" />
         </div>
-        <h3 id="titulo-publicada" className="vx-disp" style={{ margin: "0 0 6px", fontSize: 19 }}>Campanha publicada!</h3>
+        <h3 id="titulo-publicada" className="vx-disp" style={{ margin: "0 0 6px", fontSize: 19 }}>{popupPublicado.funcoes > 1 ? "Operação publicada!" : "Campanha publicada!"}</h3>
         {popupPublicado.titulo && <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{popupPublicado.titulo}</p>}
         <p className="vx-mut" style={{ margin: "0 0 20px", fontSize: 13.5, lineHeight: 1.6 }}>
           {popupPublicado.funcoes > 1 ? `As ${popupPublicado.funcoes} funções da operação já estão visíveis` : "Ela já está visível"} para os profissionais e a verba foi reservada no caixa.
         </p>
-        <button className="vx-btn vx-btn-primary vx-btn-block" autoFocus onClick={() => { setPopupPublicado(null); if (selecionada) setModo("detalhe"); }}>Ver campanha</button>
+        <button className="vx-btn vx-btn-primary vx-btn-block" autoFocus onClick={() => setPopupPublicado(null)}>Ok, entendi</button>
       </div>
     </div>
   );
+
+  const popups = <>{popupPlanoModal}{popupVerbaModal}{popupPublicadoModal}</>;
 
   if (criando) return (
     <NovaCampanha
@@ -965,31 +938,39 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
       aoCriar={(criada, { publicar = false, publicada = false } = {}) => {
         up((d) => {
           const existe = (d.campaigns || []).some((c) => c.id === criada.id);
-          return { campaigns: existe ? d.campaigns.map((c) => c.id === criada.id ? { ...c, ...criada } : c) : [...(d.campaigns || []), criada] };
+          return { campaigns: existe ? d.campaigns.map((c) => c.id === criada.id ? { ...c, ...criada, status: c.status === "ativa" ? "ativa" : criada.status } : c) : [...(d.campaigns || []), criada] };
         });
-        setSelecionada(criada.id);
-        setEdicao(criada);
         setCriando(false);
         setCriarComIA(false);
         setRascunhoEdicao(null);
-        // Publicar leva à lista: deu certo → popup "Campanha publicada!"; não
-        // deu → aviso com o motivo. Nunca cai na tela de configuração.
-        setModo(publicar || publicada ? "lista" : "editor");
-        setRecarregarDashboard((n) => n + 1);
+        // Sempre volta para a lista: publicada → popup; com erro → aviso.
+        setModo("lista");
         recarregar?.();
-        if (publicada) setPopupPublicado({ titulo: criada.titulo, funcoes: criada.campanhasOperacao?.length || 1 });
+        if (publicada) setPopupPublicado({ titulo: tituloBaseOperacao(criada.titulo) || criada.titulo, funcoes: criada.campanhasOperacao?.length || 1 });
         else if (publicar) publicarCriada(criada);
         else aviso("Campanha salva como rascunho. Você pode publicar quando quiser.");
       }}
     />
   );
 
+  // Item do menu: campanha individual ou o "representante" da operação (_grupo).
+  const alvos = (c) => c?._grupo ? c._grupo.membros : [c];
+  const nomeDe = (c) => c?._grupo ? c._grupo.titulo : c.titulo;
+
+  const aplicarStatus = (ids, status) => up((d) => ({ campaigns: d.campaigns.map((x) => ids.includes(x.id) ? { ...x, status } : x) }));
+
   const arquivarCampanha = async (c) => {
-    if (!window.confirm(`Arquivar "${c.titulo || "esta campanha"}"? Ela ficará como encerrada.`)) return;
-    const r = await api(`/campaigns/${c.id}/status`, { status: "encerrada" });
-    if (!r || r.error) return aviso(r?.error || "Não foi possível arquivar a campanha.");
-    up((d) => ({ campaigns: d.campaigns.map((x) => x.id === c.id ? { ...x, status: "encerrada" } : x) }));
-    aviso("Campanha arquivada.");
+    const lista = alvos(c).filter((m) => !["encerrada", "cancelada"].includes(m.status));
+    if (!window.confirm(`Arquivar "${nomeDe(c) || "esta campanha"}"? ${c._grupo ? "Todas as funções ficarão" : "Ela ficará"} como encerrada${c._grupo ? "s" : ""}.`)) return;
+    const ok = [];
+    for (const m of lista) {
+      const r = await api(`/campaigns/${m.id}/status`, { status: "encerrada" });
+      if (!r || r.error) { aviso(r?.error || "Não foi possível arquivar a campanha."); break; }
+      ok.push(m.id);
+    }
+    aplicarStatus(ok, "encerrada");
+    if (ok.length === lista.length) aviso(c._grupo ? "Operação arquivada." : "Campanha arquivada.");
+    recarregar?.();
   };
 
   const alternarCandidaturas = async (c) => {
@@ -1001,34 +982,36 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
   };
 
   const excluirCampanha = async (c) => {
-    const ehRascunho = c.status === "rascunho";
+    const lista = alvos(c);
+    const ehRascunho = lista.every((m) => m.status === "rascunho");
     const msg = ehRascunho
-      ? "Deseja excluir este rascunho? As configurações desta campanha serão removidas."
-      : `Excluir "${c.titulo || "esta campanha"}"? Esta ação não pode ser desfeita.`;
+      ? `Deseja excluir este rascunho? As configurações ${c._grupo ? "de todas as funções da operação" : "desta campanha"} serão removidas.`
+      : `Excluir "${nomeDe(c) || "esta campanha"}"? Esta ação não pode ser desfeita.`;
     if (!window.confirm(msg)) return;
-    if (ehRascunho) {
-      // Rascunho é removido de fato; leads e materiais da biblioteca são preservados no backend.
-      const r = await apiDelete(`/campaigns/${c.id}`);
-      if (!r || r.error) return aviso(r?.error || "Não foi possível excluir o rascunho.");
-      up((d) => ({ campaigns: (d.campaigns || []).filter((x) => x.id !== c.id) }));
-      aviso("Rascunho excluído.");
-      return;
+    for (const m of lista) {
+      if (m.status === "rascunho") {
+        // Rascunho é removido de fato; leads e materiais da biblioteca são preservados no backend.
+        const r = await apiDelete(`/campaigns/${m.id}`);
+        if (!r || r.error) return aviso(r?.error || "Não foi possível excluir o rascunho.");
+        up((d) => ({ campaigns: (d.campaigns || []).filter((x) => x.id !== m.id) }));
+      } else if (m.status !== "cancelada") {
+        const r = await api(`/campaigns/${m.id}/status`, { status: "cancelada" });
+        if (!r || r.error) return aviso(r?.error || "Não foi possível excluir a campanha.");
+        aplicarStatus([m.id], "cancelada");
+      }
     }
-    const r = await api(`/campaigns/${c.id}/status`, { status: "cancelada" });
-    if (!r || r.error) return aviso(r?.error || "Não foi possível excluir a campanha.");
-    up((d) => ({ campaigns: d.campaigns.map((x) => x.id === c.id ? { ...x, status: "cancelada" } : x) }));
-    aviso("Campanha excluída.");
+    aviso(ehRascunho ? "Rascunho excluído." : c._grupo ? "Operação excluída." : "Campanha excluída.");
+    if (modo !== "lista") setModo("lista");
+    recarregar?.();
   };
 
-  // Continuar edição de um rascunho: reabre o wizard carregando o registro
-  // existente (mesmo id, mesma etapa) — nunca cria uma campanha nova.
-  // Operação salva vira uma campanha por função (mesmo operacaoId). Ao editar
-  // qualquer uma delas, o assistente reabre com todas as funções marcadas e a
-  // configuração de cada uma, lidas das campanhas irmãs.
+  // Editar (menu de 3 pontos): abre o assistente no registro existente — mesmo
+  // id, mesma etapa — e nunca cria uma campanha nova. Na operação, todas as
+  // funções voltam marcadas, cada uma com a configuração da sua campanha.
   const continuarRascunho = (c) => {
-    let alvo = c;
-    if (c.estruturaComercial === "operacao" && c.operacaoId) {
-      const irmas = (db.campaigns || []).filter((x) => x.operacaoId === c.operacaoId && x.funcao && !["cancelada", "encerrada"].includes(x.status))
+    let alvo = c?._grupo ? c._grupo.membros[0] : c;
+    if (alvo.estruturaComercial === "operacao" && alvo.operacaoId) {
+      const irmas = (db.campaigns || []).filter((x) => x.operacaoId === alvo.operacaoId && x.funcao && !["cancelada", "encerrada"].includes(x.status))
         .sort((a, b) => (Number(a.ordemOperacao) || 0) - (Number(b.ordemOperacao) || 0));
       if (irmas.length >= 2) {
         const porFuncao = {};
@@ -1041,210 +1024,108 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
             prazoHoras: x.prazoHoras, limitePorProfissional: x.limitePorProfissional, orcamento: x.orcamento,
           };
         }
-        const semSufixo = (t, f) => { const fim = ` — ${FUNCOES[f]?.nome || f}`; const v = String(t || ""); return v.endsWith(fim) ? v.slice(0, -fim.length) : v; };
-        alvo = { ...configs, ...c, titulo: semSufixo(c.titulo, c.funcao), funcoesOperacao: irmas.map((x) => x.funcao), operacaoExistente: { operacaoId: c.operacaoId, porFuncao } };
+        alvo = { ...configs, ...alvo, titulo: tituloBaseOperacao(alvo.titulo), funcoesOperacao: irmas.map((x) => x.funcao), operacaoExistente: { operacaoId: alvo.operacaoId, porFuncao } };
       }
     }
     setRascunhoEdicao(alvo); setCriarComIA(false); setCriando(true);
   };
 
-  // Pausar/Retomar a partir do card — reutiliza o mesmo endpoint de status do editor.
+  // Pausar/retomar: na operação vale para todas as funções.
   const mudarStatusCampanha = async (c, status) => {
     if (status === "ativa") {
-      return publicarIds([c.id], c, { titulo: c.titulo });
+      if (bloqueado) { setPopupPlano("sem-plano"); return; }
+      const pendentes = alvos(c).filter((m) => m.status !== "ativa");
+      const ids = pendentes.length ? pendentes.map((m) => m.id) : alvos(c).map((m) => m.id);
+      const retomada = pendentes.length > 0 && pendentes.every((m) => m.status === "pausada");
+      return publicarIds(ids, { titulo: nomeDe(c), total: alvos(c).length, retomada });
     }
-    const r = await api(`/campaigns/${c.id}/status`, { status });
-    if (!r || r.error) return aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível alterar a campanha.");
-    up((d) => ({ campaigns: d.campaigns.map((x) => x.id === c.id ? { ...x, status } : x) }));
-    aviso(status === "pausada" ? "Campanha pausada." : "Campanha atualizada.");
+    const lista = alvos(c).filter((m) => status !== "pausada" || m.status === "ativa");
+    const ok = [];
+    for (const m of lista) {
+      const r = await api(`/campaigns/${m.id}/status`, { status });
+      if (!r || r.error) { aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível alterar a campanha."); break; }
+      ok.push(m.id);
+    }
+    aplicarStatus(ok, status);
+    if (ok.length === lista.length) aviso(status === "pausada" ? (c._grupo ? "Operação pausada." : "Campanha pausada.") : "Campanha atualizada.");
   };
 
-  const abrirEditor = (c) => { setSelecionada(c.id); setEdicao({ ...c }); setModo("editor"); };
+  const abrirCampanha = (c, inicial = null) => {
+    if (c?._grupo) return abrirOperacao(c._grupo, inicial ? "candidaturas" : null);
+    setSelecionada(c.id); setDetalheInicial(inicial); setModo("detalhe");
+  };
+  const abrirOperacao = (g, foco = null) => {
+    let aba = "geral";
+    let abaDetalhe = null;
+    if (foco === "candidaturas") {
+      const alvo = g.membros.find((m) => (m.candidaturas || []).some((a) => a.status === "pendente")) || g.membros[0];
+      aba = alvo.id;
+      abaDetalhe = { [alvo.id]: { aba: "profissionais", filtro: "pendente" } };
+    }
+    setOperacaoAberta({ operacaoId: g.operacaoId, aba, abaDetalhe });
+    setModo("operacao");
+  };
 
-  if (modo === "lista") return <>
+  if (modo === "operacao" && operacaoAberta) {
+    const membros = membrosDaOperacao(operacaoAberta.operacaoId);
+    if (membros.length) {
+      const grupo = { operacaoId: operacaoAberta.operacaoId, membros, titulo: tituloBaseOperacao(membros[0].titulo) };
+      const rep = { ...membros[0], _grupo: grupo };
+      return <>
+        <GerenciarOperacao
+          key={`${operacaoAberta.operacaoId}-${operacaoAberta.aba}`}
+          membros={membros}
+          vinculos={vinculos}
+          db={db}
+          pais={emp?.pais}
+          abaInicial={operacaoAberta.aba}
+          abaDetalheInicial={operacaoAberta.abaDetalhe}
+          onVoltar={() => setModo("lista")}
+          onEditar={() => continuarRascunho(rep)}
+          onStatusOperacao={(s) => mudarStatusCampanha(rep, s)}
+          onStatusMembro={(m, s) => mudarStatusCampanha(m, s)}
+        />
+        {popups}
+      </>;
+    }
+  }
+
+  if (modo === "detalhe" && existente) return <>
+    <CampaignDetail
+      key={existente.id}
+      campanha={existente}
+      db={db}
+      pais={emp?.pais}
+      abaInicial={detalheInicial?.aba}
+      filtroInicial={detalheInicial?.filtro}
+      onVoltar={() => setModo("lista")}
+      onEditar={() => continuarRascunho(existente)}
+      onStatus={(s) => mudarStatusCampanha(existente, s)}
+    />
+    {popups}
+  </>;
+
+  return <>
     <CampanhaLista
       paisEmpresa={emp?.pais}
       campanhas={campanhas}
+      vinculos={vinculos}
       submissions={(db.submissions || []).filter((s) => s.companyId === emp.id)}
       filtroBar={filtroBar}
-      onAbrir={(c) => { setSelecionada(c.id); setEdicao({ ...c }); setModo("detalhe"); }}
-      onEditar={(c) => c.status === "rascunho" ? continuarRascunho(c) : abrirEditor(c)}
+      onAbrir={(c) => abrirCampanha(c)}
+      onEditar={continuarRascunho}
       onContinuar={continuarRascunho}
-      onCandidaturas={abrirEditor}
+      onCandidaturas={(c) => abrirCampanha(c, { aba: "profissionais", filtro: "pendente" })}
       onStatus={mudarStatusCampanha}
       onCriar={(ia) => {
         // Criar campanha (manual ou com IA) é liberado em todos os planos,
-        // inclusive o gratuito: todo mundo tem direito à campanha criada por IA.
-        // O plano e o caixa só pesam na hora de PUBLICAR, não de criar.
+        // inclusive o gratuito. O plano e o caixa só pesam na hora de PUBLICAR.
         setRascunhoEdicao(null); setCriarComIA(ia); setCriando(true);
       }}
       onArquivar={arquivarCampanha}
       onExcluir={excluirCampanha}
       onToggleCandidaturas={alternarCandidaturas}
     />
-    {popupPlanoModal}
-    {popupVerbaModal}
-    {popupPublicadoModal}
+    {popups}
   </>;
-
-  if (modo === "detalhe" && existente) return <>
-    <CampaignDetail
-      campanha={existente}
-      db={db}
-      pais={emp?.pais}
-      onVoltar={() => setModo("lista")}
-      onEditar={() => { setEdicao({ ...existente }); setModo("editor"); }}
-      onStatus={mudarStatus}
-    />
-    {popupPlanoModal}
-    {popupVerbaModal}
-    {popupPublicadoModal}
-  </>;
-
-  return <div className="vx-fade">
-    <div className="vx-row" style={{ alignItems: "flex-start", gap: 16, marginBottom: 16 }}><div><button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ paddingLeft: 0, marginBottom: 4 }} onClick={() => setModo(existente ? "detalhe" : "lista")}>← {existente ? "Detalhe da campanha" : "Campanhas"}</button><div className="vx-eyebrow">Configuração da campanha</div><h2 className="vx-disp" style={{ fontSize: 24, margin: "5px 0" }}>{campanha.titulo || "Nova campanha"}</h2><p className="vx-mut" style={{ margin: 0, fontSize: 13 }}>Ajuste orçamento, tarefas, evidências e treinamento.</p></div><button className="vx-btn vx-btn-primary vx-btn-sm" onClick={() => { setCriarComIA(false); setCriando(true); }}><Plus size={14} /> Nova campanha</button></div>
-    <div className="vx-card" style={{padding:14,marginBottom:14}}><div className="vx-row"><b>Progresso da campanha</b><span className="vx-chip vx-mono">{concluidos}/10 {alterado?"· não salvo":"· salvo"}</span></div><div className="vx-meter-track" style={{margin:"10px 0"}}><div className="vx-meter-fill" style={{width:`${concluidos*10}%`,background:"var(--brand)"}}/></div><div className="vx-steps">{passos.map((p,i)=><span key={p} data-done={i<concluidos?"1":"0"}>{i+1}. {p}</span>)}</div></div>
-
-    <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 10 }}>{campanhas.map((c) => <button key={c.id} className="vx-btn vx-btn-sm" onClick={() => { setSelecionada(c.id); setEdicao({ ...c }); }} style={{ borderColor: selecionada === c.id ? "var(--brand)" : undefined }}>{c.titulo} · {c.status}</button>)}</div>
-
-    <div className="vx-grid vx-g2">
-      <section className="vx-card" style={{ padding: 18 }}>
-        <div className="vx-disp" style={{ fontSize: 17, marginBottom: 12 }}>Identidade e público</div>
-        <label><div className="vx-label">Título</div><input className="vx-input" value={campanha.titulo} onChange={(e) => set("titulo", e.target.value)} /></label>
-        <label style={{ display: "block", marginTop: 10 }}><div className="vx-label">Objetivo</div><input className="vx-input" value={campanha.objetivo} onChange={(e) => set("objetivo", e.target.value)} /></label>
-        <label style={{ display: "block", marginTop: 10 }}><div className="vx-label">Descrição</div><textarea className="vx-input" style={{ minHeight: 72 }} value={campanha.descricao} onChange={(e) => set("descricao", e.target.value)} /></label>
-        <div className="vx-grid vx-g2" style={{ marginTop: 10 }}><label><div className="vx-label">Função</div><select className="vx-input" value={campanha.funcao} onChange={(e) => set("funcao", e.target.value)}><option value="sdr">SDR</option><option value="bdr">BDR</option><option value="closer">Closer</option><option value="pap">PAP</option></select></label><label><div className="vx-label">Região</div><input className="vx-input" value={campanha.regiao} onChange={(e) => set("regiao", e.target.value)} /></label></div>
-        <label style={{ display: "block", marginTop: 10 }}><div className="vx-label">ICP da campanha</div><textarea className="vx-input" style={{ minHeight: 72 }} value={campanha.publico} onChange={(e) => set("publico", e.target.value)} /></label>
-      </section>
-
-      <section className="vx-card" style={{ padding: 18 }}>
-        <div className="vx-row"><div className="vx-disp" style={{ fontSize: 17 }}>Orçamento</div><span className="vx-chip"><Wallet size={12} /> {disponivel === Infinity ? "Sem limite de caixa" : `${money(disponivel)} disponível`}</span></div>
-        <div className="vx-grid vx-g2" style={{ marginTop: 12 }}><label><div className="vx-label">Limite da campanha</div><input className="vx-input vx-mono" type="number" min="0" value={campanha.orcamento} onChange={(e) => set("orcamento", Number(e.target.value))} /></label><label><div className="vx-label">Vagas</div><input className="vx-input vx-mono" type="number" min="1" value={campanha.vagas} onChange={(e) => set("vagas", Number(e.target.value))} /></label></div>
-        <div className="vx-grid vx-g2" style={{ marginTop: 10 }}>{ORDEM_ACOES.map((k)=><label key={k}><div className="vx-label">{ACOES[k].nome}</div><input className="vx-input vx-mono" type="number" min="0" value={campanha.tarefas?.[k] || 0} onChange={(e) => set("tarefas", { ...campanha.tarefas, [k]: Number(e.target.value) })} /></label>)}</div>
-        <div className="vx-grid vx-g3" style={{ marginTop: 10 }}><label><div className="vx-label">Prazo em horas</div><input className="vx-input vx-mono" type="number" min="1" value={campanha.prazoHoras} onChange={(e) => set("prazoHoras", Number(e.target.value))} /></label><label><div className="vx-label">Duração (dias)</div><input className="vx-input vx-mono" type="number" min="1" value={campanha.duracaoDias || 30} onChange={(e) => set("duracaoDias", Number(e.target.value))} /></label><label><div className="vx-label">Limite por profissional</div><input className="vx-input vx-mono" type="number" min="0" value={campanha.limitePorProfissional} onChange={(e) => set("limitePorProfissional", Number(e.target.value))} /></label></div>
-        <label style={{ display: "flex", gap: 8, marginTop: 13, fontSize: 13 }}><input type="checkbox" checked={campanha.aceitaLeadProprio} onChange={(e) => set("aceitaLeadProprio", e.target.checked)} /> Aceitar prospecção própria</label>
-        <label style={{ display: "flex", gap: 8, marginTop: 9, fontSize: 13 }}><input type="checkbox" checked={campanha.exigeCertificacao} onChange={(e) => set("exigeCertificacao", e.target.checked)} /> Exigir certificação</label>
-      </section>
-    </div>
-
-    <section className="vx-card" style={{ padding: 18, marginTop: 16 }}><div className="vx-row"><div><div className="vx-disp" style={{ fontSize: 17 }}>Treinamento específico</div><div className="vx-mut" style={{ fontSize: 12 }}>Ao menos um módulo é obrigatório para publicar.</div></div><button className="vx-btn vx-btn-sm" onClick={adicionarModulo}><Plus size={14} /> Módulo</button></div>{(campanha.treinamento || []).map((m, i) => <div key={m.id} className="vx-grid vx-g2" style={{ marginTop: 10 }}><input className="vx-input" placeholder="Título" value={m.titulo} onChange={(e) => set("treinamento", campanha.treinamento.map((x, n) => n === i ? { ...x, titulo: e.target.value } : x))} /><input className="vx-input" placeholder="Conteúdo ou URL" value={m.conteudo} onChange={(e) => set("treinamento", campanha.treinamento.map((x, n) => n === i ? { ...x, conteudo: e.target.value } : x))} /></div>)}</section>
-
-    <section className="vx-card" style={{ padding: 18, marginTop: 16 }}>
-      <div className="vx-row" style={{ marginBottom: 12 }}>
-        <div><div className="vx-disp" style={{ fontSize: 17 }}>Etapas do pipeline</div><div className="vx-mut" style={{ fontSize: 12 }}>Obrigatório para publicar. Configure as etapas do funil desta campanha.</div></div>
-        <GitBranch size={18} color="var(--brand)" />
-      </div>
-      <EditorEtapas
-        etapas={(Array.isArray(campanha.etapasPipeline) && campanha.etapasPipeline.length > 0) ? campanha.etapasPipeline : [
-          { id: "novo", nome: "Novo", cor: "#8496B4" },
-          { id: "contatado", nome: "Contatado", cor: "#5B8CFF" },
-          { id: "respondeu", nome: "Respondeu", cor: "#9AA6FF" },
-          { id: "reuniao", nome: "Reunião", cor: "#9AA6FF" },
-          { id: "proposta", nome: "Proposta", cor: "#F0B45E" },
-          { id: "fechado", nome: "Fechado", cor: "#5FD3A0" },
-          { id: "perdido", nome: "Perdido", cor: "#FF8A7A" },
-        ]}
-        onChange={(etapas) => {
-          set("etapasPipeline", etapas);
-        }}
-        onClose={null}
-      />
-    </section>
-
-    {!!existente?.candidaturas?.length && <section className="vx-card" style={{ padding: 18, marginTop: 16 }}>
-      <div className="vx-disp" style={{ fontSize: 17, marginBottom: 10 }}>Candidaturas e treinamento</div>
-      <div className="vx-grid">
-        {existente.candidaturas.map((app) => {
-          const profissional = db.sellers.find((s) => s.id === app.sellerId);
-          const prog = app.progressoTreinamento || {};
-          const modulos = existente.treinamento || [];
-          const temTreinamento = (existente.modalidadeTreinamento && existente.modalidadeTreinamento !== "sem") || modulos.length > 0;
-          const totalMods = modulos.length + (existente.validacaoTreinamento === "teste" ? 1 : 0);
-          const concluidos = totalMods ? Object.keys(prog).filter((k) => prog[k]).length : 0;
-          const pct = totalMods ? Math.round((concluidos / totalMods) * 100) : 0;
-          const statusTrein = app.treinamentoStatus || (
-            !temTreinamento ? null :
-            app.treinamentoAprovado ? "aprovado" :
-            concluidos === 0 ? "nao_iniciado" :
-            concluidos < totalMods ? "em_andamento" :
-            existente.validacaoTreinamento === "avaliacao" ? "aguardando_avaliacao" : "aprovado"
-          );
-          const labelStatus = {
-            nao_iniciado: "Não iniciado",
-            em_andamento: "Em andamento",
-            aguardando_avaliacao: "Aguardando avaliação",
-            aprovado: "Aprovado",
-            nao_aprovado: "Não aprovado",
-          };
-          const corStatus = { nao_iniciado: "var(--muted)", em_andamento: "var(--amber,#D97706)", aguardando_avaliacao: "var(--brand)", aprovado: "#16a34a", nao_aprovado: "#dc2626" };
-          return (
-            <div key={app.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border)" }}>
-              <div className="vx-row" style={{ alignItems: "center" }}>
-                <div>
-                  <b style={{ fontSize: 13.5 }}>{profissional?.nome || "Profissional"}</b>
-                  <div className="vx-mut" style={{ fontSize: 12 }}>
-                    {app.status === "aprovado" ? "Aprovado na campanha" : app.status === "pendente" ? "Aguardando aprovação" : app.status}
-                    {temTreinamento && statusTrein && (
-                      <span style={{ marginLeft: 8, color: corStatus[statusTrein] || "var(--muted)", fontWeight: 600 }}>· {labelStatus[statusTrein] || statusTrein}</span>
-                    )}
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
-                  {app.status === "pendente" && <>
-                    <button className="vx-btn vx-btn-sm" onClick={() => decidirCandidatura(app, "recusado")}>Recusar</button>
-                    <button className="vx-btn vx-btn-primary vx-btn-sm" onClick={() => decidirCandidatura(app, "aprovado")}>Aprovar</button>
-                  </>}
-                  {app.status === "aprovado" && temTreinamento && statusTrein === "aguardando_avaliacao" && (
-                    <button className="vx-btn vx-btn-sm vx-btn-primary"
-                      onClick={async () => {
-                        await apiPatch(`/campaigns/${existente.id}/candidatura/${app.id}`, { treinamentoAprovado: true, treinamentoStatus: "aprovado" });
-                        aviso("Treinamento aprovado. Profissional liberado.");
-                      }}>
-                      Aprovar treinamento
-                    </button>
-                  )}
-                </div>
-              </div>
-              {temTreinamento && app.status === "aprovado" && totalMods > 0 && (
-                <div style={{ marginTop: 6 }}>
-                  <div style={{ height: 4, borderRadius: 2, background: "var(--border)", overflow: "hidden" }}>
-                    <div style={{ height: "100%", width: `${pct}%`, background: pct === 100 ? "#16a34a" : "var(--brand)", borderRadius: 2, transition: "width .3s" }} />
-                  </div>
-                  <div className="vx-mut" style={{ fontSize: 11, marginTop: 2 }}>{concluidos}/{totalMods} módulos · {pct}%</div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>}
-
-    <section className="vx-card" style={{ padding: 16, marginTop: 16, borderColor: check.ok ? "var(--brand)" : "var(--amber)" }}>
-      <div style={{ display: "flex", gap: 9, marginBottom: 8 }}><ClipboardCheck size={18} color={check.ok ? "var(--brand)" : "var(--amber)"} /><b>{check.ok ? "Pronta para publicar" : "Pendências de publicação"}</b></div>
-      {!check.ok && <div className="vx-mut" style={{ fontSize: 12.5, marginBottom: 6 }}>{check.pendencias.join(" · ")}</div>}
-      {(() => {
-        const diag = diagnosticoCampanha(campanha, emp);
-        return <>
-          {diag.bloqueios.length > 0 && <div style={{ marginTop: 6 }}>
-            {diag.bloqueios.map((b, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--red)", marginTop: 3 }}>
-                <AlertCircle size={13} /> {b.msg}
-              </div>
-            ))}
-          </div>}
-          {diag.recomendacoes.length > 0 && <div style={{ marginTop: 6 }}>
-            {diag.recomendacoes.map((r, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--amber)", marginTop: 3 }}>
-                <CheckCircle2 size={13} /> {r.msg}
-              </div>
-            ))}
-          </div>}
-        </>;
-      })()}
-    </section>
-    <div style={{ display: "flex", gap: 9, marginTop: 16 }}><button className="vx-btn vx-btn-primary" onClick={salvar}><Save size={14} /> Salvar</button>{campanha.status === "ativa" ? <button className="vx-btn" onClick={() => mudarStatus("pausada")}><CirclePause size={14} /> Pausar</button> : <button className="vx-btn" disabled={!check.ok} onClick={() => mudarStatus("ativa")}><Rocket size={14} /> Publicar</button>}</div>
-    {popupPlanoModal}
-    {popupVerbaModal}
-    {popupPublicadoModal}
-  </div>;
 }

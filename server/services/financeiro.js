@@ -135,6 +135,13 @@ export function reservarVerbaCampanha({ companyId, campaignId, valor }) {
   }).immediate();
 }
 
+// Quanto da verba desta campanha está reservado agora (reservas − liberações).
+export function reservadoDaCampanha(companyId, campaignId) {
+  const jaReservou = dinheiro(db.prepare("SELECT COALESCE(SUM(valor), 0) t FROM financial_ledger WHERE companyId = ? AND tipo = 'reserva_campanha' AND dados LIKE ?").get(companyId, `%"campaignId":"${campaignId}"%`).t);
+  const jaLiberou = dinheiro(db.prepare("SELECT COALESCE(SUM(ABS(valor)), 0) t FROM financial_ledger WHERE companyId = ? AND tipo = 'liberacao_campanha' AND dados LIKE ?").get(companyId, `%"campaignId":"${campaignId}"%`).t);
+  return dinheiro(Math.max(0, jaReservou - jaLiberou));
+}
+
 export function liberarVerbaCampanha({ companyId, campaignId }) {
   const jaReservou = dinheiro(db.prepare("SELECT COALESCE(SUM(valor), 0) t FROM financial_ledger WHERE companyId = ? AND tipo = 'reserva_campanha' AND dados LIKE ?").get(companyId, `%"campaignId":"${campaignId}"%`).t);
   const jaLiberou = dinheiro(db.prepare("SELECT COALESCE(SUM(ABS(valor)), 0) t FROM financial_ledger WHERE companyId = ? AND tipo = 'liberacao_campanha' AND dados LIKE ?").get(companyId, `%"campaignId":"${campaignId}"%`).t);

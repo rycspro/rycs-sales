@@ -5,7 +5,7 @@ import { campanhaPodeSerPublicada, STATUS_CAMPANHA, saldoDisponivel, isPremium }
 import { dentroDoLimite } from "../../shared/planos.js";
 import { exigirOportunidadesLiberadas } from "../services/acessoProfissional.js";
 import { empresaLiberada } from "../services/acessoEmpresa.js";
-import { reservarVerbaCampanha, liberarVerbaCampanha, posicaoEmpresa } from "../services/financeiro.js";
+import { reservarVerbaCampanha, liberarVerbaCampanha, posicaoEmpresa, reservadoDaCampanha } from "../services/financeiro.js";
 import { atendeCertificacaoDaCampanha } from "../../shared/campaignAcademy.js";
 import { obterOperacaoCampanha, obterVisaoGeralCampanhas } from "../services/campaignOperations.js";
 import { registrarEventoCampanha } from "../services/campaignEvents.js";
@@ -242,6 +242,15 @@ router.post("/campaigns", (req, res) => {
   const companyId = role === "empresa" ? entityId : req.body.companyId;
   if (!companyId) return res.status(400).json({ error: "companyId é obrigatório" });
 
+  // Operação: cada função tem um único registro. Repetir a criação (clique
+  // duplo, nova tentativa, conexão que caiu) devolve o registro existente em
+  // vez de duplicar a campanha.
+  if (req.body.operacaoId && req.body.funcao) {
+    const ja = db.prepare("SELECT id FROM campaigns WHERE companyId = ? AND operacaoId = ? AND funcao = ? AND status NOT IN ('cancelada', 'encerrada') ORDER BY criadoEm LIMIT 1")
+      .get(companyId, req.body.operacaoId, req.body.funcao);
+    if (ja) return res.status(409).json({ error: "Esta função já existe na operação.", existenteId: ja.id });
+  }
+
   // Alcance geográfico: normalizado contra o país da empresa. Campos têm padrão
   // seguro ('nacional' → só o país da empresa), então criação antiga não quebra.
   const paisEmpresa = paisDaEmpresa(companyId);
@@ -474,6 +483,69 @@ router.post("/campaigns/:id/check-verba", (req, res) => {
   res.json({ verba, disponivel, faltante, saldo: posicao?.saldo || 0, reservado: posicao?.reservado || 0 });
 });
 
+// Publica várias campanhas de uma vez (as funções de uma operação) numa única
+// transação: confere tudo antes, checa o saldo uma vez para o total que falta
+// reservar e só então ativa. Ou publica todas, ou nenhuma. Campanha já ativa
+// é ignorada (sem reservar de novo).
+const PENDENCIAS_DE_CAIXA = ["caixa sem saldo disponível", "orçamento superior ao saldo disponível"];
+
+router.post("/campaigns/publicar-lote", (req, res) => {
+  const { role, entityId } = req.user;
+  if (role !== "empresa" && role !== "admin") return res.status(403).json({ error: "Sem permissão" });
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))].slice(0, 20);
+  if (!ids.length) return res.status(400).json({ error: "Nenhuma campanha para publicar." });
+  const campanhas = ids.map((id) => db.prepare("SELECT * FROM campaigns WHERE id = ?").get(id));
+  if (campanhas.some((c) => !c)) return res.status(404).json({ error: "Campanha não encontrada" });
+  const companyId = campanhas[0].companyId;
+  if (campanhas.some((c) => c.companyId !== companyId) || (role === "empresa" && companyId !== entityId))
+    return res.status(403).json({ error: "Sem permissão" });
+  const aPublicar = campanhas.filter((c) => c.status !== "ativa");
+  if (!aPublicar.length) return res.json({ ok: true, publicadas: [], jaAtivas: ids });
+  if (role === "empresa" && !empresaLiberada(companyId))
+    return res.status(402).json({ error: "Ative um plano para publicar a campanha.", acao: "escolher-plano" });
+  const empresa = db.prepare("SELECT * FROM companies WHERE id = ?").get(companyId);
+
+  const pendencias = [];
+  for (const c of aPublicar) {
+    // Caixa é conferido abaixo pelo total do lote (aviso de adicionar saldo).
+    const check = campanhaPodeSerPublicada(parseCampaign(c), empresa);
+    check.pendencias = check.pendencias.filter((p) => !PENDENCIAS_DE_CAIXA.includes(p));
+    if (check.pendencias.length) pendencias.push(...check.pendencias.map((p) => (aPublicar.length > 1 ? `${c.funcao ? String(c.funcao).toUpperCase() : c.titulo}: ${p}` : p)));
+  }
+  if (pendencias.length) return res.status(422).json({ error: "Campanha ainda não pode ser publicada.", pendencias: [...new Set(pendencias)] });
+
+  // Limite do plano: uma operação conta como uma campanha ativa.
+  const chaveAtiva = (c) => c.operacaoId || c.id;
+  const outrasAtivas = new Set(db.prepare("SELECT id, operacaoId FROM campaigns WHERE companyId = ? AND status = 'ativa'").all(companyId)
+    .filter((c) => !ids.includes(c.id)).map(chaveAtiva));
+  const novas = new Set(aPublicar.map(chaveAtiva).filter((k) => !outrasAtivas.has(k)));
+  if (!isPremium(empresa) && novas.size && !dentroDoLimite(empresa.assinatura, "campanhasAtivas", outrasAtivas.size + novas.size - 1))
+    return res.status(422).json({ error: "Limite de campanhas ativas do plano atingido." });
+
+  const falta = aPublicar.map((c) => {
+    const verba = Number(parseCampaign(c).orcamento || 0);
+    return { c, verba, falta: Math.max(0, verba - reservadoDaCampanha(companyId, c.id)) };
+  });
+  const totalVerba = falta.reduce((s, x) => s + x.verba, 0);
+  const totalFalta = falta.reduce((s, x) => s + x.falta, 0);
+  const disponivel = posicaoEmpresa(companyId)?.disponivel || 0;
+  if (totalFalta > disponivel + 0.001)
+    return res.status(422).json({ error: "Saldo insuficiente para cobrir a verba da campanha.", acao: "adicionar-saldo", verba: totalVerba, disponivel, faltante: Math.round((totalFalta - disponivel) * 100) / 100 });
+
+  try {
+    db.transaction(() => {
+      for (const { c, verba } of falta) {
+        if (verba > 0) reservarVerbaCampanha({ companyId, campaignId: c.id, valor: verba });
+        db.prepare("UPDATE campaigns SET status = 'ativa' WHERE id = ?").run(c.id);
+        registrarEventoCampanha({ companyId, campaignId: c.id, tipo: "CAMPAIGN_PUBLISHED", actorId: req.user.id, actorRole: role, source: "USER", dados: { statusAnterior: c.status, statusNovo: "ativa", lote: ids.length } });
+      }
+    })();
+  } catch (err) {
+    return res.status(422).json({ error: err.message });
+  }
+  res.json({ ok: true, publicadas: aPublicar.map((c) => c.id) });
+});
+
 router.post("/campaigns/:id/status", (req, res) => {
   const { role, entityId } = req.user;
   const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(req.params.id);
@@ -482,6 +554,9 @@ router.post("/campaigns/:id/status", (req, res) => {
   if (role === "vendedor") return res.status(403).json({ error: "Sem permissão" });
   const status = String(req.body?.status || "");
   if (!STATUS_CAMPANHA.includes(status)) return res.status(400).json({ error: "Status inválido" });
+
+  // Já publicada: publicar de novo não muda nada (nem reserva verba outra vez).
+  if (status === "ativa" && campaign.status === "ativa") return res.json({ ok: true, status, jaAtiva: true });
 
   if (status === "ativa") {
     if (role === "empresa" && !empresaLiberada(campaign.companyId))
@@ -525,10 +600,12 @@ router.post("/campaigns/:id/status", (req, res) => {
           if (!lid || lid === campaign.id) continue;
           const sub = db.prepare("SELECT id, status FROM campaigns WHERE id = ?").get(lid);
           if (!sub || sub.status === status) continue;
-          if (status === "ativa") {
-            db.prepare("UPDATE campaigns SET status = 'ativa' WHERE id = ?").run(lid);
-          } else if (status === "pausada" || status === "encerrada" || status === "cancelada") {
+          // Publicar não ativa as vinculadas por tabela: ativar sem reservar a
+          // verba e sem conferir pendências publicava campanhas a mais. A
+          // operação inteira é publicada por /campaigns/publicar-lote.
+          if (status === "pausada" || status === "encerrada" || status === "cancelada") {
             if (sub.status === "ativa" || sub.status === "pausada") {
+              if (status !== "pausada") liberarVerbaCampanha({ companyId: campaign.companyId, campaignId: lid });
               db.prepare("UPDATE campaigns SET status = ? WHERE id = ?").run(status, lid);
             }
           }
@@ -1003,7 +1080,8 @@ router.get("/operacoes", (req, res) => {
   const ops = db.prepare("SELECT * FROM operacoes_comerciais WHERE companyId = ? ORDER BY criadoEm DESC").all(entityId);
   const result = ops.map((op) => {
     const camps = db.prepare("SELECT id, titulo, funcao, status FROM campaigns WHERE operacaoId = ?").all(op.id);
-    return { ...op, campanhas: camps };
+    const vinculos = db.prepare("SELECT campanhaOrigemId, campanhaDestinoId FROM vinculos_campanhas WHERE companyId = ? AND (operacaoId = ? OR campanhaOrigemId IN (SELECT id FROM campaigns WHERE operacaoId = ?))").all(entityId, op.id, op.id);
+    return { ...op, campanhas: camps, vinculos };
   });
   res.json(result);
 });

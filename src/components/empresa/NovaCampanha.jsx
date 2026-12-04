@@ -28,6 +28,7 @@ import {
   precisaDeReuniao, precisaDePresencial,
 } from "../../../shared/campaignEngine.js";
 import { FUNCOES, ORDEM_FUNCOES } from "../../../shared/funcoes.js";
+import { tituloBaseOperacao, tituloFuncaoOperacao } from "../../../shared/operacaoCampanha.js";
 import { perguntaMetaQuantitativa, calcularPlanejamentoReverso } from "../../../shared/planejamentoReverso.js";
 import { calcularFunilProjecao, entradaDaCampanha, ticketDaCampanha, TAXAS_POR_ORIGEM } from "../../../shared/funilProjecao.js";
 import { CLASSIFICACOES, calcularScore, criarCriterio, perguntasVisiveis } from "../../../shared/qualificacaoLeads.js";
@@ -1170,6 +1171,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const campanhaRef = useRef(campanha);
   const passoRef = useRef(passo);
   const criandoRef = useRef(false);     // trava para não criar rascunhos duplicados
+  const publicandoRef = useRef(false);   // trava de salvar/publicar em andamento
   const pendenteRef = useRef(false);     // há alteração aguardando persistência
   const seqRef = useRef(0);              // controle de versão: nº da requisição
   const seqSalvoRef = useRef(0);         // última seq efetivamente confirmada
@@ -1656,6 +1658,9 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   // Publicar/salvar nunca pode ficar preso em "Publicando…": se uma requisição
   // falhar ou demorar demais, o botão volta e a empresa vê o motivo.
   const criar = async (alvo = campanha, opcoes = {}) => {
+    // Clique duplo/nova tentativa enquanto a anterior roda não dispara outra.
+    if (publicandoRef.current) return;
+    publicandoRef.current = true;
     let limite;
     marcarEtapa("");
     try {
@@ -1673,6 +1678,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     } finally {
       clearTimeout(limite);
       marcarEtapa("");
+      publicandoRef.current = false;
     }
   };
   const criarCampanha = async (alvo = campanha, { publicar = false } = {}) => {
@@ -1684,17 +1690,22 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     // Operação multi-função: cria uma campanha por função
     if (campanha.estruturaComercial === "operacao" && (campanha.funcoesOperacao || []).length >= 2) {
       const funcoes = campanha.funcoesOperacao;
-      let operacaoId = campanha.operacaoId;
-      if (!operacaoId && campanha.nomeOperacao?.trim()) {
-        const opR = await api("/operacoes", { nome: campanha.nomeOperacao.trim() });
+      let operacaoId = campanha.operacaoId || campanha.operacaoExistente?.operacaoId;
+      // Toda operação tem um operacaoId: é ele que junta as funções (card
+      // único, reabrir a operação inteira) e impede criar a mesma função duas
+      // vezes. Sem ele, publicar de novo criava outra campanha por função.
+      if (!operacaoId) {
+        const opR = await api("/operacoes", { nome: (campanha.nomeOperacao || "").trim() || tituloBaseOperacao(campanha.titulo) || "Operação" });
         if (opR?.id) operacaoId = opR.id;
-        else { setSalvando(false); return aviso("Não foi possível criar a operação."); }
+        else { setSalvando(false); return aviso("Não foi possível criar a operação. Tente de novo."); }
       }
       // Operação já salva (edição): atualiza a campanha de cada função que já
       // existe e só cria as funções novas. O rascunho do autosave, se não for
       // de nenhuma função, vira a campanha da primeira função sem registro.
       const existentes = { ...(campanha.operacaoExistente?.porFuncao || {}) };
-      if (campanha.operacaoExistente?.operacaoId) operacaoId = operacaoId || campanha.operacaoExistente.operacaoId;
+      for (const x of db?.campaigns || []) {
+        if (x.operacaoId === operacaoId && x.funcao && !existentes[x.funcao] && !["cancelada", "encerrada"].includes(x.status)) existentes[x.funcao] = x.id;
+      }
       if (rascunhoIdRef.current && !Object.values(existentes).includes(rascunhoIdRef.current)) {
         const livre = funcoes.find((f) => !existentes[f]);
         if (livre) existentes[livre] = rascunhoIdRef.current;
@@ -1709,7 +1720,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         const fInfo = FUNCOES[fk];
         const payloadFunc = {
           ...montarPayloadRascunho(campanha),
-          titulo: `${campanha.titulo} — ${fInfo?.nome || fk}`,
+          titulo: tituloFuncaoOperacao(campanha.titulo, fk),
           funcao: fk,
           operacaoId,
           vagas: divisao[fk]?.vagas || 1,
@@ -1727,9 +1738,14 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         marcarEtapa(`salvando a função ${fInfo?.nome || fk}`);
         const kb = Math.round(JSON.stringify(payloadFunc).length / 1024);
         const inicio = Date.now();
-        const r = existentes[fk]
+        let r = existentes[fk]
           ? await apiPatch(`/campaigns/${existentes[fk]}`, payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS })
           : await api("/campaigns", payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS });
+        // O servidor já tem esta função na operação (nova tentativa): atualiza ela.
+        if (r?.existenteId) {
+          existentes[fk] = r.existenteId;
+          r = await apiPatch(`/campaigns/${r.existenteId}`, payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS });
+        }
         if (!r || r.error) {
           const seg = Math.round((Date.now() - inicio) / 1000);
           setSalvando(false);

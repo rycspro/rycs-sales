@@ -25,6 +25,7 @@ import messagesRoutes from "./routes/messages.js";
 import courseRoutes from "./routes/course.js";
 import notificationsRoutes from "./routes/notifications.js";
 import campaignsRoutes from "./routes/campaigns.js";
+import { repararOperacoesDuplicadas } from "./services/reparoOperacoes.js";
 import uploadsRoutes from "./routes/uploads.js";
 import paymentRoutes from "./routes/payments.js";
 import academyRoutes from "./routes/academy.js";
@@ -531,6 +532,12 @@ try {
   const segs = preencherSegmentosVazios();
   if (segs.length) console.log(`[segmento] ${segs.length} empresa(s) com segmento preenchido automaticamente`);
 } catch (e) { console.error("[segmento] falha ao preencher segmentos:", e.message); }
+
+// Operações duplicadas por publicações antigas: consolida antes de atender.
+try {
+  const r = repararOperacoesDuplicadas();
+  if (r.operacoesCriadas || r.duplicadasCanceladas || r.titulosAjustados) console.log("[reparo-operacoes]", JSON.stringify(r));
+} catch (e) { console.error("[reparo-operacoes] falhou:", e.message); }
 
 app.listen(PORT, () => {
   console.log(`RYCS API rodando em http://localhost:${PORT} [${isProd ? "PRODUÇÃO" : "DEV"}]`);

@@ -529,14 +529,14 @@ function ProfessionalProfile({ item, tarefas, leads, campanha, onClose, onStatus
   </div>;
 }
 
-export default function CampaignDetail({ campanha, db, pais, onVoltar, onEditar, onStatus }) {
-  const [aba, setAba] = useState("geral");
+export default function CampaignDetail({ campanha, db, pais, onVoltar, onEditar, onStatus, abaInicial, filtroInicial, embutido = false }) {
+  const [aba, setAba] = useState(abaInicial || "geral");
   const [periodo, setPeriodo] = useState("7d");
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
   const [menu, setMenu] = useState(false);
   const [recarregar, setRecarregar] = useState(0);
-  const [filtroProfissional, setFiltroProfissional] = useState("todos");
+  const [filtroProfissional, setFiltroProfissional] = useState(filtroInicial || "todos");
   const [profissionalAberto, setProfissionalAberto] = useState(null);
   const [dataDe, setDataDe] = useState(() => dataInput(Date.now() - 6 * 86400000));
   const [dataAte, setDataAte] = useState(() => dataInput(Date.now()));
@@ -616,7 +616,7 @@ export default function CampaignDetail({ campanha, db, pais, onVoltar, onEditar,
   };
 
   return <div className="vx-fade">
-    <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ paddingLeft: 0, marginBottom: 10 }} onClick={onVoltar}><ArrowLeft size={14} /> Central de campanhas</button>
+    {!embutido && <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ paddingLeft: 0, marginBottom: 10 }} onClick={onVoltar}><ArrowLeft size={14} /> Central de campanhas</button>}
     <div className="vx-campaign-detail-head">
       <div>
         <div className="vx-row" style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 8 }}>
@@ -634,7 +634,7 @@ export default function CampaignDetail({ campanha, db, pais, onVoltar, onEditar,
         {campanha.status === "ativa" && <button className="vx-btn" onClick={() => alterarStatus("pausada")}><CirclePause size={14} /> Pausar</button>}
         <button className="vx-btn" onClick={onEditar}><Pencil size={14} /> Editar</button>
         <div className="vx-context-wrap"><button className="vx-btn" aria-label="Mais ações" onClick={() => setMenu((v) => !v)}><Ellipsis size={16} /></button>{menu && <div className="vx-context-menu">
-          <button onClick={duplicarCampanha} disabled={duplicando}>{duplicando ? "Duplicando…" : "Duplicar campanha"}</button>
+          {!embutido && <button onClick={duplicarCampanha} disabled={duplicando}>{duplicando ? "Duplicando…" : "Duplicar campanha"}</button>}
           {campanha.status === "pausada" && <button onClick={() => alterarStatus("ativa")}>Retomar campanha</button>}
           {!['encerrada'].includes(campanha.status) && <button className="is-danger" onClick={() => alterarStatus("encerrada")}>Encerrar campanha</button>}
         </div>}</div>
