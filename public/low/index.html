@@ -914,6 +914,14 @@ ul, ol { list-style: none; }
 footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: center; font-size: .75rem; color: var(--muted-fg); }
 
 /* ── Reveal animation ───────────────────────────────────── */
+.diffs { padding: 5rem 1rem; }
+.diffs-grid { display: grid; gap: 1rem; grid-template-columns: 1fr; text-align: left; }
+@media (min-width: 640px) { .diffs-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1024px) { .diffs-grid { grid-template-columns: repeat(5, 1fr); } }
+.diff-card { padding: 1.5rem; }
+.diff-n { font-family: ui-monospace, monospace; font-size: .75rem; color: var(--brand-glow); }
+.diff-card h3 { margin-top: .75rem; font-size: 1.125rem; font-weight: 700; line-height: 1.3; color: #fff; letter-spacing: -.02em; }
+.diff-card p { margin-top: .5rem; font-size: .875rem; line-height: 1.55; color: var(--muted-fg); }
 .reveal { opacity: 0; transform: translateY(28px); transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
 .reveal.in { opacity: 1; transform: none; }
 
@@ -1195,6 +1203,23 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
     <div class="cta-wrapper mt-10 reveal">
       <a href="#oferta" class="btn-cta">Acessar por R$ 19,90 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
       <p class="cta-meta"><span>🔒 Compra segura</span><span>⚡ Acesso imediato</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════
+     DIFERENCIAIS (vindo da /low4)
+═══════════════════════════════════════════════════════ -->
+<section class="diffs">
+  <div class="container" style="text-align:center">
+    <p style="font-size:.7rem;letter-spacing:.15em;text-transform:uppercase;color:var(--muted-fg);font-weight:600;margin-bottom:.75rem">Diferenciais</p>
+    <h2 class="section-title reveal" style="margin-bottom:3rem">Por que é diferente de <span class="font-serif" style="color:var(--brand-glow)">tudo que você já tentou.</span></h2>
+    <div class="diffs-grid">
+      <div class="card diff-card reveal"><span class="diff-n">01</span><h3>Não é um curso.</h3><p>Você compra sistemas que trabalham junto com você. O treinamento vem dentro, como apoio.</p></div>
+      <div class="card diff-card reveal"><span class="diff-n">02</span><h3>Não precisa construir do zero.</h3><p>Campanhas, tipos de entrega e critérios de conferência já existem. Você adapta e começa.</p></div>
+      <div class="card diff-card reveal"><span class="diff-n">03</span><h3>Paga pelo que foi conferido.</h3><p>Com profissionais independentes, você define o valor de cada atividade. O dinheiro só sai após aprovação.</p></div>
+      <div class="card diff-card reveal"><span class="diff-n">04</span><h3>Serve com ou sem equipe.</h3><p>Use sozinho, com o time que já tem ou com profissionais sob demanda.</p></div>
+      <div class="card diff-card reveal"><span class="diff-n">05</span><h3>Tem suporte de verdade.</h3><p>Atendimento por WhatsApp em horário comercial para tirar dúvidas e destravar a operação.</p></div>
     </div>
   </div>
 </section>
