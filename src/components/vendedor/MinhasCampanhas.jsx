@@ -1,5 +1,10 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, Megaphone, Building2, Search } from "lucide-react";
+import { ChevronRight, Megaphone, Building2, Search, Users } from "lucide-react";
+import { FUNCOES } from "../../../shared/funcoes.js";
+import { DISPONIBILIDADE, agruparPorOperacao, tituloBaseOperacao } from "../../../shared/operacaoCampanha.js";
+
+// Função em que o profissional está aprovado (operação em equipe).
+const minhaFuncao = (membros) => membros.find((m) => (m.candidaturas || []).some((a) => a.status === "aprovado")) || null;
 
 export default function MinhasCampanhas({ eu, db, aviso, abrirCampanha }) {
   const [busca, setBusca] = useState("");
@@ -14,14 +19,21 @@ export default function MinhasCampanhas({ eu, db, aviso, abrirCampanha }) {
     });
   }, [db.campaigns, eu.aplicacoes]);
 
+  // Operação em equipe aparece como um card só; abre na função do profissional.
+  const itens = useMemo(() => agruparPorOperacao(minhas).map((it) => {
+    if (it.tipo !== "operacao") return { c: it.campanha, membros: null };
+    const minha = minhaFuncao(it.membros);
+    return { c: minha || it.membros[0], membros: it.membros, minha, titulo: it.titulo };
+  }), [minhas]);
+
   const filtradas = useMemo(() => {
-    if (!busca.trim()) return minhas;
+    if (!busca.trim()) return itens;
     const q = busca.toLowerCase();
-    return minhas.filter((c) => {
+    return itens.filter(({ c, membros }) => {
       const emp = empresasMap[c.companyId] || {};
-      return c.titulo?.toLowerCase().includes(q) || emp.nome?.toLowerCase().includes(q);
+      return (membros || [c]).some((m) => m.titulo?.toLowerCase().includes(q)) || emp.nome?.toLowerCase().includes(q);
     });
-  }, [minhas, busca, empresasMap]);
+  }, [itens, busca, empresasMap]);
 
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", padding: "24px 16px" }}>
@@ -30,7 +42,7 @@ export default function MinhasCampanhas({ eu, db, aviso, abrirCampanha }) {
         Campanhas ativas onde você está aprovado
       </p>
 
-      {minhas.length > 5 && (
+      {itens.length > 5 && (
         <div style={{ position: "relative", marginBottom: 16 }}>
           <Search size={16} style={{ position: "absolute", left: 12, top: 11, color: "var(--muted)" }} />
           <input
@@ -58,11 +70,12 @@ export default function MinhasCampanhas({ eu, db, aviso, abrirCampanha }) {
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {filtradas.map((c) => {
+          {filtradas.map(({ c, membros, minha, titulo }) => {
             const emp = empresasMap[c.companyId] || {};
+            const disp = minha?._disponibilidade;
             return (
               <button
-                key={c.id}
+                key={membros ? `op:${c.operacaoId}` : c.id}
                 type="button"
                 onClick={() => abrirCampanha(c)}
                 style={{
@@ -83,11 +96,20 @@ export default function MinhasCampanhas({ eu, db, aviso, abrirCampanha }) {
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {c.titulo || "Campanha sem título"}
+                    {membros ? (titulo || tituloBaseOperacao(c.titulo)) : (c.titulo || "Campanha sem título")}
                   </div>
                   <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
                     {emp.nome || "Empresa"}
                   </div>
+                  {membros && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, fontSize: 11.5 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 700, color: "var(--brand)", background: "var(--brand-50)", borderRadius: 999, padding: "1px 8px" }}>
+                        <Users size={11} /> Operação em equipe · {membros.map((m) => FUNCOES[m.funcao]?.nome || m.funcao).join(" → ")}
+                      </span>
+                      {minha && <span style={{ fontWeight: 600, color: "var(--ink)" }}>Você: {FUNCOES[minha.funcao]?.nome || minha.funcao}</span>}
+                      {disp && <span style={{ color: disp.status === "disponivel" || disp.status === "em_andamento" ? "#16a34a" : "var(--amber, #b45309)", fontWeight: 600 }}>· {DISPONIBILIDADE[disp.status] || disp.status}</span>}
+                    </div>
+                  )}
                 </div>
                 <ChevronRight size={16} style={{ color: "var(--muted)", flexShrink: 0 }} />
               </button>

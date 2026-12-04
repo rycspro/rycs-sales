@@ -5,6 +5,7 @@ import { selectSellers } from "../services/sellerLeve.js";
 import { enderecoMidia } from "../../shared/midia.js";
 import { desembrulharJson } from "../services/jsonAninhado.js";
 import { BETA_DEFAULT_BALANCE, ajustarSaldoBeta, isBetaEnvironment, resetBetaEnvironment } from "../services/betaEnvironment.js";
+import { disponibilidadeDoProfissional, ehMembroDeOperacao, equipeDaOperacao } from "../services/equipeOperacao.js";
 import { avaliarProfissional, estadoGamificacao } from "../services/gamificacao.js";
 
 const router = Router();
@@ -418,6 +419,21 @@ function montarVendedorState(entityId, marcar) {
         quizScore: melhor?.score ?? null,
       };
     });
+    // Operação em equipe: resumo da equipe (vagas por função, vínculos e
+    // status), sem nomes — o card mostra a operação como uma oportunidade só.
+    const equipes = new Map();
+    for (const c of campaigns) {
+      if (!ehMembroDeOperacao(c)) continue;
+      if (!equipes.has(c.operacaoId)) {
+        try { equipes.set(c.operacaoId, equipeDaOperacao(c.operacaoId)); } catch { equipes.set(c.operacaoId, null); }
+      }
+      const eq = equipes.get(c.operacaoId);
+      if (!eq) continue;
+      c._equipe = eq.funcoes.find((f) => f.campaignId === c.id) || null;
+      c._operacao = { status: eq.status, vinculos: eq.vinculos };
+      const minha = c.candidaturas.find((a) => a.status === "aprovado");
+      if (minha) { try { c._disponibilidade = disponibilidadeDoProfissional(c, meuId); } catch { /* informativo */ } }
+    }
   }
 
   // Gamificação: reconhece conquistas/XP a partir dos dados reais (idempotente)

@@ -28,6 +28,7 @@ import {
   precisaDeReuniao, precisaDePresencial,
 } from "../../../shared/campaignEngine.js";
 import { FUNCOES, ORDEM_FUNCOES } from "../../../shared/funcoes.js";
+import { descricaoDaFuncao, tituloBaseOperacao, tituloFuncaoOperacao } from "../../../shared/operacaoCampanha.js";
 import { perguntaMetaQuantitativa, calcularPlanejamentoReverso } from "../../../shared/planejamentoReverso.js";
 import { calcularFunilProjecao, entradaDaCampanha, ticketDaCampanha, TAXAS_POR_ORIGEM } from "../../../shared/funilProjecao.js";
 import { CLASSIFICACOES, calcularScore, criarCriterio, perguntasVisiveis } from "../../../shared/qualificacaoLeads.js";
@@ -1031,9 +1032,8 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
 }
 
 // Operação: a verba total da campanha (etapa Pagamentos) é dividida entre as
-// funções pelo peso do que cada uma paga por resultado; as vagas seguem a
-// mesma recomendação mostrada em "Equipe recomendada". Valor definido na
-// própria função tem prioridade.
+// funções pelo peso do que cada uma paga por resultado. Vagas: só o limite
+// definido pela empresa na função; sem limite = 0 (sem limite de profissionais).
 // Prazo de cada gravação do rascunho: sem resposta nesse tempo, desiste e
 // mostra o erro com "tentar de novo" (e tenta sozinho em seguida).
 const PRAZO_AUTOSAVE_MS = 25000;
@@ -1057,8 +1057,7 @@ function distribuirOperacao(campanha = {}) {
       : Math.round(total * 100 * (somaPesos > 0 ? pesos[i] / somaPesos : 1 / funcoes.length));
     restante -= fatia;
     const orcamento = Number(cfg.orcamento) > 0 ? Number(cfg.orcamento) : fatia / 100;
-    const vagas = Number(cfg.vagas) > 0 ? Number(cfg.vagas)
-      : total > 0 && pesos[i] > 0 ? Math.max(1, Math.ceil(total / (pesos[i] * 50))) : 1;
+    const vagas = Number(cfg.vagas) > 0 ? Number(cfg.vagas) : 0;
     out[k] = { orcamento, vagas };
   });
   return out;
@@ -1170,6 +1169,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const campanhaRef = useRef(campanha);
   const passoRef = useRef(passo);
   const criandoRef = useRef(false);     // trava para não criar rascunhos duplicados
+  const publicandoRef = useRef(false);   // trava de salvar/publicar em andamento
   const pendenteRef = useRef(false);     // há alteração aguardando persistência
   const seqRef = useRef(0);              // controle de versão: nº da requisição
   const seqSalvoRef = useRef(0);         // última seq efetivamente confirmada
@@ -1656,6 +1656,9 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   // Publicar/salvar nunca pode ficar preso em "Publicando…": se uma requisição
   // falhar ou demorar demais, o botão volta e a empresa vê o motivo.
   const criar = async (alvo = campanha, opcoes = {}) => {
+    // Clique duplo/nova tentativa enquanto a anterior roda não dispara outra.
+    if (publicandoRef.current) return;
+    publicandoRef.current = true;
     let limite;
     marcarEtapa("");
     try {
@@ -1673,6 +1676,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     } finally {
       clearTimeout(limite);
       marcarEtapa("");
+      publicandoRef.current = false;
     }
   };
   const criarCampanha = async (alvo = campanha, { publicar = false } = {}) => {
@@ -1684,17 +1688,22 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     // Operação multi-função: cria uma campanha por função
     if (campanha.estruturaComercial === "operacao" && (campanha.funcoesOperacao || []).length >= 2) {
       const funcoes = campanha.funcoesOperacao;
-      let operacaoId = campanha.operacaoId;
-      if (!operacaoId && campanha.nomeOperacao?.trim()) {
-        const opR = await api("/operacoes", { nome: campanha.nomeOperacao.trim() });
+      let operacaoId = campanha.operacaoId || campanha.operacaoExistente?.operacaoId;
+      // Toda operação tem um operacaoId: é ele que junta as funções (card
+      // único, reabrir a operação inteira) e impede criar a mesma função duas
+      // vezes. Sem ele, publicar de novo criava outra campanha por função.
+      if (!operacaoId) {
+        const opR = await api("/operacoes", { nome: (campanha.nomeOperacao || "").trim() || tituloBaseOperacao(campanha.titulo) || "Operação" });
         if (opR?.id) operacaoId = opR.id;
-        else { setSalvando(false); return aviso("Não foi possível criar a operação."); }
+        else { setSalvando(false); return aviso("Não foi possível criar a operação. Tente de novo."); }
       }
       // Operação já salva (edição): atualiza a campanha de cada função que já
       // existe e só cria as funções novas. O rascunho do autosave, se não for
       // de nenhuma função, vira a campanha da primeira função sem registro.
       const existentes = { ...(campanha.operacaoExistente?.porFuncao || {}) };
-      if (campanha.operacaoExistente?.operacaoId) operacaoId = operacaoId || campanha.operacaoExistente.operacaoId;
+      for (const x of db?.campaigns || []) {
+        if (x.operacaoId === operacaoId && x.funcao && !existentes[x.funcao] && !["cancelada", "encerrada"].includes(x.status)) existentes[x.funcao] = x.id;
+      }
       if (rascunhoIdRef.current && !Object.values(existentes).includes(rascunhoIdRef.current)) {
         const livre = funcoes.find((f) => !existentes[f]);
         if (livre) existentes[livre] = rascunhoIdRef.current;
@@ -1709,11 +1718,13 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         const fInfo = FUNCOES[fk];
         const payloadFunc = {
           ...montarPayloadRascunho(campanha),
-          titulo: `${campanha.titulo} — ${fInfo?.nome || fk}`,
+          titulo: tituloFuncaoOperacao(campanha.titulo, fk),
+          descricao: descricaoDaFuncao(campanha.descricao, fk),
           funcao: fk,
           operacaoId,
-          vagas: divisao[fk]?.vagas || 1,
+          vagas: divisao[fk]?.vagas || 0,
           nivelExperiencia: cfg.nivelExperiencia || campanha.nivelExperiencia,
+          origemProfissionais: cfg.origemProfissionais || "rycs",
           processoAdmissao: cfg.processoAdmissao || campanha.processoAdmissao,
           acoesAtivas: cfg.acoesAtivas || [],
           tarefas: cfg.tarefas || {},
@@ -1727,9 +1738,14 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         marcarEtapa(`salvando a função ${fInfo?.nome || fk}`);
         const kb = Math.round(JSON.stringify(payloadFunc).length / 1024);
         const inicio = Date.now();
-        const r = existentes[fk]
+        let r = existentes[fk]
           ? await apiPatch(`/campaigns/${existentes[fk]}`, payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS })
           : await api("/campaigns", payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS });
+        // O servidor já tem esta função na operação (nova tentativa): atualiza ela.
+        if (r?.existenteId) {
+          existentes[fk] = r.existenteId;
+          r = await apiPatch(`/campaigns/${r.existenteId}`, payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS });
+        }
         if (!r || r.error) {
           const seg = Math.round((Date.now() - inicio) / 1000);
           setSalvando(false);
@@ -4405,7 +4421,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                     <div key={k} style={{ padding: "14px 16px", background: "var(--brand-50)", borderRadius: 10, border: "1px solid var(--brand-100)" }}>
                       <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{f?.nome || k}</div>
                       <div className="vx-grid vx-g2" style={{ fontSize: 12.5 }}>
-                        <div><span className="vx-mut">Vagas</span><div style={{ fontWeight: 600 }}>{div.vagas || 0}</div></div>
+                        <div><span className="vx-mut">Vagas</span><div style={{ fontWeight: 600 }}>{div.vagas || "Sem limite"}</div></div>
                         <div><span className="vx-mut">Experiência</span><div style={{ fontWeight: 600 }}>{NIVEIS_EXPERIENCIA.find((n) => n.id === cfg.nivelExperiencia)?.label || "Qualquer"}</div></div>
                         <div><span className="vx-mut">Admissão</span><div style={{ fontWeight: 600 }}>{PROCESSOS_ADMISSAO.find((p) => p.id === cfg.processoAdmissao)?.label || "Manual"}</div></div>
                         <div><span className="vx-mut">Orçamento</span><div style={{ fontWeight: 600 }} className="vx-mono">{money(div.orcamento || 0)}</div></div>

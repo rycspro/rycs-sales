@@ -3306,6 +3306,8 @@ adicionarColuna("campaigns", "mercadoPaises", "TEXT DEFAULT '[]'");
 adicionarColuna("campaigns", "mercadoRegioes", "TEXT DEFAULT '[]'");
 adicionarColuna("campaigns", "canais", "TEXT DEFAULT '[]'");
 adicionarColuna("campaigns", "nivelExperiencia", "TEXT DEFAULT 'indiferente'");
+// Origem dos profissionais da função: rycs | interno (só equipe da empresa) | ambos.
+adicionarColuna("campaigns", "origemProfissionais", "TEXT DEFAULT 'rycs'");
 adicionarColuna("campaigns", "idiomasExigidos", "TEXT DEFAULT '[]'");
 adicionarColuna("campaigns", "disponibilidade", "TEXT DEFAULT 'flexivel'");
 adicionarColuna("campaigns", "disponibilidadeDetalhes", "TEXT DEFAULT '{}'");

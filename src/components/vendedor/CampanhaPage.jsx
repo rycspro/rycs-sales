@@ -23,6 +23,9 @@ import { TIPOS_RESPOSTA, CLASSIFICACOES, calcularScore } from "../../../shared/q
 import { STATUS_CONFIRMACAO } from "../../../shared/confirmacaoContato.js";
 import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO, STATUS_COMPROVACAO, METODOS_WHATSAPP } from "../../../shared/comprovacaoAtividades.js";
 import { numeroWhatsappLink } from "../../../shared/onboarding.js";
+import EstruturaOperacao from "../ui/EstruturaOperacao.jsx";
+import { FUNCOES } from "../../../shared/funcoes.js";
+import { STATUS_EQUIPE, DISPONIBILIDADE } from "../../../shared/operacaoCampanha.js";
 
 // Campos JSON da campanha podem chegar já como lista/objeto ou como texto.
 const lerCampoJson = (v, padrao) => {
@@ -257,6 +260,64 @@ function PrepararBlock({ campanha, eu, onConcluirModulo }) {
       {tudo && obrigatorio && (
         <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 12.5, color: "#16a34a", fontWeight: 600, justifyContent: "center" }}>
           <CheckCircle size={13} /> Treinamento concluído — atividades liberadas
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Operação em equipe: estrutura, quem está em cada função, formação e a
+// disponibilidade do profissional (com o motivo quando falta uma etapa).
+function MinhaEquipe({ campanha }) {
+  const [eq, setEq] = useState(null);
+  useEffect(() => {
+    let ativo = true;
+    api(`/operacoes/${campanha.operacaoId}/equipe`).then((r) => { if (ativo && r && !r.error) setEq(r); }).catch(() => {});
+    return () => { ativo = false; };
+  }, [campanha.operacaoId]);
+  if (!eq) return null;
+  const membros = eq.funcoes.map((f) => ({ id: f.campaignId, funcao: f.funcao }));
+  const nome = (f) => FUNCOES[f]?.nome || String(f || "").toUpperCase();
+  const preenchidas = eq.funcoes.filter((f) => f.ocupada).length;
+  const pct = Math.round((preenchidas / Math.max(1, eq.funcoes.length)) * 100);
+  const disp = eq.minha?.disponibilidade;
+  const situacao = (f) => {
+    if (f.ocupada) return f.internos && !f.aprovados ? "Equipe interna" : `${f.aprovados}${f.vagas ? `/${f.vagas}` : ""} aprovado${f.aprovados === 1 ? "" : "s"}`;
+    if (f.pendentes) return "Em seleção";
+    return "Aguardando profissional";
+  };
+  return (
+    <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}><Users size={15} /> Minha equipe</div>
+        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--brand)", background: "var(--brand-50)", borderRadius: 999, padding: "2px 10px" }}>{STATUS_EQUIPE[eq.status] || eq.status}</span>
+      </div>
+      <EstruturaOperacao membros={membros} vinculos={eq.vinculos} compacto
+        rodape={(m) => { const f = eq.funcoes.find((x) => x.campaignId === m.id); return `${m.id === campanha.id ? "Você · " : ""}${situacao(f)}`; }} />
+      <div style={{ marginTop: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>
+          <span>Formação da equipe</span><span>{preenchidas} de {eq.funcoes.length} funções preenchidas</span>
+        </div>
+        <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Formação da equipe" style={{ height: 6, borderRadius: 999, background: "var(--surface-2)", overflow: "hidden" }}>
+          <div style={{ width: `${pct}%`, height: "100%", background: "var(--brand)" }} />
+        </div>
+      </div>
+      <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
+        {eq.funcoes.map((f) => (
+          <div key={f.campaignId} style={{ fontSize: 12.5, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "baseline" }}>
+            <b style={{ color: f.campaignId === campanha.id ? "var(--brand)" : "var(--ink)" }}>{nome(f.funcao)}{f.campaignId === campanha.id ? " (sua função)" : ""}:</b>
+            <span className="vx-mut">
+              {f.profissionais?.length ? f.profissionais.map((p) => p.eu ? "Você" : p.nome).join(", ") : situacao(f)}
+              {f.internos > 0 && f.aprovados > 0 ? " + equipe interna" : ""}
+              {!f.soInterno && f.vagasDisponiveis > 0 ? ` · ${f.vagasDisponiveis} vaga${f.vagasDisponiveis > 1 ? "s" : ""} aberta${f.vagasDisponiveis > 1 ? "s" : ""}` : ""}
+            </span>
+          </div>
+        ))}
+      </div>
+      {disp && (
+        <div role="status" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)", fontSize: 12.5, display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+          <span><b>{DISPONIBILIDADE[disp.status] || disp.status}.</b> {disp.mensagem}</span>
         </div>
       )}
     </div>
@@ -884,6 +945,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
       {/* VISÃO GERAL */}
       {aba === "visao" && (
         <div className="vx-fade">
+          {campanha.operacaoId && campanha.estruturaComercial === "operacao" && <MinhaEquipe campanha={campanha} />}
           <OrcamentoCard campanha={campanha} submissions={db.submissions || []} />
           <div className="vx-card" style={{ padding: 16, marginBottom: 14 }}>
             <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>Detalhes da operação</div>
@@ -1085,6 +1147,7 @@ export default function CampanhaPage({ campanha, empresa, eu, db, setDb, up, avi
       {aba === "equipe" && (
         <div className="vx-fade">
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12 }}>Equipe da campanha</div>
+          {campanha.operacaoId && campanha.estruturaComercial === "operacao" && <MinhaEquipe campanha={campanha} />}
           <EquipeCard campanha={campanha} db={db} />
         </div>
       )}
