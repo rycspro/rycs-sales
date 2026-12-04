@@ -73,7 +73,9 @@ export function requisitosPublicacao(campanha = {}, empresa = {}) {
     ["Cidade", "cidade da campanha", !!String(campanha.cidade || "").trim(), exigeCidade],
     ["Estado", "estado da campanha", !!String(campanha.estado || "").trim(), exigeEstado],
     ["Função", "função comercial", !!String(campanha.funcao || "").trim(), campanha.estruturaComercial !== "operacao"],
-    ["Funções da operação", "defina ao menos uma função na operação", Array.isArray(campanha.funcoesOperacao) && campanha.funcoesOperacao.length > 0, campanha.estruturaComercial === "operacao"],
+    // Depois de salva, a operação vira uma campanha por função (cada uma com a
+    // sua `funcao`); a lista funcoesOperacao só existe enquanto é montada.
+    ["Funções da operação", "defina ao menos uma função na operação", temFuncaoOperacao(campanha), campanha.estruturaComercial === "operacao"],
     ["Orçamento", "orçamento", Number(campanha.orcamento || 0) > 0, precisaDeCaixa],
     ["Tarefa remunerada", "valor fixo por ação obrigatório — defina quanto o profissional ganha por tarefa", Object.values(tarefas).some((valor) => Number(valor) > 0), campanha.estruturaComercial !== "operacao"],
     ["Treinamento obrigatório", "treinamento", (campanha.treinamento || []).length > 0, false],
@@ -82,6 +84,14 @@ export function requisitosPublicacao(campanha = {}, empresa = {}) {
   ]
     .filter(([, , , aplica]) => aplica)
     .map(([label, pendencia, ok]) => ({ label, pendencia, ok }));
+}
+
+function temFuncaoOperacao(c = {}) {
+  if (String(c.funcao || "").trim()) return true;
+  if (Array.isArray(c.funcoesOperacao) && c.funcoesOperacao.length > 0) return true;
+  let r = c.rascunhoOperacao;
+  if (typeof r === "string") { try { r = JSON.parse(r); } catch { r = null; } }
+  return Array.isArray(r?.funcoesOperacao) && r.funcoesOperacao.length > 0;
 }
 
 export function campanhaPodeSerPublicada(campanha = {}, empresa = {}) {
