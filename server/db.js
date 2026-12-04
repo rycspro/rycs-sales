@@ -1202,6 +1202,9 @@ db.prepare(`
   )
 `).run();
 db.prepare(`CREATE INDEX IF NOT EXISTS idx_contacts_campaign ON campaign_contacts(campaignId, status)`).run();
+// Vincular lista à campanha confere duplicado por telefone/e-mail contato a contato.
+db.prepare(`CREATE INDEX IF NOT EXISTS idx_contacts_campaign_tel ON campaign_contacts(campaignId, telefone)`).run();
+db.prepare(`CREATE INDEX IF NOT EXISTS idx_contacts_campaign_email ON campaign_contacts(campaignId, email)`).run();
 adicionarColuna("campaigns", "modelosVerificacao", "TEXT DEFAULT '{}'");
 adicionarColuna("campaigns", "quiz", "TEXT DEFAULT '[]'");
 adicionarColuna("campaigns", "notaMinimaQuiz", "INTEGER DEFAULT 70");

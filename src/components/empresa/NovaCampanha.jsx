@@ -1097,6 +1097,10 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   // idle | salvando | salvo | erro | offline
   const [estadoSalvamento, setEstadoSalvamento] = useState(rascunho ? "salvo" : "idle");
   const [salvando, setSalvando] = useState(false);
+  // Passo em andamento ao salvar/publicar: aparece no botão e no aviso de erro.
+  const [etapaSalvando, setEtapaSalvando] = useState("");
+  const etapaSalvandoRef = useRef("");
+  const marcarEtapa = (txt) => { etapaSalvandoRef.current = txt; setEtapaSalvando(txt); };
   const [explicacao, setExplicacao] = useState("");
   const [gerandoTreinamento, setGerandoTreinamento] = useState(false);
   const [modeloTreinamento, setModeloTreinamento] = useState("rapido");
@@ -1559,18 +1563,22 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const gravarRelacionamentos = async (id, c) => {
     const { formasGanhoRascunho } = c;
     if (formasGanhoRascunho?.length) {
+      marcarEtapa("formas de ganho");
       for (const fg of formasGanhoRascunho) {
         if (fg.nome?.trim()) await api(`/campaigns/${id}/formas-ganho`, fg);
       }
     }
+    marcarEtapa("materiais");
     await vincularMateriais(id, c);
     const leadIds = c.leadsSelecionados || [];
     if (leadIds.length) {
+      marcarEtapa("leads");
       await apiPut(`/campaigns/${id}/leads`, { leadIds });
     }
     const listaIds = c.listasSelecionadas || [];
+    if (listaIds.length) marcarEtapa("listas de contatos");
     for (const listaId of listaIds) {
-      await api("/loja-leads/vincular", { listaId, campaignId: id, modo: "inclusao" });
+      await api("/loja-leads/vincular", { listaId, campaignId: id, modo: "pontual" });
     }
   };
 
@@ -1606,6 +1614,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   // falhar ou demorar demais, o botão volta e a empresa vê o motivo.
   const criar = async (alvo = campanha, opcoes = {}) => {
     let limite;
+    marcarEtapa("");
     try {
       await Promise.race([
         criarCampanha(alvo, opcoes),
@@ -1614,11 +1623,13 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     } catch (e) {
       console.error("[nova campanha] falha ao salvar/publicar", e);
       setSalvando(false);
+      const onde = etapaSalvandoRef.current ? ` (parou em: ${etapaSalvandoRef.current})` : "";
       aviso(e?.message === "tempo"
-        ? "O servidor demorou para responder. Sua campanha está salva como rascunho; tente publicar de novo."
-        : "Não foi possível concluir agora. Verifique a conexão e tente de novo.");
+        ? `O servidor demorou para responder${onde}. Sua campanha está salva como rascunho; tente publicar de novo.`
+        : `Não foi possível concluir${onde}: ${e?.message || "erro inesperado"}. Tente de novo.`);
     } finally {
       clearTimeout(limite);
+      marcarEtapa("");
     }
   };
   const criarCampanha = async (alvo = campanha, { publicar = false } = {}) => {
@@ -1645,6 +1656,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         const livre = funcoes.find((f) => !existentes[f]);
         if (livre) existentes[livre] = rascunhoIdRef.current;
       }
+      marcarEtapa("salvando as funções da operação");
       const idsCriados = [];
       const novos = new Set();
       const divisao = distribuirOperacao(campanha);
@@ -1690,12 +1702,13 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         });
       }
       // Materiais e kit valem para todas as funções da operação.
+      marcarEtapa("materiais");
       for (const cid of idsCriados) await vincularMateriais(cid, campanha);
       // Vincula leads à primeira campanha
       const leadIds = campanha.leadsSelecionados || [];
       if (leadIds.length && idsCriados[0]) await apiPut(`/campaigns/${idsCriados[0]}/leads`, { leadIds });
       // Listas de leads (Loja/Listas) também entram na primeira função.
-      if (idsCriados[0]) for (const listaId of campanha.listasSelecionadas || []) await api("/loja-leads/vincular", { listaId, campaignId: idsCriados[0], modo: "inclusao" });
+      if (idsCriados[0]) for (const listaId of campanha.listasSelecionadas || []) await api("/loja-leads/vincular", { listaId, campaignId: idsCriados[0], modo: "pontual" });
       if (!idsCriados.length) { aviso("Não foi possível salvar as funções da operação. Tente de novo."); return; }
       setSalvando(false);
       seqSalvoRef.current = ++seqRef.current;
@@ -1705,9 +1718,11 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
       return;
     }
 
+    marcarEtapa("salvando a campanha");
     const res = await garantirRascunhoPersistido(campanha);
     if (res.error) { setSalvando(false); if (publicar) setPasso(2); return aviso(res.error); }
     await gravarRelacionamentos(res.id, campanha);
+    marcarEtapa("abrindo a publicação");
     setSalvando(false);
     seqSalvoRef.current = ++seqRef.current;
     setEstadoSalvamento("salvo");
@@ -4473,7 +4488,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
             <button className="vx-btn vx-btn-primary" style={{ minHeight: 44 }} disabled={salvando || obrigatorias.length > 0}
               title={obrigatorias.length > 0 ? "Resolva as pendências para publicar" : undefined}
               onClick={() => criar(campanha, { publicar: true })}>
-              {salvando ? "Publicando…" : <>Publicar campanha <Rocket size={14} /></>}
+              {salvando ? `Publicando…${etapaSalvando ? ` ${etapaSalvando}` : ""}` : <>Publicar campanha <Rocket size={14} /></>}
             </button>
             {obrigatorias.length > 0 && <span className="vx-mut" style={{ fontSize: 12.5 }}>Resolva as pendências acima para publicar.</span>}
           </div>
