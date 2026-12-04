@@ -675,6 +675,7 @@ ul, ol { list-style: none; }
 }
 .solution-card:hover { transform: translateY(-6px); }
 .sol-screen-wrap { padding: .75rem .75rem 0; }
+.sol-img { display: block; width: 100%; height: auto; border-radius: .875rem; }
 .sol-screen { background: #fff; color: #142238; border-radius: .875rem; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,.18); font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 12px; }
 .solution-body { display: flex; flex-direction: column; flex: 1; padding: 1.25rem; }
 .sol-num { font-size: .625rem; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: oklch(0.6 0.12 258); margin-bottom: .375rem; display: block; }
@@ -1042,7 +1043,7 @@ footer { border-top: 1px solid var(--border); padding: 2.5rem 1rem; text-align: 
 <section style="padding:4rem 1rem;text-align:center;background:linear-gradient(90deg,#3d0008 0%,#7a0a18 30%,#8f1020 50%,#7a0a18 70%,#3d0008 100%)">
   <div class="container" style="max-width:52rem;margin-inline:auto">
     <h2 class="section-title reveal" style="font-size:clamp(1.75rem,4vw,3rem)">
-      Não é um curso. É um <span class="font-serif" style="color:var(--brand-glow)">sistema de soluções práticas!</span>
+      Isso não é um curso!<br>É um <span class="font-serif" style="color:var(--brand-glow)">sistema de soluções práticas!</span>
     </h2>
     <p class="section-sub reveal" style="margin-top:1.25rem;max-width:40rem;margin-inline:auto">
       Tenha acesso a 15 ferramentas desenvolvidas para ajudar você a automatizar, vender e escalar sua agência de marketing.
@@ -1473,11 +1474,10 @@ function checkSVG(color) {
     const el = document.createElement('article');
     el.className = 'solution-card glass reveal';
     el.style.transitionDelay = `${(i%3)*80}ms`;
-    const uid = `c${i}`;
+    // Demonstração interativa removida: cada card recebe a imagem da solução
+    // (campo `imagem` em SOLUTIONS) quando ela for definida.
     el.innerHTML = `
-      <div class="sol-screen-wrap">
-        <div class="sol-screen" style="display:flex;flex-direction:column;min-height:260px">${screen.html(uid)}</div>
-      </div>
+      ${s.imagem ? `<div class="sol-screen-wrap"><img class="sol-img" src="${s.imagem}" alt="${s.name}" loading="lazy"></div>` : ''}
       <div class="solution-body">
         <span class="sol-num">${String(i+1).padStart(2,'0')}</span>
         <h3 class="solution-name">${s.name}</h3>
@@ -1485,7 +1485,6 @@ function checkSVG(color) {
         ${screen.out ? `<p class="sol-outcome"><strong>Imagine:</strong> ${screen.out}</p>` : ''}
       </div>`;
     grid.appendChild(el);
-    if (typeof screen.init === 'function') screen.init(el, uid);
   });
 })();
 
