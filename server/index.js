@@ -453,6 +453,8 @@ if (isProd) {
   app.get(["/agencias", "/agencias/"], sendStatic("agencias/index.html", limpaRedirectAntigo));
   app.get(["/agency", "/agency/"], sendStatic("agency/index.html"));
   app.get(["/low2", "/low2/"], redirectAgencias);
+  // /low4 → LP do RYCS Toolkit (fonte em landings/low4, build versionado em public/low4).
+  app.get(["/low4", "/low4/"], sendStatic("low4/index.html"));
   // Assets com hash no nome → cache longo (1 ano). HTML sempre sem cache.
   app.use("/assets", express.static(join(__dirname, "../dist/assets"), { maxAge: "1y", immutable: true }));
   app.use(express.static(join(__dirname, "../dist"), {

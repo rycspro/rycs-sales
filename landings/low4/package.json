@@ -1,0 +1,22 @@
+{
+  "name": "rycs-low4",
+  "private": true,
+  "type": "module",
+  "description": "Fonte da página /low4. O build gera public/low4 (versionado); o build principal do app não depende deste pacote.",
+  "scripts": { "build": "vite build" },
+  "dependencies": {
+    "@radix-ui/react-accordion": "^1.2.12",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.575.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^3.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^4.3.1",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.3.4",
+    "vite": "^6.3.5"
+  }
+}
