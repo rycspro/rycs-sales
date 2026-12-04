@@ -3964,5 +3964,16 @@ try {
   if (n) console.log(`[db] ${n} campo(s) JSON de campanha desembrulhado(s).`);
 } catch (e) { console.error("[db] reparo de JSON de campanha falhou:", e.message); }
 
+// Migração única (autorizada pelo dono): a publicação da operação gravava vagas
+// calculadas (mínimo 1 por função) sem a empresa definir limite. Sem limite = 0.
+db.exec("CREATE TABLE IF NOT EXISTS migracoes_unicas (id TEXT PRIMARY KEY, executadaEm INTEGER NOT NULL)");
+if (!db.prepare("SELECT 1 FROM migracoes_unicas WHERE id = 'vagas-operacao-sem-limite'").get()) {
+  db.transaction(() => {
+    const r = db.prepare("UPDATE campaigns SET vagas = 0 WHERE estruturaComercial = 'operacao' AND COALESCE(funcao, '') <> '' AND vagas > 0").run();
+    db.prepare("INSERT INTO migracoes_unicas (id, executadaEm) VALUES ('vagas-operacao-sem-limite', ?)").run(Date.now());
+    if (r.changes > 0) console.log(`[migracao] ${r.changes} função(ões) de operação sem limite de vagas`);
+  })();
+}
+
 export default db;
 export { uid, agora };
