@@ -1608,7 +1608,26 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
 
   // `alvo` permite salvar a campanha recém-montada pela Rico antes de o estado
   // do React refletir; `publicar` pede à lista que publique logo em seguida.
-  const criar = async (alvo = campanha, { publicar = false } = {}) => {
+  // Publicar/salvar nunca pode ficar preso em "Publicando…": se uma requisição
+  // falhar ou demorar demais, o botão volta e a empresa vê o motivo.
+  const criar = async (alvo = campanha, opcoes = {}) => {
+    let limite;
+    try {
+      await Promise.race([
+        criarCampanha(alvo, opcoes),
+        new Promise((_, rej) => { limite = setTimeout(() => rej(new Error("tempo")), 60000); }),
+      ]);
+    } catch (e) {
+      console.error("[nova campanha] falha ao salvar/publicar", e);
+      setSalvando(false);
+      aviso(e?.message === "tempo"
+        ? "O servidor demorou para responder. Sua campanha está salva como rascunho; tente publicar de novo."
+        : "Não foi possível concluir agora. Verifique a conexão e tente de novo.");
+    } finally {
+      clearTimeout(limite);
+    }
+  };
+  const criarCampanha = async (alvo = campanha, { publicar = false } = {}) => {
     const campanha = alvo;
     if (!campanha?.titulo?.trim()) { if (publicar) setPasso(2); return aviso("Dê um título à campanha."); }
     setSalvando(true);
@@ -1710,9 +1729,15 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     if (!campanha) { (aoSair || aoCancelar)?.(); return; }
     setSalvando(true);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    const res = await garantirRascunhoPersistido(campanha);
-    if (res.error) { setSalvando(false); return aviso(res.error); }
-    await gravarRelacionamentos(res.id, campanha);
+    try {
+      const res = await garantirRascunhoPersistido(campanha);
+      if (res.error) { setSalvando(false); return aviso(res.error); }
+      await gravarRelacionamentos(res.id, campanha);
+    } catch (e) {
+      console.error("[nova campanha] falha ao salvar", e);
+      setSalvando(false);
+      return aviso("Não foi possível salvar agora. Verifique a conexão e tente de novo.");
+    }
     setSalvando(false);
     seqSalvoRef.current = ++seqRef.current;
     setEstadoSalvamento("salvo");
