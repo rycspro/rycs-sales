@@ -1,4 +1,5 @@
 import { criarSchemaAgenda } from "./services/agendaComercial.js";
+import { repararJsonAninhado } from "./services/jsonAninhado.js";
 import { criarSchemaCalendario } from "./services/calendarioComercial.js";
 import { criarSchemaGestaoInterna } from "./services/gestaoInterna.js";
 import Database from "better-sqlite3";
@@ -3950,6 +3951,16 @@ adicionarColuna("leads", "infosComerciais", "TEXT DEFAULT '{}'");
 adicionarColuna("leads", "tipoPessoa", "TEXT DEFAULT 'empresa'");
 adicionarColuna("leads", "etapaComercial", "TEXT DEFAULT ''");
 adicionarColuna("leads", "dataRetorno", "INTEGER");
+
+// Rascunhos inchados: validacaoAtividades/modelosVerificacao voltavam como
+// texto e eram convertidos de novo a cada autosave (barras dobrando). Regrava
+// só os registros embrulhados, com o mesmo conteúdo.
+try {
+  const n = repararJsonAninhado(db, "campaigns", ["validacaoAtividades", "modelosVerificacao", "comissoes", "treinamento",
+    "tarefas", "evidencias", "criteriosAprovacao", "kitComercial", "rascunhoOperacao", "conteudosTreinamento",
+    "matsKitTreinamento", "academySelecionados", "acoesAtivas", "canais", "qualificacaoConfig"]);
+  if (n) console.log(`[db] ${n} campo(s) JSON de campanha desembrulhado(s).`);
+} catch (e) { console.error("[db] reparo de JSON de campanha falhou:", e.message); }
 
 export default db;
 export { uid, agora };

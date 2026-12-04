@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import CidadeEstadoSelector from "./CidadeEstadoSelector.jsx";
 import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock, Package, Wrench, BarChart3, Rocket } from "lucide-react";
 import { api, apiPatch, apiPut, API_URL } from "../../lib/api.js";
-import { paraJsonSeguro } from "../../lib/jsonSeguro.js";
+import { paraJsonSeguro, desembrulharCampos } from "../../lib/jsonSeguro.js";
 import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
 import ConversaJarvas from "./ConversaJarvas.jsx";
 import ConfigQualificacao from "./qualificacao/ConfigQualificacao.jsx";
@@ -1036,6 +1036,8 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
 // Prazo de cada gravação do rascunho: sem resposta nesse tempo, desiste e
 // mostra o erro com "tentar de novo" (e tenta sozinho em seguida).
 const PRAZO_AUTOSAVE_MS = 25000;
+// Campos que o servidor já devolveu como texto JSON (embrulhado) em rascunhos antigos.
+const CAMPOS_JSON_TEXTO = ["validacaoAtividades", "modelosVerificacao"];
 
 function distribuirOperacao(campanha = {}) {
   const funcoes = campanha.funcoesOperacao || [];
@@ -1095,7 +1097,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     if (nav && el && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = el.offsetLeft - nav.clientWidth / 2 + el.offsetWidth / 2;
   }, [passo]);
   const setPasso = (p) => { _setPasso(p); setEtapaConfirmacao(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const [campanha, setCampanha] = useState(rascunho || rascunhoSalvo.current?.campanha || null);
+  const [campanha, setCampanha] = useState(() => desembrulharCampos(rascunho || rascunhoSalvo.current?.campanha || null, CAMPOS_JSON_TEXTO));
   // id do registro persistente no banco (DRAFT). Existe desde a primeira
   // interação significativa; é o mesmo id até a publicação (sem duplicar).
   const [rascunhoId, setRascunhoId] = useState(rascunho?.id || null);
@@ -1215,7 +1217,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     delete campos.funcoesOperacao;
     delete campos.abaFuncaoAtiva;
     ORDEM_FUNCOES.forEach((k) => delete campos[`config_${k}`]);
-    return paraJsonSeguro({ ...campos, rascunhoOperacao, titulo: (c?.titulo || "").trim() || "Campanha sem título", passoWizard: passoRef.current });
+    return paraJsonSeguro({ ...desembrulharCampos(campos, CAMPOS_JSON_TEXTO), rascunhoOperacao, titulo: (c?.titulo || "").trim() || "Campanha sem título", passoWizard: passoRef.current });
   };
 
   // Uma falha inesperada (exceção, rede que não responde) nunca pode deixar o

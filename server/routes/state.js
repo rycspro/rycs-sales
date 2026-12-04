@@ -3,6 +3,7 @@ import { lerDadosWizard } from "../services/dadosWizardCampanha.js";
 import db from "../db.js";
 import { selectSellers } from "../services/sellerLeve.js";
 import { enderecoMidia } from "../../shared/midia.js";
+import { desembrulharJson } from "../services/jsonAninhado.js";
 import { BETA_DEFAULT_BALANCE, ajustarSaldoBeta, isBetaEnvironment, resetBetaEnvironment } from "../services/betaEnvironment.js";
 import { avaliarProfissional, estadoGamificacao } from "../services/gamificacao.js";
 
@@ -162,12 +163,11 @@ const CAMPOS_JSON_CAMPANHA = {
   selecaoLeadsFiltros: {}, distribuicaoVerba: {}, planejamentoReverso: {},
   perguntasQualificacao: [], criteriosQualificacaoLeads: [],
   confirmacaoContato: {}, remuneracaoPorOrigem: {}, otimizacaoVerba: {}, recomendacoesIA: {},
-  qualificacaoConfig: {},
+  qualificacaoConfig: {}, validacaoAtividades: {}, modelosVerificacao: {},
 };
 
 const jsonCampo = (v, padrao) => {
-  let val = json(v, padrao);
-  if (typeof val === "string") val = json(val, padrao);
+  let val = desembrulharJson(json(v, padrao));
   if (Array.isArray(padrao)) return Array.isArray(val) ? val : padrao;
   return val && typeof val === "object" && !Array.isArray(val) ? val : padrao;
 };

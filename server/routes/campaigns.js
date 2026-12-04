@@ -24,6 +24,7 @@ import { randomBytes, createHash } from "crypto";
 import { enviarConfirmacao, verificarLimiteReenvio } from "../services/confirmacaoService.js";
 import { listarComprovacoes, solicitarConfirmacaoWhatsapp, inicializarComprovacoes, processarResposta as processarRespostaComprovacao, adicionarPessoaLead, pessoasDoLead } from "../services/comprovacaoService.js";
 import { DEFINICAO_ATIVIDADES, ATIVIDADES_POR_OBJETIVO } from "../../shared/comprovacaoAtividades.js";
+import { lerJsonColuna, valorJsonParaGravar } from "../services/jsonAninhado.js";
 
 const router = Router();
 
@@ -294,7 +295,7 @@ router.post("/campaigns", (req, res) => {
     if (typeof req.body.validacaoTreinamento === "string") { v2Sets.push("validacaoTreinamento = ?"); v2Vals.push(req.body.validacaoTreinamento); }
     for (const k of v2Plain) { if (req.body[k] != null) { const v = req.body[k]; v2Sets.push(`${k} = ?`); v2Vals.push(typeof v === "boolean" ? (v ? 1 : 0) : typeof v === "object" ? JSON.stringify(v) : v); } }
     for (const k of v2Bool) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(req.body[k] ? 1 : 0); } }
-    for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(JSON.stringify(k === "qualificacaoConfig" ? normalizarConfig(req.body[k]) : req.body[k])); } }
+    for (const k of v2Json) { if (req.body[k] != null) { v2Sets.push(`${k} = ?`); v2Vals.push(k === "qualificacaoConfig" ? JSON.stringify(normalizarConfig(req.body[k])) : valorJsonParaGravar(req.body[k])); } }
     for (const [k, v] of Object.entries(quizDoWizard(req.body))) { v2Sets.push(`${k} = ?`); v2Vals.push(v); }
     const extrasWizard = extrairDadosWizard(req.body);
     if (Object.keys(extrasWizard).length) {
@@ -373,7 +374,7 @@ router.patch("/campaigns/:id", (req, res) => {
       sets.push("modalidadeTreinamento = ?"); vals.push(m);
       if (m && !("exigeCertificacao" in req.body)) { sets.push("exigeCertificacao = ?"); vals.push(m === "obrigatorio" ? 1 : 0); }
     }
-    else if (jsonFields.includes(k)) { sets.push(`${k} = ?`); vals.push(JSON.stringify(v)); }
+    else if (jsonFields.includes(k)) { sets.push(`${k} = ?`); vals.push(valorJsonParaGravar(v)); }
   }
   // Alcance + países aceitos são co-dependentes: normaliza juntos contra o país
   // da empresa (não entram em `allowed` por isso).
@@ -649,9 +650,7 @@ router.post("/campaigns/:id/quiz", (req, res) => {
   res.json({ score, aprovado: !!aprovado, notaMinima, acertos, total: questoes.length, temasRevisar });
 });
 
-const jsonOu = (texto, padrao) => {
-  try { let v = JSON.parse(texto || "null"); if (typeof v === "string") v = JSON.parse(v); return Array.isArray(padrao) ? (Array.isArray(v) ? v : padrao) : (v && typeof v === "object" && !Array.isArray(v) ? v : padrao); } catch { return padrao; }
-};
+const jsonOu = (texto, padrao) => lerJsonColuna(texto, padrao);
 
 function parseCampaign(row) {
   const wizard = lerDadosWizard(row);
@@ -698,7 +697,8 @@ function parseCampaign(row) {
     otimizacaoVerba: JSON.parse(row.otimizacaoVerba || "{}"),
     recomendacoesIA: JSON.parse(row.recomendacoesIA || "{}"),
     qualificacaoConfig: (() => { try { const v = JSON.parse(row.qualificacaoConfig || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
-    validacaoAtividades: (() => { try { const v = JSON.parse(row.validacaoAtividades || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
+    validacaoAtividades: lerJsonColuna(row.validacaoAtividades, {}),
+    modelosVerificacao: lerJsonColuna(row.modelosVerificacao, {}),
     temComissao: !!row.temComissao,
     remuneracaoCumulativa: !!row.remuneracaoCumulativa,
     incluirNovosAutomaticamente: !!row.incluirNovosAutomaticamente,
@@ -2036,7 +2036,7 @@ router.get("/campaigns/:id/leads/:leadId/comprovacoes", (req, res) => {
   const pessoas = pessoasDoLead(lead.id);
   const objetivoUI = camp.objetivoUI || "personalizar";
   let validacaoAtividades = {};
-  try { validacaoAtividades = JSON.parse(camp.validacaoAtividades || "{}") || {}; } catch {}
+  validacaoAtividades = lerJsonColuna(camp.validacaoAtividades, {});
 
   res.json({ comprovacoes, pessoas, objetivoUI, validacaoAtividades, campanhaNome: camp.titulo });
 });

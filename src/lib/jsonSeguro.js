@@ -20,3 +20,17 @@ export function paraJsonSeguro(valor) {
   });
   return texto === undefined ? {} : JSON.parse(texto);
 }
+
+// Campos JSON que chegaram como texto (às vezes embrulhado várias vezes) voltam
+// a ser objeto/lista. Evita reenviar o texto, que o servidor embrulharia de novo.
+export function desembrulharCampos(obj, campos) {
+  if (!obj || typeof obj !== "object") return obj;
+  let mudou = false;
+  const novo = { ...obj };
+  for (const k of campos) {
+    let v = novo[k];
+    for (let i = 0; i < 80 && typeof v === "string"; i++) { try { v = JSON.parse(v); } catch { break; } }
+    if (v !== novo[k]) { novo[k] = v && typeof v === "object" ? v : {}; mudou = true; }
+  }
+  return mudou ? novo : obj;
+}
