@@ -673,7 +673,7 @@ function LeadsSelectorInline({ campanha, set, rascunhoId }) {
 }
 
 // Indicador discreto de salvamento automático, no cabeçalho da criação.
-function IndicadorSalvamento({ estado, onRetry }) {
+function IndicadorSalvamento({ estado, onRetry, detalhe }) {
   if (estado === "idle") return <span />;
   const mapa = {
     salvando: { Icon: Loader, cor: "var(--text-2)", texto: "Salvando alterações…", spin: true },
@@ -688,6 +688,7 @@ function IndicadorSalvamento({ estado, onRetry }) {
       <Icon size={14} style={s.spin ? { animation: "spin 1s linear infinite" } : undefined} />
       {s.check && <Check size={12} />}
       {s.texto}
+      {estado === "erro" && detalhe && <span style={{ color: "var(--text-2)", whiteSpace: "normal" }}>({detalhe})</span>}
       {estado === "erro" && <button className="vx-btn vx-btn-ghost vx-btn-sm" style={{ padding: "2px 8px", fontSize: 12, color: "var(--brand)" }} onClick={onRetry}>Tentar novamente</button>}
     </span>
   );
@@ -1103,6 +1104,8 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
   const [rascunhoId, setRascunhoId] = useState(rascunho?.id || null);
   // idle | salvando | salvo | erro | offline
   const [estadoSalvamento, setEstadoSalvamento] = useState(rascunho ? "salvo" : "idle");
+  // Motivo exato da última falha do salvamento (resposta, tempo, tamanho).
+  const [detalheErroSalvar, setDetalheErroSalvar] = useState("");
   const [salvando, setSalvando] = useState(false);
   // Passo em andamento ao salvar/publicar: aparece no botão e no aviso de erro.
   const [etapaSalvando, setEtapaSalvando] = useState("");
@@ -1209,6 +1212,10 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     delete campos.formasGanhoRascunho;
     delete campos.nomeOperacao;
     delete campos.uploadQueue;
+    // Gerados pelo servidor na leitura: não voltam no salvamento (só pesavam
+    // e o texto bruto de dadosWizard ia junto com a cópia já aberta).
+    delete campos.dadosWizard;
+    delete campos.candidaturas;
     // Operação (várias funções): as funções escolhidas e a configuração de cada
     // uma não têm coluna própria; seguem juntas em rascunhoOperacao para o
     // rascunho reabrir como estava.
@@ -1266,8 +1273,14 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     //    vence. Respostas atrasadas não revertem o indicador.
     const seq = ++seqRef.current;
     setEstadoSalvamento("salvando");
-    const r = await apiPatch(`/campaigns/${rascunhoIdRef.current}`, montarPayloadRascunho(campanhaRef.current), { prazoMs: PRAZO_AUTOSAVE_MS });
+    const corpo = montarPayloadRascunho(campanhaRef.current);
+    const kb = Math.round(JSON.stringify(corpo).length / 1024);
+    const inicio = Date.now();
+    const r = await apiPatch(`/campaigns/${rascunhoIdRef.current}`, corpo, { prazoMs: PRAZO_AUTOSAVE_MS });
     if (!r || r.error) {
+      const seg = Math.round((Date.now() - inicio) / 1000);
+      const motivo = !r ? (seg * 1000 >= PRAZO_AUTOSAVE_MS - 500 ? "sem resposta do servidor" : "falha de conexão") : String(r.error).slice(0, 120);
+      setDetalheErroSalvar(`${motivo} · ${seg}s · ${kb} KB enviados`);
       // Só a requisição mais recente decide o indicador; uma antiga que falhou
       // depois de outra já confirmada não muda nada.
       if (seq === seqRef.current) { setEstadoSalvamento("erro"); agendarRetentativa(); }
@@ -1275,12 +1288,16 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     }
     if (seq > seqSalvoRef.current) seqSalvoRef.current = seq;
     // "Salvo" só quando não há outra gravação mais nova em andamento.
-    if (seq === seqRef.current) setEstadoSalvamento("salvo");
+    if (seq === seqRef.current) { setEstadoSalvamento("salvo"); setDetalheErroSalvar(""); }
   };
 
   // Debounce de ~900ms para texto; qualquer alteração de campanha/passo reagenda.
+  // Abrir uma campanha para editar não é alteração: só grava depois que algo
+  // muda de fato (antes, abrir já disparava "Salvando alterações…").
+  const inicialRef = useRef({ campanha, passo });
   useEffect(() => {
     if (!campanha) return;
+    if (rascunhoIdRef.current && campanha === inicialRef.current.campanha && passo === inicialRef.current.passo) return;
     gravarJson(chaveRascunho, { campanha, passo }); // auxiliar de recuperação
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => { debounceRef.current = null; persistirRascunho(); }, 900);
@@ -1707,13 +1724,19 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           ordemOperacao: i,
         };
         delete payloadFunc.operacaoExistente;
-        if (existentes[fk]) {
-          const r = await apiPatch(`/campaigns/${existentes[fk]}`, payloadFunc);
-          if (r && !r.error) idsCriados.push(existentes[fk]);
-        } else {
-          const r = await api("/campaigns", payloadFunc);
-          if (r?.id) { idsCriados.push(r.id); novos.add(r.id); }
+        marcarEtapa(`salvando a função ${fInfo?.nome || fk}`);
+        const kb = Math.round(JSON.stringify(payloadFunc).length / 1024);
+        const inicio = Date.now();
+        const r = existentes[fk]
+          ? await apiPatch(`/campaigns/${existentes[fk]}`, payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS })
+          : await api("/campaigns", payloadFunc, { prazoMs: PRAZO_AUTOSAVE_MS });
+        if (!r || r.error) {
+          const seg = Math.round((Date.now() - inicio) / 1000);
+          setSalvando(false);
+          return aviso(`Não foi possível salvar a função ${fInfo?.nome || fk}: ${r?.error || (seg * 1000 >= PRAZO_AUTOSAVE_MS - 500 ? "sem resposta do servidor" : "falha de conexão")} (${seg}s, ${kb} KB). Tente de novo.`);
         }
+        if (existentes[fk]) idsCriados.push(existentes[fk]);
+        else { idsCriados.push(r.id); novos.add(r.id); }
       }
       // Vínculos entre campanhas consecutivas (só onde entrou campanha nova;
       // os que já existiam continuam valendo).
@@ -1801,7 +1824,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
       {/* Cabeçalho do rascunho: indicador de salvamento + salvar e sair */}
       {campanha && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
-          <IndicadorSalvamento estado={estadoSalvamento} onRetry={persistirRascunho} />
+          <IndicadorSalvamento estado={estadoSalvamento} onRetry={persistirRascunho} detalhe={detalheErroSalvar} />
           <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" disabled={salvando} onClick={salvarESair} style={{ whiteSpace: "nowrap" }}>
             <LogOut size={13} /> Salvar e sair
           </button>

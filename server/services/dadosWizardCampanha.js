@@ -7,7 +7,7 @@
 import db from "../db.js";
 
 // Nunca entram como dado livre: identidade, status e campos só de tela.
-const IGNORADOS = new Set(["id", "companyId", "status", "criadoEm", "atualizadoEm", "dadosWizard", "uploadQueue"]);
+const IGNORADOS = new Set(["id", "companyId", "status", "criadoEm", "atualizadoEm", "dadosWizard", "uploadQueue", "candidaturas"]);
 const LIMITE_BYTES = 512 * 1024;
 
 let colunas = null;
