@@ -1032,9 +1032,8 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
 }
 
 // Operação: a verba total da campanha (etapa Pagamentos) é dividida entre as
-// funções pelo peso do que cada uma paga por resultado; as vagas seguem a
-// mesma recomendação mostrada em "Equipe recomendada". Valor definido na
-// própria função tem prioridade.
+// funções pelo peso do que cada uma paga por resultado. Vagas: só o limite
+// definido pela empresa na função; sem limite = 0 (sem limite de profissionais).
 // Prazo de cada gravação do rascunho: sem resposta nesse tempo, desiste e
 // mostra o erro com "tentar de novo" (e tenta sozinho em seguida).
 const PRAZO_AUTOSAVE_MS = 25000;
@@ -1058,8 +1057,7 @@ function distribuirOperacao(campanha = {}) {
       : Math.round(total * 100 * (somaPesos > 0 ? pesos[i] / somaPesos : 1 / funcoes.length));
     restante -= fatia;
     const orcamento = Number(cfg.orcamento) > 0 ? Number(cfg.orcamento) : fatia / 100;
-    const vagas = Number(cfg.vagas) > 0 ? Number(cfg.vagas)
-      : total > 0 && pesos[i] > 0 ? Math.max(1, Math.ceil(total / (pesos[i] * 50))) : 1;
+    const vagas = Number(cfg.vagas) > 0 ? Number(cfg.vagas) : 0;
     out[k] = { orcamento, vagas };
   });
   return out;
@@ -1724,7 +1722,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           descricao: descricaoDaFuncao(campanha.descricao, fk),
           funcao: fk,
           operacaoId,
-          vagas: divisao[fk]?.vagas || 1,
+          vagas: divisao[fk]?.vagas || 0,
           nivelExperiencia: cfg.nivelExperiencia || campanha.nivelExperiencia,
           origemProfissionais: cfg.origemProfissionais || "rycs",
           processoAdmissao: cfg.processoAdmissao || campanha.processoAdmissao,
@@ -4423,7 +4421,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                     <div key={k} style={{ padding: "14px 16px", background: "var(--brand-50)", borderRadius: 10, border: "1px solid var(--brand-100)" }}>
                       <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{f?.nome || k}</div>
                       <div className="vx-grid vx-g2" style={{ fontSize: 12.5 }}>
-                        <div><span className="vx-mut">Vagas</span><div style={{ fontWeight: 600 }}>{div.vagas || 0}</div></div>
+                        <div><span className="vx-mut">Vagas</span><div style={{ fontWeight: 600 }}>{div.vagas || "Sem limite"}</div></div>
                         <div><span className="vx-mut">Experiência</span><div style={{ fontWeight: 600 }}>{NIVEIS_EXPERIENCIA.find((n) => n.id === cfg.nivelExperiencia)?.label || "Qualquer"}</div></div>
                         <div><span className="vx-mut">Admissão</span><div style={{ fontWeight: 600 }}>{PROCESSOS_ADMISSAO.find((p) => p.id === cfg.processoAdmissao)?.label || "Manual"}</div></div>
                         <div><span className="vx-mut">Orçamento</span><div style={{ fontWeight: 600 }} className="vx-mono">{money(div.orcamento || 0)}</div></div>
