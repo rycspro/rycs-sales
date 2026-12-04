@@ -274,12 +274,17 @@ function ToggleCandidaturas({ c, onToggle }) {
 }
 
 // Etapas do wizard (espelham PASSOS_CURTOS de NovaCampanha, índices 0-6)
+// Mesmas 10 etapas do assistente (NovaCampanha). A lista antiga tinha 7 e o
+// card mostrava "Tipo de campanha" para rascunho parado na Revisão.
 const PASSOS_WIZARD = [
   "Tipo de campanha",
   "O que você precisa?",
-  "Operação",
-  "Profissionais",
-  "Ações",
+  "Como vai funcionar?",
+  "Configurações",
+  "Qualificação de leads",
+  "Comprovação",
+  "Quem vai trabalhar?",
+  "Gestão e validação",
   "Pagamentos",
   "Revisão",
 ];
@@ -941,7 +946,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         <p className="vx-mut" style={{ margin: "0 0 20px", fontSize: 13.5, lineHeight: 1.6 }}>
           {popupPublicado.funcoes > 1 ? `As ${popupPublicado.funcoes} funções da operação já estão visíveis` : "Ela já está visível"} para os profissionais e a verba foi reservada no caixa.
         </p>
-        <button className="vx-btn vx-btn-primary vx-btn-block" autoFocus onClick={() => setPopupPublicado(null)}>Ver campanha</button>
+        <button className="vx-btn vx-btn-primary vx-btn-block" autoFocus onClick={() => { setPopupPublicado(null); if (selecionada) setModo("detalhe"); }}>Ver campanha</button>
       </div>
     </div>
   );
@@ -967,7 +972,9 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         setCriando(false);
         setCriarComIA(false);
         setRascunhoEdicao(null);
-        setModo("editor");
+        // Publicar leva à lista: deu certo → popup "Campanha publicada!"; não
+        // deu → aviso com o motivo. Nunca cai na tela de configuração.
+        setModo(publicar || publicada ? "lista" : "editor");
         setRecarregarDashboard((n) => n + 1);
         recarregar?.();
         if (publicada) setPopupPublicado({ titulo: criada.titulo, funcoes: criada.campanhasOperacao?.length || 1 });
