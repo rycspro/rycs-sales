@@ -20,7 +20,7 @@ import { rotaPaises } from "../../../shared/oportunidades.js";
 import { PAISES, bandeiraPais } from "../../../shared/paises.js";
 import { ModalSaldo } from "./PagamentosEmpresa.jsx";
 import {
-  MODELOS_TRABALHO, RESTRICOES_GEO, MERCADOS, ORIGENS_LEAD, CANAIS,
+  MODELOS_TRABALHO, RESTRICOES_GEO, MERCADOS, rotuloMercado, ORIGENS_LEAD, CANAIS,
   NIVEIS_EXPERIENCIA, PROCESSOS_ADMISSAO, OBJETIVOS_UI, ORDEM_OBJETIVOS_UI,
   ACOES_DISPONIVEIS, SUGESTOES_ACOES, ORIGENS_PROFISSIONAIS, SELECAO_RAPIDA,
   regrasLocalizacao, camposVisiveis, diagnosticoCampanha, migrarCampanhaAntiga,
@@ -2577,7 +2577,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
           <div className="vx-card" style={{ padding: 18, marginTop: 0 }}>
             <div style={{ display: "grid", gap: 8 }}>
               {[
-                { id: "pais_todo", label: "Em todo o meu país", icon: MapPin, subtitle: "O profissional pode atuar em qualquer estado ou cidade." },
+                { id: "pais_todo", label: rotuloMercado("pais_todo", emp?.pais), icon: MapPin, subtitle: "O profissional pode atuar em qualquer estado ou cidade." },
                 { id: "regioes_pais", label: "Em regiões específicas", icon: Filter, subtitle: "Defina estados ou cidades onde os clientes estão." },
                 { id: "outros_paises", label: "Em outros países", icon: Globe, subtitle: "Clientes fora do seu país de origem." },
                 { id: "global", label: "Em qualquer lugar do mundo", icon: Globe, subtitle: "Sem restrição geográfica nenhuma." },
@@ -4285,7 +4285,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
                 : <div><span className="vx-mut" style={{ fontSize: 11.5 }}>O que faz</span><div style={{ fontWeight: 600 }}>{FUNCOES[campanha.funcao]?.nome || campanha.funcao}</div></div>
               }
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Cliente ideal</span><div style={{ fontWeight: 600 }}>{campanha.publico || "—"}</div></div>
-              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Mercado</span><div style={{ fontWeight: 600 }}>{MERCADOS[campanha.mercado]?.label || "—"}</div></div>
+              <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Mercado</span><div style={{ fontWeight: 600 }}>{rotuloMercado(campanha.mercado, emp?.pais) || "—"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Origem dos contatos</span><div style={{ fontWeight: 600 }}>{ORIGENS_LEAD[campanha.origemLeads]?.label || "—"}</div></div>
               <div><span className="vx-mut" style={{ fontSize: 11.5 }}>Meios de contato</span><div style={{ fontWeight: 600 }}>{(campanha.canais || []).map((c) => CANAIS.find((x) => x.id === c)?.nome || c).join(", ") || "—"}</div></div>
               {campanha.estruturaComercial !== "operacao" && (<>

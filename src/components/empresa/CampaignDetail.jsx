@@ -12,7 +12,7 @@ import { money } from "../../lib/utils.js";
 import { ACOES } from "../../lib/constants.js";
 import { STATUS_CAMPANHA_UI } from "../../../shared/campaignOperations.js";
 import {
-  MODELOS_TRABALHO, MERCADOS, ORIGENS_LEAD, CANAIS, NIVEIS_EXPERIENCIA,
+  MODELOS_TRABALHO, MERCADOS, rotuloMercado, ORIGENS_LEAD, CANAIS, NIVEIS_EXPERIENCIA,
   PROCESSOS_ADMISSAO, OBJETIVOS_UI, ACOES_DISPONIVEIS, diagnosticoCampanha,
 } from "../../../shared/campaignEngine.js";
 import { FUNCOES } from "../../../shared/funcoes.js";
@@ -529,7 +529,7 @@ function ProfessionalProfile({ item, tarefas, leads, campanha, onClose, onStatus
   </div>;
 }
 
-export default function CampaignDetail({ campanha, db, onVoltar, onEditar, onStatus }) {
+export default function CampaignDetail({ campanha, db, pais, onVoltar, onEditar, onStatus }) {
   const [aba, setAba] = useState("geral");
   const [periodo, setPeriodo] = useState("7d");
   const [dados, setDados] = useState(null);
@@ -685,7 +685,7 @@ export default function CampaignDetail({ campanha, db, onVoltar, onEditar, onSta
           {/* Mercado */}
           <div>
             <span className="vx-mut" style={{ fontSize: 11.5 }}>Mercado</span>
-            <div style={{ fontWeight: 600, marginTop: 3 }}>{MERCADOS[campanha.mercado]?.label || "—"}</div>
+            <div style={{ fontWeight: 600, marginTop: 3 }}>{rotuloMercado(campanha.mercado, pais) || "—"}</div>
           </div>
           {/* Origem dos leads */}
           <div>

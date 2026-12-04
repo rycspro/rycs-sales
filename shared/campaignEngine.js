@@ -8,6 +8,7 @@
 import { ACOES, ORDEM_ACOES } from "./acoes.js";
 import { OBJETIVOS } from "./objetivosCampanha.js";
 import { FUNCOES } from "./funcoes.js";
+import { paisPorCode } from "./paises.js";
 
 // ── Modelos de trabalho ─────────────────────────────────────────────────
 export const MODELOS_TRABALHO = {
@@ -46,6 +47,19 @@ export const MERCADOS = {
   outros_paises: { id: "outros_paises", label: "Em outros países" },
   global: { id: "global", label: "Em qualquer lugar do mundo" },
 };
+// Rótulo do mercado com o nome do país da empresa (ex.: "Em todo o Brasil", "Em toda a Espanha").
+const PAIS_FEM = new Set(["ES", "AR", "CO", "FR", "DE", "IT", "IN", "AU", "NZ", "CN", "KR", "CH", "SE", "NO", "DK", "PL", "TR", "ZA", "SA", "RU"]);
+const PAIS_PLURAL = new Set(["US", "AE"]);
+const PAIS_SEM_ARTIGO = new Set(["PT", "IL"]);
+export function rotuloMercado(id, paisCode) {
+  const p = paisPorCode(paisCode || "BR");
+  if (p && p.code !== "OUTRO" && (id === "pais_todo" || id === "regioes_pais")) {
+    const c = p.code;
+    const [todo, de] = PAIS_SEM_ARTIGO.has(c) ? ["todo", "de"] : PAIS_PLURAL.has(c) ? ["todos os", "dos"] : PAIS_FEM.has(c) ? ["toda a", "da"] : ["todo o", "do"];
+    return id === "pais_todo" ? `Em ${todo} ${p.nome}` : `Em regiões específicas ${de} ${p.nome}`;
+  }
+  return MERCADOS[id]?.label || "";
+}
 
 // ── Origem dos leads ────────────────────────────────────────────────────
 export const ORIGENS_LEAD = {
