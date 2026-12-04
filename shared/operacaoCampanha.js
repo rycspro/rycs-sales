@@ -13,6 +13,29 @@ export const RESPONSABILIDADE_FUNCAO = {
   "sem-exp": "Primeiros contatos",
 };
 
+// O que cada função faz (texto da descrição gerada para a vaga).
+export const ATIVIDADES_FUNCAO = {
+  sdr: "qualificar leads, fazer ligações de prospecção, enviar mensagens e agendar reuniões para o time de vendas",
+  bdr: "prospectar ativamente novos clientes, mapear contas e gerar demanda outbound",
+  closer: "conduzir reuniões de vendas, apresentar propostas, negociar e fechar contratos",
+  pap: "visitar clientes presencialmente, fazer demonstrações in loco e fechar vendas no campo",
+};
+export const ATIVIDADE_PADRAO = "realizar atividades comerciais de prospecção e vendas";
+
+// Na operação a descrição gerada é uma só (de uma função); cada campanha de
+// função recebe a sua versão. Texto escrito pela empresa não é alterado.
+export function descricaoDaFuncao(descricao = "", funcao) {
+  const texto = String(descricao || "");
+  const m = texto.match(/^Profissional na função de (\S+) responsável por /);
+  if (!m) return texto;
+  const origem = Object.keys(ATIVIDADES_FUNCAO).find((k) => k.toUpperCase() === m[1].toUpperCase());
+  let resto = texto.slice(m[0].length);
+  const atvOrigem = ATIVIDADES_FUNCAO[origem] || ATIVIDADE_PADRAO;
+  const atvDestino = ATIVIDADES_FUNCAO[funcao] || ATIVIDADE_PADRAO;
+  if (resto.startsWith(atvOrigem)) resto = atvDestino + resto.slice(atvOrigem.length);
+  return `Profissional na função de ${String(funcao || "").toUpperCase()} responsável por ${resto}`;
+}
+
 // Título da operação sem os sufixos de função (" — SDR", " — CLOSER"…). Remove
 // sufixos repetidos que publicações anteriores acumularam ("X — SDR — SDR").
 export function tituloBaseOperacao(titulo = "") {

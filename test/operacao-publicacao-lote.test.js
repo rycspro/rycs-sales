@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import { subirServidor, cliente } from "./apoio/servidor.js";
-import { agruparPorOperacao, tituloBaseOperacao, tituloFuncaoOperacao } from "../shared/operacaoCampanha.js";
+import { agruparPorOperacao, descricaoDaFuncao, tituloBaseOperacao, tituloFuncaoOperacao } from "../shared/operacaoCampanha.js";
 
 const logo = { mimetype: "image/png", base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
 const etapasPipeline = [{ id: "novo", nome: "Novo" }, { id: "fechado", nome: "Fechado" }];
@@ -97,4 +97,11 @@ test("agrupamento: operação vira um item; título base sem sufixos de função
   assert.deepEqual(itens[0].membros.map((m) => m.id), ["c", "a"]);
   assert.equal(itens[0].status, "ativa");
   assert.equal(itens[0].titulo, "X");
+});
+
+test("descrição gerada da operação vira a de cada função; texto da empresa fica igual", () => {
+  const sdr = 'Profissional na função de SDR responsável por qualificar leads, fazer ligações de prospecção, enviar mensagens e agendar reuniões para o time de vendas do produto/serviço "X".';
+  assert.equal(descricaoDaFuncao(sdr, "closer"), 'Profissional na função de CLOSER responsável por conduzir reuniões de vendas, apresentar propostas, negociar e fechar contratos do produto/serviço "X".');
+  assert.equal(descricaoDaFuncao(sdr, "sdr"), sdr);
+  assert.equal(descricaoDaFuncao("Vaga escrita pela empresa.", "closer"), "Vaga escrita pela empresa.");
 });

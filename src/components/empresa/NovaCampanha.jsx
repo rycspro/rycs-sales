@@ -28,7 +28,7 @@ import {
   precisaDeReuniao, precisaDePresencial,
 } from "../../../shared/campaignEngine.js";
 import { FUNCOES, ORDEM_FUNCOES } from "../../../shared/funcoes.js";
-import { tituloBaseOperacao, tituloFuncaoOperacao } from "../../../shared/operacaoCampanha.js";
+import { descricaoDaFuncao, tituloBaseOperacao, tituloFuncaoOperacao } from "../../../shared/operacaoCampanha.js";
 import { perguntaMetaQuantitativa, calcularPlanejamentoReverso } from "../../../shared/planejamentoReverso.js";
 import { calcularFunilProjecao, entradaDaCampanha, ticketDaCampanha, TAXAS_POR_ORIGEM } from "../../../shared/funilProjecao.js";
 import { CLASSIFICACOES, calcularScore, criarCriterio, perguntasVisiveis } from "../../../shared/qualificacaoLeads.js";
@@ -1721,6 +1721,7 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
         const payloadFunc = {
           ...montarPayloadRascunho(campanha),
           titulo: tituloFuncaoOperacao(campanha.titulo, fk),
+          descricao: descricaoDaFuncao(campanha.descricao, fk),
           funcao: fk,
           operacaoId,
           vagas: divisao[fk]?.vagas || 1,

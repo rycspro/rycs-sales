@@ -25,7 +25,7 @@ import messagesRoutes from "./routes/messages.js";
 import courseRoutes from "./routes/course.js";
 import notificationsRoutes from "./routes/notifications.js";
 import campaignsRoutes from "./routes/campaigns.js";
-import { repararOperacoesDuplicadas } from "./services/reparoOperacoes.js";
+import { repararOperacoesDuplicadas, ultimoReparoOperacoes, contarFuncoesDuplicadas } from "./services/reparoOperacoes.js";
 import uploadsRoutes from "./routes/uploads.js";
 import paymentRoutes from "./routes/payments.js";
 import academyRoutes from "./routes/academy.js";
@@ -113,7 +113,10 @@ app.get("/api/health", (_, res) => {
   const commit = process.env.APP_COMMIT || "desconhecido";
   try {
     db.prepare("SELECT 1").get();
-    res.json({ status: "ok", commit });
+    // Só contagens: confirma em produção que não há função repetida no ar.
+    let operacoes = null;
+    try { operacoes = { reparo: ultimoReparoOperacoes(), funcoesDuplicadas: contarFuncoesDuplicadas() }; } catch { /* informativo */ }
+    res.json({ status: "ok", commit, operacoes });
   } catch (e) {
     console.error("[health] banco indisponível:", e?.message || e);
     res.status(503).json({ status: "degraded", erro: "banco", commit });
@@ -536,8 +539,10 @@ try {
 // Operações duplicadas por publicações antigas: consolida antes de atender.
 try {
   const r = repararOperacoesDuplicadas();
-  if (r.operacoesCriadas || r.duplicadasCanceladas || r.titulosAjustados) console.log("[reparo-operacoes]", JSON.stringify(r));
+  if (r.operacoesCriadas || r.duplicadasCanceladas || r.titulosAjustados || r.erros.length) console.log("[reparo-operacoes]", JSON.stringify(r));
 } catch (e) { console.error("[reparo-operacoes] falhou:", e.message); }
+// Roda de novo a cada 10 min: nenhuma função repetida fica no ar até o próximo deploy.
+setInterval(() => { try { if (contarFuncoesDuplicadas() > 0) repararOperacoesDuplicadas(); } catch (e) { console.error("[reparo-operacoes]", e.message); } }, 10 * 60 * 1000).unref?.();
 
 app.listen(PORT, () => {
   console.log(`RYCS API rodando em http://localhost:${PORT} [${isProd ? "PRODUÇÃO" : "DEV"}]`);

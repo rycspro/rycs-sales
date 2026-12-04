@@ -33,11 +33,17 @@ test("reparo junta funções sem operação, cancela só cópias vazias e ajusta
   db.pragma("foreign_keys = OFF");
   for (const [id, cid] of [["l1", "closer1"], ["l2", "closer2"]])
     db.prepare("INSERT INTO leads (id, sellerId, companyId, campaignId, nome, criadoEm, atualizadoEm) VALUES (?, 'lista', 'emp1', ?, 'Lead', 1, 1)").run(id, cid);
-  // Na "Outra", x2 tem histórico (candidatura) e fica; x1 vazio é cancelado.
+  // Na "Outra", x2 tem candidatura e x1 tem outra: x1 é mesclado em x2.
   camp("x1", { titulo: "Outra — SDR", operacaoId: "opX", criadoEm: 4 });
   camp("x2", { titulo: "Outra — SDR", operacaoId: "opX", criadoEm: 5 });
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES ('a1','x2','s1','pendente',1)").run();
+  db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES ('a2','x2','s2','pendente',1)").run();
+  db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES ('a5','x2','s4','pendente',1)").run();
+  db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES ('a3','x1','s3','aprovado',1)").run();
+  db.prepare("INSERT INTO campaign_applications (id, campaignId, sellerId, status, criadoEm) VALUES ('a4','x1','s1','pendente',1)").run();
+  // Cópia encerrada de uma função que continua no ar também é duplicata.
+  camp("x3", { titulo: "Outra — SDR", operacaoId: "opX", status: "encerrada", criadoEm: 7 });
 
   const r = repararOperacoesDuplicadas();
   assert.equal(r.operacoesCriadas, 1);
@@ -50,10 +56,17 @@ test("reparo junta funções sem operação, cancela só cópias vazias e ajusta
   assert.equal(db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = 'closer2'").get().n, 1, "leads da cópia preservados");
   assert.ok(st.sdr2.operacaoId && st.sdr2.operacaoId === st.closer1.operacaoId);
   assert.equal(st.sdr2.titulo, "Vendas — SDR");
-  assert.equal(st.x1.status, "cancelada"); // cópia vazia
+  assert.equal(st.x1.status, "cancelada");
+  assert.equal(st.x3.status, "cancelada");
+  const apps = Object.fromEntries(db.prepare("SELECT id, campaignId FROM campaign_applications").all().map((a) => [a.id, a.campaignId]));
+  assert.equal(apps.a3, "x2", "candidatura nova passa para a função mantida");
+  assert.equal(apps.a4, "x1", "profissional que já está na mantida não é duplicado");
   assert.equal(st.x2.status, "rascunho");
   // Verba: só as funções mantidas ficam reservadas (SDR + CLOSER).
   assert.equal(db.prepare("SELECT saldoReservado FROM companies WHERE id = 'emp1'").get().saldoReservado, 200);
   // Idempotente.
-  assert.deepEqual(repararOperacoesDuplicadas(), { operacoesCriadas: 0, duplicadasCanceladas: 0, titulosAjustados: 0 });
+  assert.equal(r.duplicadasRestantes, 0);
+  assert.deepEqual(r.erros, []);
+  const de_novo = repararOperacoesDuplicadas();
+  assert.equal(de_novo.duplicadasCanceladas + de_novo.operacoesCriadas + de_novo.titulosAjustados, 0);
 });

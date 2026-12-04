@@ -6,6 +6,7 @@ import { dentroDoLimite } from "../../shared/planos.js";
 import { exigirOportunidadesLiberadas } from "../services/acessoProfissional.js";
 import { empresaLiberada } from "../services/acessoEmpresa.js";
 import { reservarVerbaCampanha, liberarVerbaCampanha, posicaoEmpresa, reservadoDaCampanha } from "../services/financeiro.js";
+import { ATIVIDADES_FUNCAO, ATIVIDADE_PADRAO } from "../../shared/operacaoCampanha.js";
 import { atendeCertificacaoDaCampanha } from "../../shared/campaignAcademy.js";
 import { obterOperacaoCampanha, obterVisaoGeralCampanhas } from "../services/campaignOperations.js";
 import { registrarEventoCampanha } from "../services/campaignEvents.js";
@@ -2353,13 +2354,7 @@ router.post("/campaigns/gerar-descricao", async (req, res) => {
   const tit = titulo || "campanha comercial";
   const funcaoLabel = (funcao || "SDR").toUpperCase();
 
-  const atividadesPorFuncao = {
-    sdr: "qualificar leads, fazer ligações de prospecção, enviar mensagens e agendar reuniões para o time de vendas",
-    bdr: "prospectar ativamente novos clientes, mapear contas e gerar demanda outbound",
-    closer: "conduzir reuniões de vendas, apresentar propostas, negociar e fechar contratos",
-    pap: "visitar clientes presencialmente, fazer demonstrações in loco e fechar vendas no campo",
-  };
-  const atividadePadrao = atividadesPorFuncao[funcao] || "realizar atividades comerciais de prospecção e vendas";
+  const atividadePadrao = ATIVIDADES_FUNCAO[funcao] || ATIVIDADE_PADRAO;
 
   if (!process.env.ANTHROPIC_API_KEY) {
     const partes = [`Profissional na função de ${funcaoLabel} responsável por ${atividadePadrao}`];
