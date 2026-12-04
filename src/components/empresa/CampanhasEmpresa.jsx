@@ -722,6 +722,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
   const [popupPlano, setPopupPlano] = useState(null); // null | "sem-plano" (só publicação exige plano)
   const [popupVerba, setPopupVerba] = useState(null); // null | { id, verba, disponivel, faltante, campanhaTitulo }
   const [publicando, setPublicando] = useState(false);
+  const [popupPublicado, setPopupPublicado] = useState(null); // null | { titulo, funcoes }
   const campanhasBase = (db.campaigns || []).filter((c) => c.companyId === emp.id);
   const campanhas = (() => {
     if (!filtroData) return campanhasBase;
@@ -780,23 +781,41 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     setAlterado(false);removerArmazenado(`rycs-campanha-${emp.id}`);
     return r.id || existente.id;
   };
-  const executarPublicacao = async (id, dadosCampanha) => {
+  // Publica uma campanha. `restantes`: demais funções da operação, que seguem
+  // depois desta (inclusive quando o saldo precisa ser completado no meio).
+  const executarPublicacao = async (id, dadosCampanha, { restantes = [], titulo, total = 1 } = {}) => {
+    const nome = titulo || dadosCampanha?.titulo || campanha.titulo;
     setPublicando(true);
     const r = await api(`/campaigns/${id}/status`, { status: "ativa" });
     setPublicando(false);
     if (!r || r.error) {
       if (r?.acao === "adicionar-saldo") {
-        setPopupVerba({ id, verba: r.verba, disponivel: r.disponivel, faltante: r.faltante, campanhaTitulo: dadosCampanha?.titulo || campanha.titulo });
+        setPopupVerba({ id, verba: r.verba, disponivel: r.disponivel, faltante: r.faltante, campanhaTitulo: nome, dados: dadosCampanha, restantes, total });
         return;
       }
+      if (r?.acao === "escolher-plano") { setPopupPlano("sem-plano"); return; }
       return aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível publicar.");
     }
     up((d) => ({ campaigns: d.campaigns.map((c) => c.id === id ? { ...c, ...dadosCampanha, status: "ativa" } : c) }));
-    setEdicao((c) => c ? { ...c, status: "ativa" } : c);
+    setEdicao((c) => c && c.id === id ? { ...c, status: "ativa" } : c);
     setPopupVerba(null);
-    aviso("Campanha publicada. A verba foi reservada.");
+    if (restantes.length) return publicarIds(restantes, {}, { titulo: nome, total });
+    setPopupPublicado({ titulo: nome, funcoes: total });
     recarregar?.();
     return true;
+  };
+
+  // Confere o saldo de cada campanha antes de publicar; falta de saldo abre o
+  // aviso de verba e a publicação continua de onde parou.
+  const publicarIds = async (ids, dados, { titulo, total = ids.length } = {}) => {
+    const [id, ...restantes] = ids;
+    if (!id) return;
+    const cv = await api(`/campaigns/${id}/check-verba`, {});
+    if (cv?.faltante > 0) {
+      setPopupVerba({ id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: titulo || dados?.titulo, dados, restantes, total });
+      return;
+    }
+    return executarPublicacao(id, dados, { restantes, titulo, total });
   };
 
   // Campanha montada e aprovada na conversa com a Rico: publica direto.
@@ -805,14 +824,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     if (bloqueado) { aviso("Campanha salva. Assine um plano para publicar."); setPopupPlano("sem-plano"); return; }
     // Operação: publica a campanha de cada função, não só a primeira.
     const ids = criada.campanhasOperacao?.length ? criada.campanhasOperacao : [criada.id];
-    for (const id of ids) {
-      const cv = await api(`/campaigns/${id}/check-verba`, {});
-      if (cv?.faltante > 0) {
-        setPopupVerba({ id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: criada.titulo });
-        return;
-      }
-      if (!(await executarPublicacao(id, id === criada.id ? criada : {}))) return;
-    }
+    return publicarIds(ids, criada, { titulo: criada.titulo });
   };
 
   const mudarStatus = async (status) => {
@@ -820,14 +832,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     const id = existente?.id || await salvar();
     if (!id) return;
     if (existente) await apiPatch(`/campaigns/${id}`, campanha);
-    if (status === "ativa") {
-      const cv = await api(`/campaigns/${id}/check-verba`, {});
-      if (cv?.faltante > 0) {
-        setPopupVerba({ id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: campanha.titulo });
-        return;
-      }
-      return executarPublicacao(id, campanha);
-    }
+    if (status === "ativa") return publicarIds([id], campanha, { titulo: campanha.titulo });
     const r = await api(`/campaigns/${id}/status`, { status });
     if (!r || r.error) return aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível alterar a campanha.");
     up((d) => ({ campaigns: d.campaigns.map((c) => c.id === id ? { ...c, ...campanha, status } : c) }));
@@ -901,7 +906,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
                   setPopupVerba((p) => ({ ...p, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante }));
                   return aviso("Saldo ainda insuficiente. Aguarde a confirmação do pagamento.");
                 }
-                executarPublicacao(popupVerba.id, campanha);
+                executarPublicacao(popupVerba.id, popupVerba.dados || {}, { restantes: popupVerba.restantes || [], titulo: popupVerba.campanhaTitulo, total: popupVerba.total || 1 });
               }}>
                 <Rocket size={14} /> {publicando ? "Publicando…" : "Adicionar saldo e publicar"}
               </button>
@@ -915,12 +920,28 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
             <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 16, lineHeight: 1.6 }}>
               A verba será reservada integralmente no caixa da empresa. Enquanto a campanha estiver ativa, esse valor não poderá ser usado em outras campanhas.
             </div>
-            <button className="vx-btn vx-btn-primary vx-btn-block" disabled={publicando} onClick={() => executarPublicacao(popupVerba.id, campanha)}>
+            <button className="vx-btn vx-btn-primary vx-btn-block" disabled={publicando} onClick={() => executarPublicacao(popupVerba.id, popupVerba.dados || {}, { restantes: popupVerba.restantes || [], titulo: popupVerba.campanhaTitulo, total: popupVerba.total || 1 })}>
               <ShieldCheck size={14} /> {publicando ? "Publicando…" : "Confirmar verba e publicar"}
             </button>
             <button className="vx-btn vx-btn-block" style={{ marginTop: 8 }} onClick={() => setPopupVerba(null)}>Agora não</button>
           </>
         )}
+      </div>
+    </div>
+  );
+
+  const popupPublicadoModal = popupPublicado && (
+    <div onClick={() => setPopupPublicado(null)} role="dialog" aria-modal="true" aria-labelledby="titulo-publicada" style={{ position: "fixed", inset: 0, zIndex: 140, background: "rgba(248,250,252,.45)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 18, boxShadow: "0 20px 50px rgba(0,0,0,.14)", width: "100%", maxWidth: 420, padding: "28px 26px", textAlign: "center" }}>
+        <div style={{ width: 56, height: 56, borderRadius: "50%", background: "var(--brand-50)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
+          <CheckCircle2 size={28} color="var(--brand)" />
+        </div>
+        <h3 id="titulo-publicada" className="vx-disp" style={{ margin: "0 0 6px", fontSize: 19 }}>Campanha publicada!</h3>
+        {popupPublicado.titulo && <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{popupPublicado.titulo}</p>}
+        <p className="vx-mut" style={{ margin: "0 0 20px", fontSize: 13.5, lineHeight: 1.6 }}>
+          {popupPublicado.funcoes > 1 ? `As ${popupPublicado.funcoes} funções da operação já estão visíveis` : "Ela já está visível"} para os profissionais e a verba foi reservada no caixa.
+        </p>
+        <button className="vx-btn vx-btn-primary vx-btn-block" autoFocus onClick={() => setPopupPublicado(null)}>Ver campanha</button>
       </div>
     </div>
   );
@@ -949,7 +970,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
         setModo("editor");
         setRecarregarDashboard((n) => n + 1);
         recarregar?.();
-        if (publicada) aviso("Campanha publicada. A verba foi reservada.");
+        if (publicada) setPopupPublicado({ titulo: criada.titulo, funcoes: criada.campanhasOperacao?.length || 1 });
         else if (publicar) publicarCriada(criada);
         else aviso("Campanha salva como rascunho. Você pode publicar quando quiser.");
       }}
@@ -1023,12 +1044,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
   // Pausar/Retomar a partir do card — reutiliza o mesmo endpoint de status do editor.
   const mudarStatusCampanha = async (c, status) => {
     if (status === "ativa") {
-      const cv = await api(`/campaigns/${c.id}/check-verba`, {});
-      if (cv?.faltante > 0) {
-        setPopupVerba({ id: c.id, verba: cv.verba, disponivel: cv.disponivel, faltante: cv.faltante, campanhaTitulo: c.titulo });
-        return;
-      }
-      return executarPublicacao(c.id, c);
+      return publicarIds([c.id], c, { titulo: c.titulo });
     }
     const r = await api(`/campaigns/${c.id}/status`, { status });
     if (!r || r.error) return aviso(r?.pendencias?.join(" · ") || r?.error || "Não foi possível alterar a campanha.");
@@ -1061,6 +1077,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     />
     {popupPlanoModal}
     {popupVerbaModal}
+    {popupPublicadoModal}
   </>;
 
   if (modo === "detalhe" && existente) return <>
@@ -1074,6 +1091,7 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     />
     {popupPlanoModal}
     {popupVerbaModal}
+    {popupPublicadoModal}
   </>;
 
   return <div className="vx-fade">
@@ -1220,5 +1238,6 @@ export default function CampanhasEmpresa({ emp, db, up, aviso, recarregar, filtr
     <div style={{ display: "flex", gap: 9, marginTop: 16 }}><button className="vx-btn vx-btn-primary" onClick={salvar}><Save size={14} /> Salvar</button>{campanha.status === "ativa" ? <button className="vx-btn" onClick={() => mudarStatus("pausada")}><CirclePause size={14} /> Pausar</button> : <button className="vx-btn" disabled={!check.ok} onClick={() => mudarStatus("ativa")}><Rocket size={14} /> Publicar</button>}</div>
     {popupPlanoModal}
     {popupVerbaModal}
+    {popupPublicadoModal}
   </div>;
 }
