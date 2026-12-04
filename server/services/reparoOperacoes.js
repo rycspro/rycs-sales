@@ -6,9 +6,9 @@
 //  1. campanhas de operação sem operacaoId são agrupadas pelo título base e
 //     ganham uma operação comum;
 //  2. dentro da operação, cada função fica com um único registro: o que tem
-//     atividade (candidaturas, tarefas, leads) ou verba reservada é mantido;
-//     a cópia SEM nenhuma atividade é cancelada (não é apagada) e a verba
-//     reservada dela é liberada. Cópia com atividade é legítima e fica;
+//     trabalho de profissionais (candidaturas, tarefas, reuniões) ou verba
+//     reservada é mantido; a cópia sem trabalho é cancelada (não é apagada:
+//     leads e histórico continuam nela) e a verba reservada dela é liberada;
 //  3. o título de cada função volta a ser "<título base> — <FUNÇÃO>".
 // Idempotente: depois de consertado, não encontra mais nada para fazer.
 
@@ -18,10 +18,16 @@ import { liberarVerbaCampanha, reservarVerbaCampanha, reservadoDaCampanha } from
 import { registrarEventoCampanha } from "./campaignEvents.js";
 
 const contar = (sql, id) => { try { return db.prepare(sql).get(id)?.n || 0; } catch { return 0; } };
+// Trabalho real de profissionais nesta campanha. Leads NÃO contam: a lista de
+// leads é vinculada automaticamente a cada campanha criada, então a cópia
+// duplicada também recebia leads e passava por "legítima".
 const atividade = (id) =>
   contar("SELECT COUNT(*) n FROM campaign_applications WHERE campaignId = ?", id) +
   contar("SELECT COUNT(*) n FROM submissions WHERE campaignId = ?", id) +
-  contar("SELECT COUNT(*) n FROM leads WHERE campaignId = ?", id);
+  contar("SELECT COUNT(*) n FROM campaign_sellers WHERE campaignId = ?", id) +
+  contar("SELECT COUNT(*) n FROM campaign_reunioes WHERE campaignId = ?", id) +
+  contar("SELECT COUNT(*) n FROM closings WHERE campaignId = ?", id);
+const leadsDa = (id) => contar("SELECT COUNT(*) n FROM leads WHERE campaignId = ?", id);
 
 export function repararOperacoesDuplicadas() {
   const resumo = { operacoesCriadas: 0, duplicadasCanceladas: 0, titulosAjustados: 0 };
@@ -62,11 +68,11 @@ export function repararOperacoesDuplicadas() {
       porFuncao.get(c.funcao).push(c);
     }
     for (const [funcao, lista] of porFuncao) {
-      const pontuadas = lista.map((c) => ({ c, atv: atividade(c.id), res: reservadoDaCampanha(c.companyId, c.id) }))
-        .sort((a, b) => (b.atv - a.atv) || (b.res - a.res) || ((b.c.status === "ativa") - (a.c.status === "ativa")) || (a.c.criadoEm - b.c.criadoEm));
+      const pontuadas = lista.map((c) => ({ c, atv: atividade(c.id), res: reservadoDaCampanha(c.companyId, c.id), leads: leadsDa(c.id) }))
+        .sort((a, b) => (b.atv - a.atv) || (b.res - a.res) || (b.leads - a.leads) || ((b.c.status === "ativa") - (a.c.status === "ativa")) || (a.c.criadoEm - b.c.criadoEm));
       const [principal, ...copias] = pontuadas;
       for (const { c, atv } of copias) {
-        if (atv > 0) continue; // tem histórico: é legítima, fica
+        if (atv > 0) { console.warn("[reparo-operacoes] função duplicada com trabalho de profissionais mantida", c.id); continue; }
         try {
           db.transaction(() => {
             if (c.status === "ativa" || c.status === "pausada") liberarVerbaCampanha({ companyId: c.companyId, campaignId: c.id });

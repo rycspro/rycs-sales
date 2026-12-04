@@ -27,6 +27,12 @@ test("reparo junta funções sem operação, cancela só cópias vazias e ajusta
   camp("closer1", { titulo: "Vendas — CLOSER", funcao: "closer", status: "ativa", orcamento: 100, criadoEm: 2 });
   camp("sdr2", { titulo: "Vendas — SDR — SDR", status: "ativa", orcamento: 100, criadoEm: 3 });
   reservarVerbaCampanha({ companyId: "emp1", campaignId: "sdr2", valor: 100 });
+  // Caso real: CLOSER duplicado; as duas cópias receberam leads da lista
+  // vinculada automaticamente — leads não tornam a cópia legítima.
+  camp("closer2", { titulo: "Vendas — CLOSER", funcao: "closer", status: "ativa", orcamento: 100, criadoEm: 6 });
+  db.pragma("foreign_keys = OFF");
+  for (const [id, cid] of [["l1", "closer1"], ["l2", "closer2"]])
+    db.prepare("INSERT INTO leads (id, sellerId, companyId, campaignId, nome, criadoEm, atualizadoEm) VALUES (?, 'lista', 'emp1', ?, 'Lead', 1, 1)").run(id, cid);
   // Na "Outra", x2 tem histórico (candidatura) e fica; x1 vazio é cancelado.
   camp("x1", { titulo: "Outra — SDR", operacaoId: "opX", criadoEm: 4 });
   camp("x2", { titulo: "Outra — SDR", operacaoId: "opX", criadoEm: 5 });
@@ -40,6 +46,8 @@ test("reparo junta funções sem operação, cancela só cópias vazias e ajusta
   assert.equal(st.sdr2.status, "ativa");
   assert.equal(st.sdr1.status, "cancelada");
   assert.equal(st.closer1.status, "ativa");
+  assert.equal(st.closer2.status, "cancelada");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM leads WHERE campaignId = 'closer2'").get().n, 1, "leads da cópia preservados");
   assert.ok(st.sdr2.operacaoId && st.sdr2.operacaoId === st.closer1.operacaoId);
   assert.equal(st.sdr2.titulo, "Vendas — SDR");
   assert.equal(st.x1.status, "cancelada"); // cópia vazia
