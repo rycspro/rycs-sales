@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import CidadeEstadoSelector from "./CidadeEstadoSelector.jsx";
 import { Sparkles, ArrowRight, ArrowLeft, Check, Wallet, Loader, Target, CalendarCheck, CalendarClock, MapPin, BadgeDollarSign, Workflow, Plus, Trash2, ShieldCheck, TrendingUp, BookOpen, ChevronDown, ChevronUp, Send, RotateCcw, Search, Filter, HandCoins, Footprints, Settings, Laptop, Building2, MessageCircle, Phone, Mail, Linkedin, Instagram, Globe, Users, Eye, EyeOff, Lock, AlertCircle, CheckCircle2, FileText, Upload, Library, Database, UserPlus, Shuffle, Zap, SlidersHorizontal, Image, Link2, ClipboardCheck, UserCheck, Bot, X, File, CloudUpload, GripVertical, Download, Video, Music, FileSpreadsheet, Presentation, Cloud, CloudOff, LogOut, GraduationCap, Pencil, Info, Briefcase, Clock, Package, Wrench, BarChart3, Rocket } from "lucide-react";
 import { api, apiPatch, apiPut, API_URL } from "../../lib/api.js";
+import { paraJsonSeguro } from "../../lib/jsonSeguro.js";
 import { lerJson, gravarJson, remover as removerArmazenado } from "../../lib/armazenamento.js";
 import ConversaJarvas from "./ConversaJarvas.jsx";
 import ConfigQualificacao from "./qualificacao/ConfigQualificacao.jsx";
@@ -1032,6 +1033,10 @@ function Passo4ValidacaoAtividades({ campanha, set, objUI, onVoltar, onAvancar }
 // funções pelo peso do que cada uma paga por resultado; as vagas seguem a
 // mesma recomendação mostrada em "Equipe recomendada". Valor definido na
 // própria função tem prioridade.
+// Prazo de cada gravação do rascunho: sem resposta nesse tempo, desiste e
+// mostra o erro com "tentar de novo" (e tenta sozinho em seguida).
+const PRAZO_AUTOSAVE_MS = 25000;
+
 function distribuirOperacao(campanha = {}) {
   const funcoes = campanha.funcoesOperacao || [];
   const total = Number(campanha.orcamento) || 0;
@@ -1210,10 +1215,28 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     delete campos.funcoesOperacao;
     delete campos.abaFuncaoAtiva;
     ORDEM_FUNCOES.forEach((k) => delete campos[`config_${k}`]);
-    return { ...campos, rascunhoOperacao, titulo: (c?.titulo || "").trim() || "Campanha sem título", passoWizard: passoRef.current };
+    return paraJsonSeguro({ ...campos, rascunhoOperacao, titulo: (c?.titulo || "").trim() || "Campanha sem título", passoWizard: passoRef.current });
   };
 
+  // Uma falha inesperada (exceção, rede que não responde) nunca pode deixar o
+  // indicador preso em "Salvando alterações…": vira "erro" e tenta de novo.
+  const retentativaRef = useRef(null);
   const persistirRascunho = async () => {
+    if (retentativaRef.current) { clearTimeout(retentativaRef.current); retentativaRef.current = null; }
+    try { await persistirRascunhoInterno(); }
+    catch (e) {
+      console.error("[nova campanha] autosave falhou", e);
+      criandoRef.current = false;
+      setEstadoSalvamento("erro");
+    }
+  };
+  const agendarRetentativa = () => {
+    if (retentativaRef.current) clearTimeout(retentativaRef.current);
+    retentativaRef.current = setTimeout(() => { retentativaRef.current = null; persistirRascunho(); }, 8000);
+  };
+  useEffect(() => () => { if (retentativaRef.current) clearTimeout(retentativaRef.current); }, []);
+
+  const persistirRascunhoInterno = async () => {
     const c = campanhaRef.current;
     if (!c) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -1226,9 +1249,9 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
       if (criandoRef.current) { pendenteRef.current = true; return; }
       criandoRef.current = true;
       setEstadoSalvamento("salvando");
-      const r = await api("/campaigns", montarPayloadRascunho(campanhaRef.current));
+      const r = await api("/campaigns", montarPayloadRascunho(campanhaRef.current), { prazoMs: PRAZO_AUTOSAVE_MS });
       criandoRef.current = false;
-      if (!r || r.error) { setEstadoSalvamento("erro"); return; }
+      if (!r || r.error) { setEstadoSalvamento("erro"); agendarRetentativa(); return; }
       rascunhoIdRef.current = r.id;
       setRascunhoId(r.id);
       seqSalvoRef.current = ++seqRef.current;
@@ -1241,15 +1264,16 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     //    vence. Respostas atrasadas não revertem o indicador.
     const seq = ++seqRef.current;
     setEstadoSalvamento("salvando");
-    const r = await apiPatch(`/campaigns/${rascunhoIdRef.current}`, montarPayloadRascunho(campanhaRef.current));
+    const r = await apiPatch(`/campaigns/${rascunhoIdRef.current}`, montarPayloadRascunho(campanhaRef.current), { prazoMs: PRAZO_AUTOSAVE_MS });
     if (!r || r.error) {
-      if (seq >= seqSalvoRef.current) setEstadoSalvamento("erro");
+      // Só a requisição mais recente decide o indicador; uma antiga que falhou
+      // depois de outra já confirmada não muda nada.
+      if (seq === seqRef.current) { setEstadoSalvamento("erro"); agendarRetentativa(); }
       return;
     }
-    if (seq > seqSalvoRef.current) {
-      seqSalvoRef.current = seq;
-      setEstadoSalvamento("salvo");
-    }
+    if (seq > seqSalvoRef.current) seqSalvoRef.current = seq;
+    // "Salvo" só quando não há outra gravação mais nova em andamento.
+    if (seq === seqRef.current) setEstadoSalvamento("salvo");
   };
 
   // Debounce de ~900ms para texto; qualquer alteração de campanha/passo reagenda.
@@ -1593,14 +1617,14 @@ export default function NovaCampanha({ emp, db, up, irParaPlano, aoCriar, aoCanc
     }
     let id = rascunhoIdRef.current;
     if (id) {
-      const r = await apiPatch(`/campaigns/${id}`, payload);
-      if (!r || r.error) return { error: r?.error || "Não foi possível salvar a campanha." };
+      const r = await apiPatch(`/campaigns/${id}`, payload, { prazoMs: PRAZO_AUTOSAVE_MS });
+      if (!r || r.error) return { error: r?.error || "Não foi possível salvar a campanha. Verifique a conexão e tente de novo." };
     } else {
       // Marca a criação em andamento para o autosave não criar um segundo registro.
       criandoRef.current = true;
-      const r = await api("/campaigns", payload);
+      const r = await api("/campaigns", payload, { prazoMs: PRAZO_AUTOSAVE_MS });
       criandoRef.current = false;
-      if (!r || r.error) return { error: r?.error || "Não foi possível criar a campanha." };
+      if (!r || r.error) return { error: r?.error || "Não foi possível criar a campanha. Verifique a conexão e tente de novo." };
       id = r.id;
       rascunhoIdRef.current = id;
       setRascunhoId(id);

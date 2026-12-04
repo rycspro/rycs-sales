@@ -10,19 +10,23 @@ const tratarOnbPendente = (corpo) => {
   return corpo;
 };
 
-export const api = (path, body) =>
-  fetch(`${API_URL}/api${path}`, {
+export const api = (path, body, opcoes = {}) => {
+  const ctrl = opcoes.prazoMs && typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), opcoes.prazoMs) : null;
+  return Promise.resolve().then(() => fetch(`${API_URL}/api${path}`, {
     method: body ? "POST" : "GET",
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
     credentials: "include",
-  }).then(async (r) => {
+    signal: ctrl?.signal,
+  })).then(async (r) => {
     const texto = await r.text();
     let corpo;
     try { corpo = JSON.parse(texto); } catch { return { error: texto?.slice(0, 200) || `Erro ${r.status}` }; }
     if (r.status === 409) tratarOnbPendente(corpo);
     return corpo;
-  }).catch(() => null);
+  }).catch(() => null).finally(() => { if (timer) clearTimeout(timer); });
+};
 
 // Atalhos no estilo api.get/post/put/patch/delete (usados pela Discadora).
 // Rejeitam quando não há resposta ou ela traz `error`, para o `.catch` de quem
@@ -44,13 +48,25 @@ api.put = (path, body) => apiPut(path, body).then(exigirOk);
 api.patch = (path, body) => apiPatch(path, body).then(exigirOk);
 api.delete = (path, body) => apiDelete(path, body).then(exigirOk);
 
-export const apiPatch = (path, body) =>
-  fetch(`${API_URL}/api${path}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    credentials: "include",
-  }).then((r) => r.json()).catch(() => null);
+// `opcoes.prazoMs`: desiste depois desse tempo (resposta null), para nenhuma
+// tela ficar presa esperando uma conexão que não responde. A serialização roda
+// dentro da promessa: um corpo que não vira JSON também resulta em null, em vez
+// de lançar erro fora do .catch de quem chama.
+export const apiPatch = (path, body, opcoes = {}) => {
+  const ctrl = opcoes.prazoMs && typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), opcoes.prazoMs) : null;
+  return Promise.resolve()
+    .then(() => fetch(`${API_URL}/api${path}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "include",
+      signal: ctrl?.signal,
+    }))
+    .then((r) => r.json())
+    .catch(() => null)
+    .finally(() => { if (timer) clearTimeout(timer); });
+};
 
 export const apiPut = (path, body) =>
   fetch(`${API_URL}/api${path}`, {
